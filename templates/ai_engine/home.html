@@ -64,7 +64,7 @@
   <section class="ai-forecast-card">
     <span class="ai-forecast-icon"><i class="fa-solid fa-chart-line" aria-hidden="true"></i></span>
     <div class="ai-forecast-copy"><span>Planning estimate</span><h2>{{ forecast.horizon_days }}-day {{ forecast.metric }} forecast</h2><p>{{ forecast.notes }}</p></div>
-    <div class="ai-forecast-value"><span>Predicted total</span><strong>{{ user.business.currency }} {{ forecast.predicted_value|floatformat:2 }}</strong><small>Model: {{ forecast.model_name }}</small></div>
+    <div class="ai-forecast-value"><span>Predicted total</span><strong>{% if forecast.metric == 'units' %}{{ forecast.predicted_value|floatformat:1 }} units{% else %}{{ user.business.currency }} {{ forecast.predicted_value|floatformat:2 }}{% endif %}</strong><small>Model: {{ forecast.model_name }}</small></div>
   </section>
   {% endif %}
 </div>

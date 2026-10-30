@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -8,7 +9,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from accounts.decorators import business_required, role_required
 from .models import AIInsight, AIInsightFeedback, AIRecommendation, ForecastResult
-from .services import run_intelligence_pipeline, run_sales_forecast
+from .services import answer_question, run_intelligence_pipeline, run_sales_forecast
 
 
 @login_required
@@ -69,7 +70,28 @@ def forecast_view(request):
 @never_cache
 @require_GET
 def assistant_view(request):
-    return render(request, "ai_engine/assistant.html", {"title": "AI Assistant"})
+    return render(request, "ai_engine/assistant.html", {
+        "title": "AI Assistant",
+        "business": request.user.business,
+    })
+
+
+@login_required
+@business_required
+@role_required(["OWNER", "MANAGER", "ADMIN", "SUPER_ADMIN"])
+@require_POST
+def assistant_question_view(request):
+    business = request.user.business
+    if business is None:
+        return JsonResponse({"error": "A business must be selected before asking business questions."}, status=403)
+
+    question = request.POST.get("question", "").strip()
+    if not question:
+        return JsonResponse({"error": "Enter a question to continue."}, status=400)
+    if len(question) > 1000:
+        return JsonResponse({"error": "Questions must be 1,000 characters or fewer."}, status=400)
+
+    return JsonResponse({"answer": answer_question(business, question)})
 
 
 @login_required

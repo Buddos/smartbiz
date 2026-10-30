@@ -99,7 +99,10 @@ class DashboardNotificationsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'data-notifications-toggle')
         self.assertContains(response, 'data-assistant-widget-toggle')
-        self.assertContains(response, 'data-smartbiz-assistant-frame')
+        self.assertContains(response, 'data-general-assistant-frame', count=1)
+        self.assertNotContains(response, 'data-ai-composer')
+        self.assertContains(response, 'smartbiz-assistant-bridge.js')
+        self.assertNotContains(response, 'The external assistant may receive aggregate dashboard metrics only.')
         self.assertContains(response, "dashboard-readable")
         self.assertContains(response, "Sales are declining")
         self.assertContains(response, "Notification handset")
@@ -142,22 +145,160 @@ class DashboardNotificationsTests(TestCase):
                 self.assertContains(response, 'data-notifications-toggle')
                 self.assertContains(response, 'data-assistant-widget-toggle')
 
-    def test_full_assistant_page_does_not_show_duplicate_widget_launcher(self):
+    def test_full_assistant_page_uses_single_floating_external_assistant_widget(self):
         response = self.client.get(reverse("ai_engine:assistant"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'data-smartbiz-assistant-frame')
-        self.assertNotContains(response, 'data-assistant-widget-toggle')
+        self.assertContains(response, 'data-smartbiz-assistant-frame', count=1)
+        self.assertContains(response, 'data-general-assistant-frame', count=1)
+        self.assertContains(response, 'data-assistant-widget-toggle')
+        self.assertContains(response, 'assistant-widget.js')
+        self.assertNotContains(response, 'General questions')
+        self.assertNotContains(response, 'The external assistant may receive aggregate dashboard metrics only.')
+        self.assertContains(response, 'data-ai-composer', count=1)
 
-    def test_business_admin_dashboard_has_notification_bell(self):
+    def test_business_admin_dashboard_is_standalone_for_owner(self):
+        self.business.business_type = "BARBER"
+        self.business.save(update_fields=["business_type"])
         response = self.client.get(reverse("business_admin"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'data-notifications-toggle')
         self.assertContains(response, 'class="admin-sidebar"')
+        self.assertContains(response, 'data-admin-sidebar-toggle')
+        self.assertContains(response, 'id="adminSidebar"')
+        self.assertContains(response, 'data-admin-sidebar-scrim')
+        self.assertContains(response, 'business-admin.js')
+        self.assertContains(response, "Business control center")
+        self.assertNotContains(response, f'href="{reverse("dashboard")}"')
+        self.assertNotContains(response, "salon-shell")
+        self.assertNotContains(response, "data-salon-open")
         settings_url = f'{reverse("businesses:settings")}?from=admin'
         self.assertContains(response, f'href="{settings_url}"')
-        self.assertNotContains(response, 'id="electronicsSidebar"')
+
+    def test_business_admin_dashboard_rejects_non_owners_and_platform_admins(self):
+        manager = User.objects.create_user(
+            email="manager-admin-dashboard@example.com",
+            password="test-password",
+            role="MANAGER",
+            business=self.business,
+        )
+        platform_admin = User.objects.create_superuser(
+            email="platform-admin-dashboard@example.com",
+            password="test-password",
+            business=self.business,
+        )
+
+        for user in (manager, platform_admin):
+            with self.subTest(role=user.role, superuser=user.is_superuser):
+                self.client.force_login(user)
+                response = self.client.get(reverse("business_admin"))
+                self.assertEqual(response.status_code, 403)
+
+    def test_business_admin_navigation_is_owner_only(self):
+        owner_response = self.client.get(reverse("dashboard"))
+        self.assertContains(owner_response, f'href="{reverse("business_admin")}"')
+
+        manager = User.objects.create_user(
+            email="manager-navigation@example.com",
+            password="test-password",
+            role="MANAGER",
+            business=self.business,
+        )
+        self.client.force_login(manager)
+        manager_response = self.client.get(reverse("dashboard"))
+        self.assertNotContains(manager_response, f'href="{reverse("business_admin")}"')
+
+    def test_owner_team_access_pages_keep_business_admin_shell(self):
+        team_member = User.objects.create_user(
+            email="team-shell-member@example.com",
+            password="test-password",
+            role="MANAGER",
+            business=self.business,
+        )
+        paths = (
+            f'{reverse("accounts:users_list")}?from=admin',
+            f'{reverse("accounts:users_list")}?from=admin&search=team',
+            f'{reverse("accounts:user_create")}?from=admin',
+            f'{reverse("accounts:user_update", args=[team_member.id])}?from=admin',
+        )
+
+        for path in paths:
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, 'id="adminSidebar"')
+                self.assertContains(response, 'data-admin-sidebar-toggle')
+                self.assertContains(response, 'business-admin.js')
+                self.assertNotContains(response, 'id="electronicsSidebar"')
+
+    def test_owner_admin_destination_keeps_shared_mobile_sidebar(self):
+        dashboard_shells = (
+            "barber-shell",
+            "salon-shell",
+            "retail-app-shell",
+            "hardware-app-shell",
+            "electronics-app-shell",
+            "wholesale-shell",
+            "restaurant-app-shell",
+        )
+        for business_type in ("BARBER", "SALON", "RETAIL", "HARDWARE", "ELECTRONICS", "WHOLESALE", "RESTAURANT"):
+            with self.subTest(business_type=business_type):
+                self.business.business_type = business_type
+                self.business.save(update_fields=["business_type"])
+                response = self.client.get(f'{reverse("products:list")}?from=admin')
+
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, 'id="adminSidebar"')
+                self.assertContains(response, 'data-admin-sidebar-toggle')
+                self.assertContains(response, 'data-admin-sidebar-scrim')
+                self.assertContains(response, 'business-admin.js')
+                for shell in dashboard_shells:
+                    self.assertNotContains(response, f'class="{shell}')
+
+    def test_owner_business_settings_uses_admin_settings_layout(self):
+        response = self.client.get(f'{reverse("businesses:settings")}?from=admin')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'class="business-settings-page-admin"')
+        self.assertContains(response, 'business-settings-admin-grid')
+        self.assertContains(response, "Business settings and preferences")
+        self.assertContains(response, 'data-settings-panel="general"')
+        self.assertContains(response, 'data-settings-panel="branches"')
+        self.assertNotContains(response, 'id="barberSidebar"')
+
+    def test_owner_sidebar_destinations_stay_in_business_admin_shell(self):
+        sidebar_paths = (
+            f'{reverse("accounts:users_list")}?from=admin',
+            f'{reverse("products:list")}?from=admin',
+            f'{reverse("inventory:alerts")}?from=admin',
+            f'{reverse("businesses:settings")}?from=admin',
+            f'{reverse("analytics:financial")}?from=admin',
+            f'{reverse("reports:list")}?from=admin',
+            f'{reverse("accounts:settings")}?from=admin',
+        )
+        business_types = (
+            "BARBER", "SALON", "RETAIL", "HARDWARE", "ELECTRONICS",
+            "WHOLESALE", "RESTAURANT",
+        )
+        dashboard_shells = (
+            'class="electronics-app-shell',
+            'class="salon-shell',
+            'class="retail-app-shell',
+            'class="hardware-app-shell',
+            'class="wholesale-shell',
+            'class="restaurant-app-shell',
+        )
+
+        for business_type in business_types:
+            self.business.business_type = business_type
+            self.business.save(update_fields=["business_type"])
+            for path in sidebar_paths:
+                with self.subTest(business_type=business_type, path=path):
+                    response = self.client.get(path)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertContains(response, 'id="adminSidebar"', count=1)
+                    for shell in dashboard_shells:
+                        self.assertNotContains(response, shell)
 
 
 class HardwareDashboardTests(TestCase):

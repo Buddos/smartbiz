@@ -149,6 +149,51 @@ def services(request):
 
 @login_required
 @business_required
+@role_required(["OWNER", "MANAGER", "ADMIN", "SUPER_ADMIN"])
+def chairs(request):
+    business = request.user.business
+    if request.method == "POST":
+        chair_id = request.POST.get("chair_id")
+        chair = get_object_or_404(Chair, id=chair_id, business=business) if chair_id else Chair(business=business)
+        label = request.POST.get("label", "").strip()
+        barber_id = request.POST.get("barber_id") or None
+        barber = None
+        if barber_id:
+            barber = get_object_or_404(
+                User, id=barber_id, business=business, role="BARBER", is_active=True,
+            )
+
+        if not label:
+            messages.error(request, "A chair name is required.")
+        elif len(label) > Chair._meta.get_field("label").max_length:
+            messages.error(request, "Chair names must be 50 characters or fewer.")
+        elif Chair.objects.filter(business=business, label=label).exclude(id=chair.id).exists():
+            messages.error(request, "A chair with that name already exists.")
+        else:
+            chair.label = label
+            chair.barber = barber
+            chair.status = request.POST.get("status", "IDLE")
+            chair.is_active = request.POST.get("is_active") == "on"
+            if chair.status not in dict(Chair.STATUS_CHOICES):
+                messages.error(request, "Choose a valid chair status.")
+            else:
+                chair.save()
+                messages.success(request, "Chair saved.")
+                return redirect("barber:chairs")
+        return redirect("barber:chairs")
+
+    return render(request, "barber/workspace.html", {
+        "page": "chairs",
+        "chairs": Chair.objects.filter(business=business).select_related("barber"),
+        "barbers": User.objects.filter(
+            business=business, role="BARBER", is_active=True,
+        ).order_by("first_name", "last_name"),
+        "chair_statuses": Chair.STATUS_CHOICES,
+    })
+
+
+@login_required
+@business_required
 @role_required(["OWNER", "MANAGER", "BARBER", "ADMIN", "SUPER_ADMIN"])
 def live_floor(request):
     return JsonResponse(_floor_data(request))

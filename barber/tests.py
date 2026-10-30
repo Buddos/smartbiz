@@ -89,6 +89,40 @@ class LiveChairBoardTests(TestCase):
         self.assertEqual(live_response.json()["metrics"]["waiting"], 1)
         self.assertEqual(live_response.json()["queue"][0]["name"], "Alex")
 
+    def test_chairs_can_be_created_assigned_and_updated(self):
+        create_response = self.client.post(reverse("barber:chairs"), {
+            "label": "Chair 2",
+            "barber_id": str(self.barber.id),
+            "status": "IDLE",
+            "is_active": "on",
+        })
+
+        self.assertRedirects(create_response, reverse("barber:chairs"))
+        chair = Chair.objects.get(business=self.business, label="Chair 2")
+        self.assertEqual(chair.barber, self.barber)
+        self.assertTrue(chair.is_active)
+
+        update_response = self.client.post(reverse("barber:chairs"), {
+            "chair_id": str(chair.id),
+            "label": "Chair 2",
+            "barber_id": "",
+            "status": "BREAK",
+        })
+
+        self.assertRedirects(update_response, reverse("barber:chairs"))
+        chair.refresh_from_db()
+        self.assertIsNone(chair.barber)
+        self.assertEqual(chair.status, "BREAK")
+        self.assertFalse(chair.is_active)
+
+    def test_chair_setup_page_shows_barber_assignment_controls(self):
+        response = self.client.get(reverse("barber:chairs"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Create a chair")
+        self.assertContains(response, "Assigned barber")
+        self.assertContains(response, "Marcus Barber")
+
     def test_business_admin_is_the_team_creation_entry_point_for_barbershops(self):
         admin_page = self.client.get(reverse("business_admin"))
         barber_page = self.client.get(reverse("barber:barbers"))

@@ -367,9 +367,12 @@ def wholesale_dashboard_data_api(request):
 
 @login_required
 @business_required
-@role_required(["OWNER", "ADMIN", "SUPER_ADMIN"])
+@never_cache
 def business_admin_dashboard_view(request):
-    """Business administration dashboard for authorized in-app users."""
+    """Standalone business control center for the business owner only."""
+    if request.user.role != "OWNER":
+        return HttpResponse("Only the business owner can access this page.", status=403)
+
     business = request.user.business
     period_start = timezone.localdate() - timedelta(days=30)
     financial_sales = Sale.objects.filter(business=business, sale_date__date__gte=period_start)
@@ -380,6 +383,7 @@ def business_admin_dashboard_view(request):
     activity = UserActivity.objects.filter(user__business=business).select_related("user")
     return render(request, "analytics/business_admin.html", {
         "business": business,
+        "today": timezone.localdate(),
         "team_count": business.users.filter(is_active=True).count(),
         "product_count": Product.objects.filter(business=business, is_active=True).count(),
         "customer_count": Customer.objects.filter(business=business, is_active=True).count(),

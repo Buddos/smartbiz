@@ -206,6 +206,10 @@ EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "True").lower() in ("true", "1",
 EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "False").lower() in ("true", "1", "t")
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "webmaster@localhost")
 AI_ENGINE_EVENT_PIPELINE = True
+AI_ENGINE_MODEL_DIR = Path(os.environ.get(
+    "AI_ENGINE_MODEL_DIR",
+    BASE_DIR / "smartbiz_ai_engine" / "data" / "artifacts_1m",
+))
 
 LOGIN_URL = "accounts:login"
 LOGIN_REDIRECT_URL = "dashboard"

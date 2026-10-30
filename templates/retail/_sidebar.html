@@ -28,6 +28,6 @@
     <div class="retail-sidebar-account">
         <span class="retail-user-avatar">{% if user.profile_picture %}<img src="{{ user.profile_picture.url }}" alt="">{% else %}{{ user.first_name|default:user.email|first|upper }}{% endif %}</span>
         <span class="retail-user-name"><strong>{{ user.get_full_name|default:user.email }}</strong><small>{{ user.get_role_display }}</small></span>
-        {% if user.role == 'OWNER' or user.role == 'ADMIN' or user.role == 'SUPER_ADMIN' %}<a href="{% url 'business_admin' %}" aria-label="Business administration"><i class="fas fa-user-shield" aria-hidden="true"></i></a>{% else %}<a href="{% url 'accounts:settings' %}" aria-label="Personal settings"><i class="fas fa-gear" aria-hidden="true"></i></a>{% endif %}
+        {% if user.role == 'OWNER' %}<a href="{% url 'business_admin' %}" aria-label="Business administration"><i class="fas fa-user-shield" aria-hidden="true"></i></a>{% else %}<a href="{% url 'accounts:settings' %}" aria-label="Personal settings"><i class="fas fa-gear" aria-hidden="true"></i></a>{% endif %}
     </div>
 </aside>

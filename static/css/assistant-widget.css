@@ -36,9 +36,9 @@
     right: 0;
     bottom: 76px;
     display: flex;
-    width: min(390px, calc(100vw - 32px));
-    height: min(660px, calc(100vh - 120px));
-    min-height: 380px;
+    width: min(600px, calc(100vw - 32px));
+    height: min(820px, calc(100dvh - 96px));
+    min-height: min(480px, calc(100dvh - 96px));
     flex-direction: column;
     overflow: hidden;
     border: 1px solid #dfe9e3;
@@ -111,9 +111,10 @@
 
     .assistant-widget-panel {
         position: fixed;
-        right: 12px;
+        right: 8px;
         bottom: 84px;
-        width: calc(100vw - 24px);
-        height: min(680px, calc(100dvh - 108px));
+        width: calc(100vw - 16px);
+        height: min(760px, calc(100dvh - 92px));
+        min-height: min(420px, calc(100dvh - 92px));
     }
 }

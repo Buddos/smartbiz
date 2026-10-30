@@ -1,5 +1,9 @@
-<aside class="admin-sidebar" aria-label="Business administration navigation">
-    <a href="{% url 'dashboard' %}" class="admin-back"><i class="fas fa-arrow-left" aria-hidden="true"></i><span>Main dashboard</span></a>
+{% load static %}
+<aside class="admin-sidebar" id="adminSidebar" data-admin-sidebar aria-label="Business administration navigation" aria-hidden="false">
+    <div class="admin-sidebar-brand">
+        <a class="admin-brand-link" href="{% url 'business_admin' %}"><img src="{% static 'images/logo.png' %}" alt=""><span>SmartBiz</span></a>
+        <button class="admin-sidebar-close" type="button" data-admin-sidebar-close aria-label="Close business navigation"><i class="fas fa-xmark" aria-hidden="true"></i></button>
+    </div>
     <p class="admin-sidebar-label">{{ user.business.name }}</p>
     <p class="admin-sidebar-title">Administration</p>
     <a href="{% url 'business_admin' %}" class="admin-nav-link{% if request.resolver_match.url_name == 'business_admin' %} active{% endif %}"><i class="fas fa-th-large" aria-hidden="true"></i><span>Overview</span></a>

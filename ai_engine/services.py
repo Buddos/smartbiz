@@ -1,14 +1,20 @@
+import json
+import logging
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 from statistics import mean, pstdev
 
-from django.db import transaction
+import joblib
+import numpy as np
+import pandas as pd
 from django.conf import settings
+from django.db import transaction
 from django.core.mail import send_mail
 from django.db.models import F, Sum, Count
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 from sklearn.linear_model import LinearRegression
-import numpy as np
 
 from expenses.models import Expense
 from inventory.models import InventoryAlert
@@ -19,6 +25,7 @@ from .models import AIInsight, AIInsightFeedback, AIRecommendation, FeatureSnaps
 
 
 ENGINE_VERSION = "rules.v1"
+logger = logging.getLogger(__name__)
 
 
 def _money(value):
@@ -47,6 +54,110 @@ def _delivery_band(score):
     return "background"
 
 
+def _load_trusted_predictor(model_dir, model_name):
+    """Load a local predictor only when its training report passed the trust gate."""
+    model_path = Path(model_dir)
+    report_path = model_path / "report.json"
+    artifact_path = model_path / f"{model_name}.joblib"
+    if not report_path.is_file() or not artifact_path.is_file():
+        return None
+    try:
+        with report_path.open(encoding="utf-8") as report_file:
+            report = json.load(report_file)
+        if not report.get(model_name, {}).get("trusted") or not artifact_path.is_file():
+            return None
+        return joblib.load(artifact_path)
+    except Exception:
+        logger.exception("Could not load trusted AI predictor %s from %s", model_name, model_path)
+        return None
+
+
+def _trained_demand_forecast(business, horizon_days, as_of):
+    """Forecast business-level units from completed sales using the trusted model."""
+    artifact = _load_trusted_predictor(str(settings.AI_ENGINE_MODEL_DIR), "demand_forecast")
+    if not artifact:
+        return None
+
+    business_type = {
+        "RETAIL": "retail",
+        "RESTAURANT": "food",
+        "BARBER": "barber",
+        "SALON": "salon",
+        "WHOLESALE": "wholesale",
+    }.get(business.business_type)
+    if business_type is None:
+        return None
+
+    start = as_of - timedelta(days=90)
+    rows = list(
+        SaleItem.objects.filter(
+            sale__business=business,
+            sale__order_status="COMPLETED",
+            sale__sale_date__date__gte=start,
+            sale__sale_date__date__lt=as_of,
+        )
+        .annotate(day=TruncDate("sale__sale_date"))
+        .values("day")
+        .annotate(units=Sum("quantity"))
+        .order_by("day")
+    )
+    units_by_day = {row["day"]: float(row["units"] or 0) for row in rows}
+    if len(units_by_day) < 7:
+        return None
+
+    history_dates = [start + timedelta(days=offset) for offset in range(90)]
+    history = [units_by_day.get(day, 0.0) for day in history_dates]
+    if np.mean(history[-7:]) <= 0:
+        return None
+
+    actual_series = [
+        {"date": str(day), "actual_units": round(units, 2)}
+        for day, units in zip(history_dates[-30:], history[-30:])
+    ]
+    features = list(artifact["features"])
+    predictions = []
+    current_day = as_of - timedelta(days=1)
+
+    for _ in range(horizon_days):
+        tomorrow = current_day + timedelta(days=1)
+        row = {
+            "roll7": float(np.mean(history[-7:])),
+            "lag1": history[-2],
+            "units_sold": history[-1],
+            "same_day_last_week": history[-7],
+            "tom_dow": (current_day.weekday() + 1) % 7,
+            "tom_payday": int(tomorrow.day >= 28 or tomorrow.day <= 2),
+            "tom_holiday": 0,
+            "tom_promo": 0,
+        }
+        for feature in features:
+            if feature.startswith("t_"):
+                row[feature] = int(feature == f"t_{business_type}")
+        if any(feature not in row for feature in features):
+            return None
+
+        model_input = pd.DataFrame([row], columns=features)
+        predicted_units = max(0.0, float(artifact["model"].predict(model_input)[0]) * row["roll7"])
+        history.append(predicted_units)
+        predictions.append({"date": str(tomorrow), "forecast_units": round(predicted_units, 2)})
+        current_day = tomorrow
+
+    predicted_total = sum(item["forecast_units"] for item in predictions)
+    return ForecastResult.objects.create(
+        business=business,
+        metric="units",
+        horizon_days=horizon_days,
+        model_name="SmartBizDemandModel",
+        predicted_value=round(Decimal(str(predicted_total)), 2),
+        series=actual_series + predictions,
+        notes=(
+            "Trusted demand model trained on synthetic SmartBiz data and applied to this business's "
+            "completed sales. It forecasts units, not revenue; promotions and public holidays are "
+            "treated as inactive because those signals are not currently available here."
+        ),
+    )
+
+
 def _feedback_penalty(business, dedupe_key):
     """Use recent dismissals as a transparent confidence adjustment."""
     feedback = AIInsightFeedback.objects.filter(
@@ -62,14 +173,16 @@ def _feedback_penalty(business, dedupe_key):
 def build_feature_snapshots(business, as_of=None):
     """Compute tenant-scoped features once so rules do not repeatedly scan raw tables."""
     as_of = as_of or timezone.now().date()
-    start_30 = as_of - timedelta(days=30)
-    start_7 = as_of - timedelta(days=7)
+    start_30 = as_of - timedelta(days=29)
+    start_7 = as_of - timedelta(days=6)
     products = Product.objects.filter(business=business, is_active=True)
     snapshots = []
     category_features = {}
     category_rows = SaleItem.objects.filter(
         sale__business=business,
+        sale__order_status="COMPLETED",
         sale__sale_date__date__gte=start_30,
+        sale__sale_date__date__lte=as_of,
     ).values("product__category_id").annotate(
         units=Sum("quantity"), revenue=Sum("total"),
     )
@@ -81,7 +194,8 @@ def build_feature_snapshots(business, as_of=None):
     expense_trends = {}
     expense_rows = Expense.objects.filter(
         business=business,
-        expense_date__gte=as_of - timedelta(days=60),
+        expense_date__gte=as_of - timedelta(days=59),
+        expense_date__lte=as_of,
     ).values("category__name").annotate(total=Sum("amount"))
     for row in expense_rows:
         expense_trends[row["category__name"] or "Uncategorized"] = _money(row["total"])
@@ -89,13 +203,17 @@ def build_feature_snapshots(business, as_of=None):
     for product in products.iterator():
         sales = SaleItem.objects.filter(
             sale__business=business,
+            sale__order_status="COMPLETED",
             product=product,
             sale__sale_date__date__gte=start_30,
+            sale__sale_date__date__lte=as_of,
         ).aggregate(qty_total=Sum("quantity"), revenue_total=Sum("total"))
         recent = SaleItem.objects.filter(
             sale__business=business,
+            sale__order_status="COMPLETED",
             product=product,
             sale__sale_date__date__gte=start_7,
+            sale__sale_date__date__lte=as_of,
         ).aggregate(total=Sum("quantity"))
         units_30 = int(sales["qty_total"] or 0)
         units_7 = int(recent["total"] or 0)
@@ -125,14 +243,16 @@ def build_feature_snapshots(business, as_of=None):
 
 def _candidate_insights(business, snapshots, as_of):
     candidates = []
-    start_30 = as_of - timedelta(days=30)
-    previous_start = as_of - timedelta(days=60)
+    start_30 = as_of - timedelta(days=29)
+    previous_start = as_of - timedelta(days=59)
     previous_end = start_30 - timedelta(days=1)
     current_revenue = Sale.objects.filter(
-        business=business, sale_date__date__gte=start_30
+        business=business, order_status="COMPLETED",
+        sale_date__date__gte=start_30, sale_date__date__lte=as_of,
     ).aggregate(total=Sum("total"))["total"] or 0
     previous_revenue = Sale.objects.filter(
-        business=business, sale_date__date__range=[previous_start, previous_end]
+        business=business, order_status="COMPLETED",
+        sale_date__date__range=[previous_start, previous_end],
     ).aggregate(total=Sum("total"))["total"] or 0
 
     if previous_revenue:
@@ -150,10 +270,14 @@ def _candidate_insights(business, snapshots, as_of):
                 "metadata": {"current_revenue": _money(current_revenue), "previous_revenue": _money(previous_revenue), "change_pct": change},
             })
 
-    # Transparent anomaly detection: compare the latest complete day with the
-    # trailing 30-day daily distribution, avoiding a black-box alert.
+    # Compare the latest recorded full day with the trailing daily distribution.
     daily = list(
-        Sale.objects.filter(business=business, sale_date__date__gte=start_30)
+        Sale.objects.filter(
+            business=business,
+            order_status="COMPLETED",
+            sale_date__date__gte=start_30,
+            sale_date__date__lt=as_of,
+        )
         .extra(select={"day": "date(sale_date)"})
         .values("day")
         .annotate(day_total=Sum("total"))
@@ -205,7 +329,9 @@ def _candidate_insights(business, snapshots, as_of):
                 "dedupe_key": f"slow-moving:{product.id}", "metadata": feature,
             })
 
-    expenses = list(Expense.objects.filter(business=business, expense_date__gte=previous_start).values("expense_date", "amount", "category__name"))
+    expenses = list(Expense.objects.filter(
+        business=business, expense_date__gte=previous_start, expense_date__lte=as_of,
+    ).values("expense_date", "amount", "category__name"))
     current_expenses = sum(_money(row["amount"]) for row in expenses if row["expense_date"] >= start_30)
     previous_expenses = sum(_money(row["amount"]) for row in expenses if row["expense_date"] < start_30)
     if previous_expenses and current_expenses > previous_expenses * 1.15:
@@ -322,9 +448,13 @@ def generate_intelligence(business):
     prev_start = today - timedelta(days=60)
     prev_end = this_start - timedelta(days=1)
 
-    this_sales = Sale.objects.filter(business=business, sale_date__date__gte=this_start)
+    this_sales = Sale.objects.filter(
+        business=business, order_status="COMPLETED",
+        sale_date__date__gte=this_start, sale_date__date__lte=today,
+    )
     prev_sales = Sale.objects.filter(
-        business=business, sale_date__date__range=[prev_start, prev_end]
+        business=business, order_status="COMPLETED",
+        sale_date__date__range=[prev_start, prev_end],
     )
     this_rev = this_sales.aggregate(t=Sum("total"))["t"] or 0
     prev_rev = prev_sales.aggregate(t=Sum("total"))["t"] or 0
@@ -372,7 +502,10 @@ def generate_intelligence(business):
         )
 
     top = (
-        SaleItem.objects.filter(sale__business=business, sale__sale_date__date__gte=this_start)
+        SaleItem.objects.filter(
+            sale__business=business, sale__order_status="COMPLETED",
+            sale__sale_date__date__gte=this_start, sale__sale_date__date__lte=today,
+        )
         .values("product__name", "product_id")
         .annotate(qty=Sum("quantity"), revenue=Sum("total"))
         .order_by("-revenue")
@@ -483,9 +616,16 @@ def generate_intelligence(business):
 def run_sales_forecast(business, horizon_days=7):
     """Simple linear regression on daily sales. Forecasts are estimates, not guarantees."""
     today = timezone.now().date()
-    start = today - timedelta(days=90)
+    trained_forecast = _trained_demand_forecast(business, horizon_days, today)
+    if trained_forecast:
+        return trained_forecast
+
+    start = today - timedelta(days=89)
     sales = (
-        Sale.objects.filter(business=business, sale_date__date__gte=start)
+        Sale.objects.filter(
+            business=business, order_status="COMPLETED",
+            sale_date__date__gte=start, sale_date__date__lt=today,
+        )
         .extra(select={"day": "date(sale_date)"})
         .values("day")
         .annotate(total=Sum("total"))
@@ -535,57 +675,363 @@ def run_sales_forecast(business, horizon_days=7):
 
 
 def answer_question(business, question):
+    """Answer business questions from this tenant's records only; never call an external model."""
     q = (question or "").strip().lower()
-    today = timezone.now().date()
+    today = timezone.localdate()
     month_start = today.replace(day=1)
-    month_sales = Sale.objects.filter(business=business, sale_date__date__gte=month_start)
-    revenue = month_sales.aggregate(t=Sum("total"))["t"] or 0
-    expenses = Expense.objects.filter(business=business, expense_date__gte=month_start).aggregate(
-        t=Sum("amount")
-    )["t"] or 0
+    if "last month" in q or "previous month" in q:
+        period_end = month_start - timedelta(days=1)
+        period_start = period_end.replace(day=1)
+    elif "last week" in q or "previous week" in q:
+        period_end = today - timedelta(days=today.weekday() + 1)
+        period_start = period_end - timedelta(days=6)
+    elif "this week" in q or "week to date" in q:
+        period_start = today - timedelta(days=today.weekday())
+        period_end = today
+    elif "last 7 days" in q or "past 7 days" in q:
+        period_start = today - timedelta(days=6)
+        period_end = today
+    elif "yesterday" in q:
+        period_start = period_end = today - timedelta(days=1)
+    elif "today" in q:
+        period_start = period_end = today
+    else:
+        period_start, period_end = month_start, today
+    if "last month" in q or "previous month" in q:
+        period_label = period_start.strftime("%B %Y")
+    elif "last week" in q or "previous week" in q:
+        period_label = f"Last week ({period_start:%d %b}–{period_end:%d %b %Y})"
+    elif "this week" in q or "week to date" in q:
+        period_label = f"This week to date ({period_start:%d %b}–{period_end:%d %b %Y})"
+    elif "last 7 days" in q or "past 7 days" in q:
+        period_label = f"Last 7 days ({period_start:%d %b}–{period_end:%d %b %Y})"
+    elif "yesterday" in q:
+        period_label = f"Yesterday ({period_start:%d %b %Y})"
+    elif "today" in q:
+        period_label = f"Today ({period_start:%d %b %Y})"
+    elif period_start.replace(day=1) == period_end.replace(day=1):
+        period_label = period_start.strftime("%B %Y")
+    else:
+        period_label = f"{period_start:%d %b}–{period_end:%d %b %Y}"
+    currency = business.currency or "KES"
+    month_sales = Sale.objects.filter(
+        business=business,
+        sale_date__date__gte=period_start,
+        sale_date__date__lte=period_end,
+        order_status="COMPLETED",
+    )
+    revenue = month_sales.aggregate(total=Sum("total"))["total"] or Decimal("0")
+    expenses = Expense.objects.filter(
+        business=business,
+        expense_date__gte=period_start,
+        expense_date__lte=period_end,
+    ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
 
-    if any(w in q for w in ["low stock", "reorder", "inventory", "stock"]):
-        items = Product.objects.filter(
-            business=business, is_active=True, current_stock__lte=F("reorder_level")
-        )[:8]
+    def money(value):
+        return f"{currency} {_money(value):,.2f}"
+
+    broad_report_phrases = (
+        "business report", "full report", "overall report", "overall business", "business overview",
+        "business performance", "how is my business", "analyze my business",
+        "analyse my business", "business health", "whole business", "report on my business",
+        "summarize my business", "summarise my business", "give me an overview",
+        "provide an overview", "full summary", "overall summary",
+    )
+    report_topics = (
+        "sales", "revenue", "expense", "spending", "stock", "inventory", "product",
+        "profit", "margin", "appointment", "booking", "reservation", "table", "kitchen",
+        "supplier", "payable", "repair", "device",
+    )
+    generic_report = (
+        "report" in q and not any(topic in q for topic in report_topics)
+    ) or q in {"summarize everything", "summarise everything", "how is business doing"}
+
+    if any(phrase in q for phrase in broad_report_phrases) or generic_report:
+        completed_items = SaleItem.objects.filter(
+            sale__business=business,
+            sale__sale_date__date__gte=period_start,
+            sale__sale_date__date__lte=period_end,
+            sale__order_status="COMPLETED",
+        )
+        item_cost = completed_items.aggregate(
+            total=Sum(F("quantity") * F("cost_price")),
+        )["total"] or Decimal("0")
+        gross_profit = revenue - item_cost
+        active_products = Product.objects.filter(business=business, is_active=True)
+        low_stock = active_products.filter(current_stock__lte=F("reorder_level"))
+        open_recommendations = AIRecommendation.objects.filter(
+            business=business, status="OPEN",
+        ).order_by("-created_at")
+        report_lines = [
+            f"Business report · {period_label}",
+            "",
+            "Sales & profitability",
+            f"- Completed sales: {money(revenue)} across {month_sales.count()} transactions.",
+            (
+                f"- Estimated gross profit: {money(gross_profit)}, based on recorded product costs."
+                if revenue and completed_items.exists()
+                else "- Estimated gross profit: not available because completed sales with item records are missing."
+            ),
+            f"- Recorded expenses: {money(expenses)}.",
+            "",
+            "Products & stock",
+            f"- Active products: {active_products.count()}.",
+            f"- Products at or below reorder level: {low_stock.count()}.",
+        ]
+        if low_stock.exists():
+            stock_names = ", ".join(
+                f"{product.name} ({product.current_stock} left)"
+                for product in low_stock.order_by("current_stock", "name")[:4]
+            )
+            report_lines.append(f"- First to review: {stock_names}.")
+
+        report_lines.extend([
+            "",
+            "Business priorities",
+            f"- Open recommendations: {open_recommendations.count()}.",
+        ])
+        for recommendation in open_recommendations[:3]:
+            report_lines.append(f"- {recommendation.title}: {recommendation.suggestion}")
+
+        if business.business_type == "BARBER":
+            from barber.models import Appointment
+
+            upcoming = Appointment.objects.filter(
+                business=business,
+                start_time__date__gte=today,
+                status__in=["BOOKED", "CONFIRMED", "WAITING"],
+            ).count()
+            report_lines.extend(["", "Appointments", f"- Upcoming booked, confirmed, or waiting: {upcoming}."])
+        elif business.business_type == "SALON":
+            from salon.models import SalonAppointment
+
+            upcoming = SalonAppointment.objects.filter(
+                business=business,
+                starts_at__date__gte=today,
+                status__in=["BOOKED", "CONFIRMED", "CHECKED_IN"],
+            ).count()
+            report_lines.extend(["", "Appointments", f"- Upcoming booked, confirmed, or checked-in: {upcoming}."])
+        elif business.business_type == "RESTAURANT":
+            from restaurant.models import KitchenTicket, RestaurantReservation, RestaurantTable
+
+            reservations = RestaurantReservation.objects.filter(
+                business=business,
+                starts_at__date__gte=today,
+                status__in=["PENDING", "CONFIRMED"],
+            ).count()
+            occupied_tables = RestaurantTable.objects.filter(
+                business=business, status__in=["OCCUPIED", "BILL_REQUESTED"],
+            ).count()
+            open_tickets = KitchenTicket.objects.filter(
+                sale__business=business, status__in=["NEW", "COOKING", "READY"],
+            ).count()
+            report_lines.extend([
+                "", "Restaurant operations",
+                f"- Upcoming reservations: {reservations}.",
+                f"- Occupied or bill-requested tables: {occupied_tables}.",
+                f"- Open kitchen tickets: {open_tickets}.",
+            ])
+        elif business.business_type == "ELECTRONICS":
+            from electronics.models import RepairJob
+
+            active_jobs = RepairJob.objects.filter(business=business).exclude(
+                status__in=["COLLECTED", "CANCELLED"],
+            )
+            report_lines.extend([
+                "", "Repair operations",
+                f"- Open repair jobs: {active_jobs.count()}.",
+                f"- Awaiting parts: {active_jobs.filter(status='AWAITING_PARTS').count()}.",
+            ])
+        elif business.business_type == "WHOLESALE":
+            from wholesale.models import SupplierBill
+
+            bills = SupplierBill.objects.filter(
+                business=business, status__in=["OPEN", "PARTIAL", "DISPUTED"],
+            ).prefetch_related("payments")
+            outstanding = sum((bill.balance for bill in bills), Decimal("0"))
+            overdue = sum(
+                (bill.balance for bill in bills if bill.due_date < today),
+                Decimal("0"),
+            )
+            report_lines.extend([
+                "", "Supplier bills",
+                f"- Outstanding balance: {money(outstanding)}.",
+                f"- Past due: {money(overdue)}.",
+            ])
+
+        report_lines.extend([
+            "",
+            f"Sales and expenses cover {period_label}; stock levels, recommendations, and operational counts "
+            "reflect current saved records. "
+            "Gross profit is an estimate based on recorded sale-item costs and excludes "
+            "expenses, taxes, and other adjustments.",
+        ])
+        return "\n".join(report_lines)
+
+    if any(term in q for term in ("low stock", "reorder", "inventory", "stock", "out of stock")):
+        items = list(
+            Product.objects.filter(
+                business=business, is_active=True, current_stock__lte=F("reorder_level")
+            ).order_by("current_stock", "name")[:8]
+        )
         if not items:
-            return "No products are currently at or below their reorder level."
-        lines = [f"- {p.name}: {p.current_stock} units (reorder {p.reorder_level})" for p in items]
-        return "Products that deserve stock attention:\n" + "\n".join(lines)
+            return "No active products are currently at or below their recorded reorder level."
+        lines = [
+            f"- {product.name}: {product.current_stock} units on hand; reorder level {product.reorder_level}"
+            for product in items
+        ]
+        return "Stock to review (from current inventory records):\n" + "\n".join(lines)
 
-    if "expense" in q:
+    if any(term in q for term in ("expense", "spending", "costs", "cost")):
         return (
-            f"This month expenses total KSh {_money(expenses):,.2f}. "
-            "Open expense analytics to see which categories changed."
+            f"Recorded expenses for {period_label} total {money(expenses)}. "
+            "This is the sum of entered expenses for the requested period; "
+            "it does not include unrecorded costs."
         )
 
-    if any(w in q for w in ["top", "best", "sold the most", "products"]):
-        top = (
-            SaleItem.objects.filter(sale__business=business, sale__sale_date__date__gte=month_start)
-            .values("product__name")
-            .annotate(qty=Sum("quantity"), revenue=Sum("total"))
-            .order_by("-revenue")[:5]
+    if any(term in q for term in ("top", "best", "sold the most", "products", "best seller")):
+        top = list(
+            SaleItem.objects.filter(
+                sale__business=business,
+                sale__sale_date__date__gte=period_start,
+                sale__sale_date__date__lte=period_end,
+                sale__order_status="COMPLETED",
+            )
+            .values("product_name")
+            .annotate(units=Sum("quantity"), revenue=Sum("total"))
+            .order_by("-revenue", "product_name")[:5]
         )
         if not top:
-            return "There are no sales this month yet, so there is no top-product ranking."
+            return f"No completed product sales are recorded for {period_label}."
         lines = [
-            f"- {row['product__name']}: {row['qty']} units, KSh {_money(row['revenue']):,.2f}"
+            f"- {row['product_name']}: {row['units']} units; {money(row['revenue'])} recorded sales"
             for row in top
         ]
-        return "Top products this month:\n" + "\n".join(lines)
+        return f"Top products by recorded sales value for {today:%B %Y}:\n" + "\n".join(lines)
 
-    if any(w in q for w in ["why", "changed", "attention", "this week"]):
-        recs = AIRecommendation.objects.filter(business=business, status="OPEN")[:5]
-        if not recs:
+    if any(term in q for term in ("profit", "margin", "profitable")):
+        profit = month_sales.aggregate(
+            revenue=Sum("total"),
+        )["revenue"] or Decimal("0")
+        item_cost = SaleItem.objects.filter(
+            sale__business=business,
+            sale__sale_date__date__gte=period_start,
+            sale__sale_date__date__lte=period_end,
+            sale__order_status="COMPLETED",
+        ).aggregate(total=Sum(F("quantity") * F("cost_price")))["total"] or Decimal("0")
+        gross_profit = profit - item_cost
+        if profit:
+            margin = gross_profit / profit * 100
             return (
-                f"This month sales are KSh {_money(revenue):,.2f} and expenses are "
-                f"KSh {_money(expenses):,.2f}. Generate insights from the AI page for a fuller review."
+                f"Estimated gross profit for {period_label} is {money(gross_profit)} "
+                f"({margin:.1f}% of recorded completed sales). This subtracts recorded sale-item "
+                "costs only; expenses, taxes, and other adjustments are not included."
             )
-        lines = [f"- {r.title}: {r.suggestion}" for r in recs]
-        return "What deserves attention:\n" + "\n".join(lines)
+        return f"There are no completed sales recorded for {period_label}, so a gross margin cannot be estimated."
+
+    if any(term in q for term in ("appointment", "booking", "no-show", "no show")):
+        if business.business_type == "BARBER":
+            from barber.models import Appointment
+
+            appointments = Appointment.objects.filter(business=business, start_time__date__gte=today)
+            upcoming = appointments.filter(status__in=["BOOKED", "CONFIRMED", "WAITING"]).count()
+            missed = appointments.filter(status="NO_SHOW").count()
+            return (
+                f"Barber records show {upcoming} upcoming booked/confirmed/waiting appointments "
+                f"and {missed} no-shows from today onward."
+            )
+        if business.business_type == "SALON":
+            from salon.models import SalonAppointment
+
+            appointments = SalonAppointment.objects.filter(business=business, starts_at__date__gte=today)
+            upcoming = appointments.filter(status__in=["BOOKED", "CONFIRMED", "CHECKED_IN"]).count()
+            missed = appointments.filter(status="NO_SHOW").count()
+            return (
+                f"Salon records show {upcoming} upcoming booked/confirmed/checked-in appointments "
+                f"and {missed} no-shows from today onward."
+            )
+        return "Appointment data is not configured for this business type."
+
+    if any(term in q for term in ("reservation", "table", "kitchen", "order status")):
+        if business.business_type == "RESTAURANT":
+            from restaurant.models import KitchenTicket, RestaurantReservation, RestaurantTable
+
+            reservations = RestaurantReservation.objects.filter(
+                business=business,
+                starts_at__date__gte=today,
+                status__in=["PENDING", "CONFIRMED"],
+            ).count()
+            tables = RestaurantTable.objects.filter(business=business)
+            occupied = tables.filter(status__in=["OCCUPIED", "BILL_REQUESTED"]).count()
+            kitchen = KitchenTicket.objects.filter(
+                sale__business=business, status__in=["NEW", "COOKING", "READY"]
+            ).count()
+            return (
+                f"Restaurant operations recorded {reservations} upcoming pending/confirmed reservations, "
+                f"{occupied} occupied or bill-requested tables, and {kitchen} open kitchen tickets."
+            )
+        return "Reservation and kitchen data is only available for restaurant businesses."
+
+    if any(term in q for term in ("supplier bill", "payable", "overdue", "supplier payment")):
+        if business.business_type == "WHOLESALE":
+            from wholesale.models import SupplierBill
+
+            bills = SupplierBill.objects.filter(
+                business=business, status__in=["OPEN", "PARTIAL", "DISPUTED"]
+            ).select_related("supplier").prefetch_related("payments")
+            outstanding = Decimal("0")
+            overdue = Decimal("0")
+            for bill in bills:
+                balance = bill.balance
+                outstanding += balance
+                if bill.due_date < today:
+                    overdue += balance
+            return (
+                f"Recorded supplier bills show {money(outstanding)} outstanding, "
+                f"of which {money(overdue)} is past its due date. Balances use payments currently "
+                "recorded against open, partial, or disputed bills."
+            )
+        return "Supplier bill balances are not configured for this business type."
+
+    if any(term in q for term in ("repair", "repair job", "device")):
+        if business.business_type == "ELECTRONICS":
+            from electronics.models import RepairJob
+
+            active_jobs = RepairJob.objects.filter(business=business).exclude(
+                status__in=["COLLECTED", "CANCELLED"]
+            )
+            waiting_parts = active_jobs.filter(status="AWAITING_PARTS").count()
+            return (
+                f"Electronics records show {active_jobs.count()} open repair jobs; "
+                f"{waiting_parts} are marked as awaiting parts."
+            )
+        return "Repair-job data is only available for electronics businesses."
+
+    if any(term in q for term in ("why", "changed", "attention", "recommendation")):
+        recs = list(
+            AIRecommendation.objects.filter(business=business, status="OPEN")
+            .select_related("related_insight")
+            .order_by("-created_at")[:5]
+        )
+        if recs:
+            return "Open recommendations based on this business's recorded data:\n" + "\n".join(
+                f"- {rec.title}: {rec.suggestion}" for rec in recs
+            )
+        return (
+            f"No open recommendations are currently recorded. For {today:%B %Y}, "
+            f"completed sales total {money(revenue)} and entered expenses total {money(expenses)}."
+        )
+
+    if any(term in q for term in ("sales", "sell", "sold", "revenue", "transaction")):
+        return (
+            f"For {period_label}, completed recorded sales total {money(revenue)} "
+            f"across {month_sales.count()} transactions; entered expenses total {money(expenses)}. "
+            "These totals use this business's records and exclude sales not marked completed."
+        )
 
     return (
-        f"This month your recorded sales are KSh {_money(revenue):,.2f} "
-        f"across {month_sales.count()} transactions. Expenses are KSh {_money(expenses):,.2f}. "
-        "Ask about top products, low stock, expenses, or what deserves attention."
+        "I can answer from this business's saved records about monthly sales, expenses, estimated "
+        "gross profit, top products, low stock, and open recommendations. Depending on the business "
+        "type, I can also summarize appointments, restaurant operations, supplier bills, or repair jobs. "
+        "Ask a specific question such as “What products are low on stock?”"
     )

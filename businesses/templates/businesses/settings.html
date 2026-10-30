@@ -4,6 +4,7 @@
 {% block title %}Business Settings - SmartBiz AI{% endblock %}
 
 {% block extra_css %}
+{% if request.GET.from == 'admin' %}<link rel="stylesheet" href="{% static 'css/business-admin.css' %}?v=20261027-10">{% endif %}
 <style>
     .settings-panel { display: none; }
     .settings-panel.is-active { display: block; }
@@ -11,20 +12,22 @@
 {% endblock %}
 
 {% block content %}
-<div class="min-h-screen bg-gray-50 py-8">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+<div class="{% if request.GET.from == 'admin' %}business-settings-page-admin{% else %}min-h-screen bg-gray-50 py-8{% endif %}">
+    <div class="{% if request.GET.from == 'admin' %}business-settings-container-admin{% else %}max-w-7xl mx-auto px-4 sm:px-6 lg:px-8{% endif %}">
         <!-- Page Header -->
-        <div class="mb-8">
+        <header class="{% if request.GET.from == 'admin' %}business-settings-heading-admin{% else %}mb-8{% endif %}">
             {% if request.GET.from != 'admin' %}<a href="{% url 'dashboard' %}" class="inline-flex items-center gap-2 text-sm text-primary-600 hover:text-primary-800 mb-4"><i class="fas fa-arrow-left" aria-hidden="true"></i><span>Back to Dashboard</span></a>{% endif %}
-            <h1 class="text-2xl font-bold text-primary-700">Business Settings</h1>
-            <p class="text-gray-600">Manage your business information and preferences</p>
-        </div>
+            {% if request.GET.from == 'admin' %}<p class="admin-eyebrow">OWNER WORKSPACE · SETTINGS</p>{% endif %}
+            <h1 class="{% if request.GET.from == 'admin' %}business-settings-title-admin{% else %}text-2xl font-bold text-primary-700{% endif %}">Business settings and preferences</h1>
+            <p class="{% if request.GET.from == 'admin' %}business-settings-description-admin{% else %}text-gray-600{% endif %}">Manage {{ business.name }}'s profile, branches, capabilities and billing.</p>
+        </header>
         
-        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6{% if request.GET.from == 'admin' %} business-settings-admin-grid{% endif %}">
             <!-- Sidebar Navigation -->
-            <div class="lg:col-span-1">
-                <div class="card">
-                    <div class="space-y-2">
+            <div class="lg:col-span-1{% if request.GET.from == 'admin' %} business-settings-nav-column{% endif %}">
+                <div class="card{% if request.GET.from == 'admin' %} business-settings-nav-card{% endif %}">
+                    <p class="business-settings-nav-title">Settings sections</p>
+                    <div class="space-y-2 business-settings-nav-list">
                         <a href="?section=general{% if request.GET.from == 'admin' %}&amp;from=admin{% endif %}" data-settings-section="general" class="settings-nav block px-4 py-2 rounded-lg bg-primary-50 text-primary-700 font-medium">
                             <i class="fas fa-building mr-2"></i>General
                         </a>
@@ -45,9 +48,9 @@
             </div>
             
             <!-- Main Content -->
-            <div class="lg:col-span-3 space-y-6">
+            <div class="lg:col-span-3 space-y-6 business-settings-content{% if request.GET.from == 'admin' %} business-settings-content-admin{% endif %}">
                 <!-- General Settings -->
-                <div id="general" data-settings-panel="general" class="settings-panel card">
+                <div id="general" data-settings-panel="general" class="settings-panel card{% if request.GET.from == 'admin' %} business-settings-panel-admin{% endif %}">
                     <h3 class="text-lg font-semibold text-primary-700 mb-4">
                         <i class="fas fa-building text-primary-500 mr-2"></i>General Information
                     </h3>
@@ -146,7 +149,7 @@
                 </div>
                 
                 <!-- Business Preferences -->
-                <div id="settings" data-settings-panel="preferences" class="settings-panel card">
+                <div id="settings" data-settings-panel="preferences" class="settings-panel card{% if request.GET.from == 'admin' %} business-settings-panel-admin{% endif %}">
                     <h3 class="text-lg font-semibold text-primary-700 mb-4">
                         <i class="fas fa-file-invoice text-primary-500 mr-2"></i>Invoice Administration
                     </h3>
@@ -238,7 +241,7 @@
                 </div>
                 
                 <!-- Branches -->
-                <div id="branches" data-settings-panel="branches" class="settings-panel card">
+                <div id="branches" data-settings-panel="branches" class="settings-panel card{% if request.GET.from == 'admin' %} business-settings-panel-admin{% endif %}">
                     <div class="flex items-center justify-between gap-4 mb-4">
                         <h3 class="text-lg font-semibold text-primary-700"><i class="fas fa-store-alt text-primary-500 mr-2"></i>Branches</h3>
                         <a href="{% url 'businesses:branch_create' %}{% if request.GET.from == 'admin' %}?from=admin&amp;section=branches{% endif %}" class="btn-primary text-sm"><i class="fas fa-plus mr-2"></i>Add branch</a>
@@ -253,7 +256,7 @@
                     {% endfor %}
                 </div>
 
-                <div id="capabilities" data-settings-panel="capabilities" class="settings-panel card">
+                <div id="capabilities" data-settings-panel="capabilities" class="settings-panel card{% if request.GET.from == 'admin' %} business-settings-panel-admin{% endif %}">
                     <h3 class="text-lg font-semibold text-primary-700 mb-2"><i class="fas fa-puzzle-piece text-primary-500 mr-2"></i>Capabilities</h3>
                     <p class="text-sm text-gray-600 mb-5">Choose the tools this business needs. Navigation updates from these selections.</p>
                     <form method="post" action="{% url 'businesses:capabilities_save' %}{% if request.GET.from == 'admin' %}?from=admin{% endif %}" class="space-y-4">
@@ -268,7 +271,7 @@
                 </div>
 
                 <!-- Subscription -->
-                <div id="subscription" data-settings-panel="subscription" class="settings-panel card">
+                <div id="subscription" data-settings-panel="subscription" class="settings-panel card{% if request.GET.from == 'admin' %} business-settings-panel-admin{% endif %}">
                     <h3 class="text-lg font-semibold text-primary-700 mb-4">
                         <i class="fas fa-crown text-primary-500 mr-2"></i>Subscription
                     </h3>
@@ -316,6 +319,7 @@ function showSettingsSection(section) {
     settingsPanels.forEach(panel => panel.classList.toggle('is-active', panel.dataset.settingsPanel === section));
     settingsNavigation.forEach(link => {
         const active = link.dataset.settingsSection === section;
+        link.classList.toggle('is-active', active);
         link.classList.toggle('bg-primary-50', active);
         link.classList.toggle('text-primary-700', active);
         link.classList.toggle('font-medium', active);

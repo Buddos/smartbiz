@@ -17,7 +17,7 @@
                     <strong>{{ request.user.get_full_name|default:request.user.email }}</strong>
                     <small>{{ request.user.get_role_display }}</small>
                 </div>
-                {% if request.user.role == 'OWNER' or request.user.role == 'ADMIN' or request.user.role == 'SUPER_ADMIN' %}<a href="{% url 'business_admin' %}"><i class="fas fa-user-shield" aria-hidden="true"></i>Business admin dashboard</a>{% endif %}
+                {% if request.user.role == 'OWNER' %}<a href="{% url 'business_admin' %}"><i class="fas fa-user-shield" aria-hidden="true"></i>Business admin dashboard</a>{% endif %}
                 <a href="{% url 'accounts:settings' %}"><i class="fas fa-gear" aria-hidden="true"></i>Settings</a>
                 <a href="{% url 'accounts:profile' %}"><i class="fas fa-user" aria-hidden="true"></i>Profile</a>
                 <a href="{% url 'accounts:logout' %}"><i class="fas fa-right-from-bracket" aria-hidden="true"></i>Log out</a>

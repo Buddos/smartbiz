@@ -5,7 +5,7 @@
     const toggle = widget.querySelector("[data-assistant-widget-toggle]");
     const panel = widget.querySelector("[data-assistant-widget-panel]");
     const close = widget.querySelector("[data-assistant-widget-close]");
-    const frame = widget.querySelector("[data-smartbiz-assistant-frame]");
+    const frame = widget.querySelector("[data-smartbiz-assistant-frame]") || widget.querySelector("[data-general-assistant-frame]");
 
     function setOpen(open) {
         panel.hidden = !open;

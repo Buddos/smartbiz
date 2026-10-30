@@ -65,6 +65,16 @@
 .barber-floor-action { align-self: flex-start; padding: 5px 8px; margin-top: 7px; border: 0; border-radius: 5px; background: var(--salon-plum); color: white; font-size: 14px; font-weight: 600; cursor: pointer; }
 .barber-service-form { display: grid; grid-template-columns: 1.3fr 1fr .8fr .7fr auto auto; gap: 8px; align-items: center; padding-bottom: 16px; }.barber-service-form input, .barber-service-form select { min-width: 0; padding: 9px; border: 1px solid var(--salon-line); border-radius: 5px; background: white; font: inherit; font-size: 14px; }.barber-service-form label { font-size: 14px; white-space: nowrap; }.barber-service-form .salon-primary-action { min-height: 34px; }
 @media (max-width: 760px) { .barber-service-form { grid-template-columns: 1fr 1fr; }.barber-service-form .salon-primary-action { grid-column: span 2; justify-content: center; } }
+.barber-chair-management { margin-bottom: 16px; }
+.barber-chair-form { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(180px, 1.2fr) minmax(130px, .7fr) auto; gap: 12px; align-items: end; padding: 16px 0; }
+.barber-chair-form + .barber-chair-form { border-top: 1px solid var(--salon-line); }
+.barber-chair-form label { display: grid; min-width: 0; gap: 6px; color: var(--salon-ink); font-size: 12px; font-weight: 600; }
+.barber-chair-form input:not([type="checkbox"]), .barber-chair-form select { width: 100%; min-width: 0; min-height: 38px; padding: 8px 10px; border: 1px solid var(--salon-line); border-radius: 6px; background: #fff; color: var(--salon-ink); font: inherit; font-size: 13px; }
+.barber-chair-form input:focus, .barber-chair-form select:focus { outline: 2px solid rgb(15 110 86 / 16%); border-color: var(--salon-plum); }
+.barber-chair-form .salon-primary-action { justify-content: center; white-space: nowrap; }
+.barber-chair-active { display: flex !important; min-height: 38px; align-items: center; grid-column: 1 / -2; }
+.barber-chair-list { display: grid; }
+@media (max-width: 760px) { .barber-chair-form { grid-template-columns: 1fr 1fr; }.barber-chair-form .salon-primary-action { grid-column: span 2; }.barber-chair-active { grid-column: auto; } }
 
 .barber-nav-context,
 .barber-chair-card > small,

@@ -3,21 +3,72 @@
     const frames = Array.from(document.querySelectorAll("[data-smartbiz-assistant-frame]"));
     if (!frames.length) return;
 
+    const frame = frames[0];
+    const businessType = frame.dataset.businessType || "";
     const endpoints = {
-        me: "/api/users/me/",
         dashboard: "/analytics/api/dashboard-data/",
         salesStats: "/sales/api/stats/",
         inventoryStats: "/inventory/api/stats/",
-        restaurant: "/analytics/api/restaurant-dashboard/",
-        barberProducts: "/products/api/live-barber-products/",
-        barberBoard: "/dashboard/barber/api/live-board/",
-        barberClients: "/dashboard/barber/clients/live/",
-        barberMoney: "/dashboard/barber/money/live/",
-        barberGoals: "/dashboard/barber/goals/live/",
+    };
+    if (businessType === "RESTAURANT") {
+        endpoints.restaurant = "/analytics/api/restaurant-dashboard/";
+    } else if (businessType === "WHOLESALE") {
+        endpoints.wholesale = "/analytics/api/wholesale-dashboard/";
+    }
+
+    const metricFields = {
+        dashboard: [
+            "total_revenue",
+            "total_sales",
+            "average_order_value",
+            "revenue_growth",
+            "total_products",
+            "low_stock_count",
+            "out_of_stock_count",
+            "total_customers",
+            "new_customers",
+            "total_expenses",
+            "total_profit",
+        ],
+        inventoryStats: ["total_products", "low_stock", "out_of_stock", "stock_value"],
+        restaurant: [
+            "today_revenue",
+            "completed_orders",
+            "open_orders",
+            "average_order",
+            "menu_item_count",
+            "low_stock_count",
+        ],
+        wholesale: [
+            "today_sales",
+            "orders_today",
+            "outstanding_ar",
+            "overdue_ar",
+            "overdue_customers",
+            "pending_orders",
+            "out_for_delivery",
+            "delivered_today",
+            "low_stock_skus",
+            "stock_value",
+        ],
     };
 
     const pushInProgress = new WeakSet();
     const readyFrames = new WeakSet();
+
+    function numericMetrics(source, fields) {
+        if (!source || typeof source !== "object" || Array.isArray(source)) return {};
+
+        return Object.fromEntries(fields.flatMap((field) => {
+            const value = source[field];
+            if (
+                (typeof value !== "number" && typeof value !== "string")
+                || (typeof value === "string" && !value.trim())
+                || !Number.isFinite(Number(value))
+            ) return [];
+            return [[field, Number(value)]];
+        }));
+    }
 
     async function getJson(path) {
         const response = await fetch(path, {
@@ -38,45 +89,67 @@
         return response.json();
     }
 
-    async function pushDashboardData(frame) {
+    async function pushDashboardData(targetFrame) {
         if (
             document.hidden
-            || !readyFrames.has(frame)
-            || pushInProgress.has(frame)
-            || !frame.contentWindow
+            || !readyFrames.has(targetFrame)
+            || pushInProgress.has(targetFrame)
+            || !targetFrame.contentWindow
         ) return;
-        pushInProgress.add(frame);
+
+        pushInProgress.add(targetFrame);
         try {
             const entries = await Promise.all(
                 Object.entries(endpoints).map(async ([key, path]) => {
                     try {
-                        const value = await getJson(path);
-                        return value === null ? null : [key, value];
+                        const responseData = await getJson(path);
+                        if (responseData === null) return null;
+
+                        if (key === "salesStats") {
+                            const summary = Object.fromEntries(
+                                ["today", "week", "month"].flatMap((period) => {
+                                    const metrics = numericMetrics(responseData[period], ["count", "revenue"]);
+                                    return Object.keys(metrics).length ? [[period, metrics]] : [];
+                                }),
+                            );
+                            return Object.keys(summary).length ? [key, summary] : null;
+                        }
+
+                        const metrics = numericMetrics(responseData, metricFields[key] || []);
+                        return Object.keys(metrics).length ? [key, metrics] : null;
                     } catch (error) {
                         console.error(`SmartBiz assistant data request failed: ${path}`, error);
                         return null;
                     }
                 }),
             );
+
             const data = Object.fromEntries(entries.filter(Boolean));
-            frame.contentWindow.postMessage({ type: "smartbiz:data", data }, assistantOrigin);
+            data.businessType = businessType;
+            data.currency = frame.dataset.currency || "";
+            data.period = "dashboard_summary";
+            targetFrame.contentWindow.postMessage({ type: "smartbiz:data", data }, assistantOrigin);
         } finally {
-            pushInProgress.delete(frame);
+            pushInProgress.delete(targetFrame);
         }
     }
 
     window.addEventListener("message", (event) => {
-        const frame = frames.find((candidate) => candidate.contentWindow === event.source);
+        const targetFrame = frames.find((candidate) => candidate.contentWindow === event.source);
         if (
             event.origin === assistantOrigin
-            && frame
+            && targetFrame
             && event.data?.type === "smartbiz:ready"
         ) {
-            readyFrames.add(frame);
-            pushDashboardData(frame);
+            readyFrames.add(targetFrame);
+            pushDashboardData(targetFrame);
         }
     });
 
-    frames.forEach((frame) => frame.addEventListener("load", () => pushDashboardData(frame)));
-    window.setInterval(() => frames.forEach((frame) => pushDashboardData(frame)), 30000);
+    frames.forEach((targetFrame) => {
+        targetFrame.addEventListener("load", () => pushDashboardData(targetFrame));
+    });
+    window.setInterval(() => {
+        frames.forEach((targetFrame) => pushDashboardData(targetFrame));
+    }, 30000);
 })();

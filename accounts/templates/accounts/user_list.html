@@ -1,12 +1,12 @@
-{% extends 'base.html' %}
+{% extends layout_template %}
 {% load static %}
 
 {% block title %}Users - SmartBiz AI{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/business-admin.css' %}">{% endblock %}
+{% block extra_css %}{% if not business_admin_workspace %}<link rel="stylesheet" href="{% static 'css/business-admin.css' %}">{% endif %}{% endblock %}
 
 {% block content %}
-<main class="team-access-page">
+<div class="team-access-page{% if business_admin_workspace %} team-access-page-admin{% endif %}">
     <div class="team-access-container">
         <!-- Page Header -->
         {% if request.GET.from != 'admin' %}<a href="{% url 'business_admin' %}" class="team-access-back"><i class="fas fa-arrow-left" aria-hidden="true"></i><span>Back to Administration</span></a>{% endif %}
@@ -22,6 +22,7 @@
         <!-- Search and Filter -->
         <div class="team-search-card">
             <form method="GET" class="team-search-form">
+                {% if business_admin_workspace %}<input type="hidden" name="from" value="admin">{% endif %}
                 <input type="text" name="search" value="{{ search_query|default:'' }}"
                        placeholder="Search by name, email, or phone..." aria-label="Search team members">
                 <button type="submit" class="team-search-button"><i class="fas fa-search" aria-hidden="true"></i>Search</button>
@@ -123,5 +124,5 @@
             {% endif %}
         </div>
     </div>
-</main>
+</div>
 {% endblock %}

@@ -9,6 +9,7 @@
         <p class="salon-nav-label">Shop floor</p>
         <a class="salon-nav-link {% if page == 'dashboard' %}active{% endif %}" href="{% url 'barber:dashboard' %}"><i class="fas fa-house" aria-hidden="true"></i><span>Dashboard <small class="barber-nav-context">(Chair View)</small></span></a>
         <a class="salon-nav-link {% if page == 'board' %}active{% endif %}" href="{% url 'barber:board' %}"><i class="fas fa-chair" aria-hidden="true"></i><span>Chair Board</span></a>
+        {% if user.role != 'BARBER' %}<a class="salon-nav-link {% if page == 'chairs' %}active{% endif %}" href="{% url 'barber:chairs' %}"><i class="fas fa-sliders" aria-hidden="true"></i><span>Manage Chairs</span></a>{% endif %}
         <a class="salon-nav-link" href="{% url 'sales:create' %}"><i class="fas fa-bolt" aria-hidden="true"></i><span>Quick Sale</span></a>
         <a class="salon-nav-link {% if page == 'clients' or request.resolver_match.app_name == 'customers' %}active{% endif %}" href="{% url 'barber:clients' %}"><i class="fas fa-users" aria-hidden="true"></i><span>Clients</span></a>
         <a class="salon-nav-link {% if page == 'schedule' %}active{% endif %}" href="{% url 'barber:schedule' %}"><i class="fas fa-calendar-days" aria-hidden="true"></i><span>Schedule</span></a>

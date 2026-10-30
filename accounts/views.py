@@ -186,6 +186,9 @@ def settings_view(request):
 @role_required(['OWNER', 'ADMIN', 'SUPER_ADMIN'])
 def user_list_view(request):
     """List all users for a business."""
+    if request.GET.get('from') == 'admin' and request.user.role != 'OWNER':
+        return redirect(request.path)
+
     if request.user.role == 'SUPER_ADMIN':
         users = User.objects.all()
     else:
@@ -212,13 +215,33 @@ def user_list_view(request):
     
     return render(request, 'accounts/user_list.html', {
         'page_obj': page_obj,
-        'search_query': search_query
+        'search_query': search_query,
+        **_business_admin_layout_context(request),
     })
+
+
+def _business_admin_layout_context(request):
+    is_admin_workspace = request.GET.get('from') == 'admin' and request.user.role == 'OWNER'
+    return {
+        'business_admin_workspace': is_admin_workspace,
+        'layout_template': (
+            'layouts/business_admin_base.html' if is_admin_workspace else 'base.html'
+        ),
+    }
+
+
+def _team_list_redirect(request):
+    if request.GET.get('from') == 'admin' and request.user.role == 'OWNER':
+        return redirect(f'{reverse("accounts:users_list")}?from=admin')
+    return redirect('accounts:users_list')
 
 @login_required
 @role_required(['OWNER', 'ADMIN', 'SUPER_ADMIN'])
 def user_create_view(request):
     """Create a new user."""
+    if request.GET.get('from') == 'admin' and request.user.role != 'OWNER':
+        return redirect(request.path)
+
     is_system_admin = request.user.is_superuser or request.user.role == 'SUPER_ADMIN'
     allowed_roles = [role for role, _ in User.ROLE_CHOICES] if is_system_admin else [
         'MANAGER', 'STAFF', 'ACCOUNTANT',
@@ -249,16 +272,22 @@ def user_create_view(request):
             )
             
             messages.success(request, f'User {user.get_full_name()} created successfully!')
-            return redirect('accounts:users_list')
+            return _team_list_redirect(request)
     else:
         form = UserRegistrationForm(allow_role=True, allowed_roles=allowed_roles)
     
-    return render(request, 'accounts/user_create.html', {'form': form})
+    return render(request, 'accounts/user_create.html', {
+        'form': form,
+        **_business_admin_layout_context(request),
+    })
 
 @login_required
 @role_required(['OWNER', 'ADMIN', 'SUPER_ADMIN'])
 def user_update_view(request, user_id):
     """Update user details."""
+    if request.GET.get('from') == 'admin' and request.user.role != 'OWNER':
+        return redirect(request.path)
+
     user = get_object_or_404(User, id=user_id)
     
     # Check permissions
@@ -266,7 +295,7 @@ def user_update_view(request, user_id):
     if not is_system_admin:
         if user.business != request.user.business:
             messages.error(request, 'You do not have permission to edit this user.')
-            return redirect('accounts:users_list')
+            return _team_list_redirect(request)
     
     if request.method == 'POST':
         allowed_roles = None if is_system_admin else ['MANAGER', 'STAFF', 'ACCOUNTANT']
@@ -306,19 +335,23 @@ def user_update_view(request, user_id):
     
     return render(request, 'accounts/user_update.html', {
         'form': form,
-        'target_user': user
+        'target_user': user,
+        **_business_admin_layout_context(request),
     })
 
 @login_required
 @role_required(['OWNER', 'ADMIN', 'SUPER_ADMIN'])
 def user_delete_view(request, user_id):
     """Delete a user."""
+    if request.GET.get('from') == 'admin' and request.user.role != 'OWNER':
+        return redirect(request.path)
+
     user = get_object_or_404(User, id=user_id)
     
     # Prevent self-deletion
     if user == request.user:
         messages.error(request, 'You cannot delete your own account.')
-        return redirect('accounts:users_list')
+        return _team_list_redirect(request)
     
     # Check permissions
     if request.user.role != 'SUPER_ADMIN' and not request.user.is_superuser:
@@ -344,7 +377,10 @@ def user_delete_view(request, user_id):
         messages.success(request, f'User {user_email} deleted successfully!')
         return redirect('accounts:users_list')
     
-    return render(request, 'accounts/user_delete.html', {'target_user': user})
+    return render(request, 'accounts/user_delete.html', {
+        'target_user': user,
+        **_business_admin_layout_context(request),
+    })
 
 # API Views
 class UserViewSet(viewsets.ModelViewSet):
