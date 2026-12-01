@@ -41,11 +41,11 @@ from .models import (
 
 
 PRODUCT_ROWS = [
-    ("Food & Staples", "FS-001", "Jogoo Maize Flour 2kg", "PCS", 138, 155, 48, 20, "Mwangi General Wholesalers", 2, 24),
-    ("Food & Staples", "FS-002", "Kabras Sugar 1kg", "PCS", 172, 195, 6, 20, "Mwangi General Wholesalers", 2, 60),
-    ("Food & Staples", "FS-003", "Pishori Rice 1kg", "PCS", 165, 190, 34, 15, "Mwangi General Wholesalers", 2, 20),
-    ("Food & Staples", "FS-004", "Fresh Fri Cooking Oil 1L", "PCS", 300, 335, 0, 15, "Mwangi General Wholesalers", 2, 30),
-    ("Food & Staples", "FS-005", "Exe Wheat Flour 2kg", "PCS", 188, 215, 27, 12, "Mwangi General Wholesalers", 2, 18),
+    ("Food & Staples", "FS-001", "Jogoo Maize Flour 2kg", "PCS", 138, 155, 48, 20, "Mwangi General Distributors", 2, 24),
+    ("Food & Staples", "FS-002", "Kabras Sugar 1kg", "PCS", 172, 195, 6, 20, "Mwangi General Distributors", 2, 60),
+    ("Food & Staples", "FS-003", "Pishori Rice 1kg", "PCS", 165, 190, 34, 15, "Mwangi General Distributors", 2, 20),
+    ("Food & Staples", "FS-004", "Fresh Fri Cooking Oil 1L", "PCS", 300, 335, 0, 15, "Mwangi General Distributors", 2, 30),
+    ("Food & Staples", "FS-005", "Exe Wheat Flour 2kg", "PCS", 188, 215, 27, 12, "Mwangi General Distributors", 2, 18),
     ("Beverages", "BV-001", "Coca-Cola 500ml", "PCS", 52, 70, 72, 36, "Sunrise Beverages Agency", 1, 72),
     ("Beverages", "BV-002", "Brookside Fresh Milk 500ml", "PCS", 58, 70, 9, 24, "Sunrise Beverages Agency", 1, 36),
     ("Beverages", "BV-003", "Keringet Drinking Water 500ml", "PCS", 30, 45, 58, 24, "Sunrise Beverages Agency", 1, 24),
@@ -61,11 +61,11 @@ PRODUCT_ROWS = [
     ("Personal Care", "PC-003", "Vaseline Petroleum Jelly 100ml", "PCS", 140, 180, 19, 8, "Kijiji Distributors", 3, 12),
     ("Personal Care", "PC-004", "Dettol Soap 175g", "PCS", 105, 130, 28, 10, "Kijiji Distributors", 3, 15),
     ("Personal Care", "PC-005", "Always Ultra Pads 8s", "PCS", 95, 120, 17, 8, "Kijiji Distributors", 3, 12),
-    ("Snacks & Confectionery", "SC-001", "Cadbury Dairy Milk 80g", "PCS", 135, 160, 30, 12, "Mwangi General Wholesalers", 2, 15),
-    ("Snacks & Confectionery", "SC-002", "Glucose Biscuits 200g", "PCS", 45, 60, 45, 20, "Mwangi General Wholesalers", 2, 24),
-    ("Snacks & Confectionery", "SC-003", "Roasted Groundnuts 100g", "PCS", 35, 50, 38, 15, "Mwangi General Wholesalers", 2, 18),
-    ("Snacks & Confectionery", "SC-004", "Potato Crisps 50g", "PCS", 38, 50, 52, 20, "Mwangi General Wholesalers", 2, 24),
-    ("Snacks & Confectionery", "SC-005", "Assorted Sweets (bag of 50)", "BAG", 150, 200, 11, 6, "Mwangi General Wholesalers", 2, 10),
+    ("Snacks & Confectionery", "SC-001", "Cadbury Dairy Milk 80g", "PCS", 135, 160, 30, 12, "Mwangi General Distributors", 2, 15),
+    ("Snacks & Confectionery", "SC-002", "Glucose Biscuits 200g", "PCS", 45, 60, 45, 20, "Mwangi General Distributors", 2, 24),
+    ("Snacks & Confectionery", "SC-003", "Roasted Groundnuts 100g", "PCS", 35, 50, 38, 15, "Mwangi General Distributors", 2, 18),
+    ("Snacks & Confectionery", "SC-004", "Potato Crisps 50g", "PCS", 38, 50, 52, 20, "Mwangi General Distributors", 2, 24),
+    ("Snacks & Confectionery", "SC-005", "Assorted Sweets (bag of 50)", "BAG", 150, 200, 11, 6, "Mwangi General Distributors", 2, 10),
 ]
 
 CATEGORY_NAMES = [
@@ -77,7 +77,7 @@ CATEGORY_NAMES = [
 ]
 
 SUPPLIER_ROWS = [
-    ("Mwangi General Wholesalers", "0700100001", 2),
+    ("Mwangi General Distributors", "0700100001", 2),
     ("Kijiji Distributors", "0700100002", 3),
     ("Sunrise Beverages Agency", "0700100003", 1),
 ]
@@ -492,7 +492,7 @@ def _create_purchase_orders(business, user, products, suppliers, today):
     if received_order is None:
         raise CommandError("The purchase-order workflow did not create its Sunrise order.")
 
-    mwangi = suppliers["Mwangi General Wholesalers"]
+    mwangi = suppliers["Mwangi General Distributors"]
     before_sent = set(
         RetailPurchaseOrder.objects.filter(business=business).values_list("pk", flat=True)
     )
