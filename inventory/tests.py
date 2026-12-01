@@ -21,7 +21,7 @@ class StockCountPageTests(TestCase):
         )
         self.client.force_login(self.user)
 
-    def test_stock_count_page_renders_with_registered_business_layout_tag(self):
+    def test_stock_count_page_renders(self):
         response = self.client.get(reverse("inventory:stock_counts"))
 
         self.assertEqual(response.status_code, 200)

@@ -68,7 +68,7 @@ def expense_list_view(request):
     payment_method = request.GET.get("payment_method", "")
     if payment_method in dict(Expense.PAYMENT_METHODS):
         expenses = expenses.filter(payment_method=payment_method)
-    default_period = "this_month" if business.business_type == "ELECTRONICS" else "all"
+    default_period = "all"
     period = request.GET.get("period", default_period)
     if period == "this_month":
         expenses = expenses.filter(expense_date__gte=month_start, expense_date__lte=today)
@@ -112,11 +112,7 @@ def expense_list_view(request):
         next_cursor = cursor + float(row["share"])
         chart_stops.append(f'{row["color"]} {cursor:.1f}% {next_cursor:.1f}%')
         cursor = next_cursor
-    return render(request, (
-        "electronics/expenses.html"
-        if business.business_type == "ELECTRONICS"
-        else "expenses/list.html"
-    ), {
+    return render(request, "expenses/list.html", {
         "page_obj": page_obj,
         "search": search,
         "total": total,

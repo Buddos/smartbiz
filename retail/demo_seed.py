@@ -570,8 +570,6 @@ def _create_checkout_sale(plan, business, user, customers, walk_in, products, sa
         ),
         "served_by": str(user.pk),
         "notes": "Demo sale generated through the POS checkout workflow.",
-        "delivery_address": "",
-        "delivery_date": "",
         "sale_items-TOTAL_FORMS": str(len(lines)),
         "sale_items-INITIAL_FORMS": "0",
         "sale_items-MIN_NUM_FORMS": "1",

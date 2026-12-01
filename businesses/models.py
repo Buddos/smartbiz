@@ -9,16 +9,6 @@ class Business(models.Model):
     
     BUSINESS_TYPES = [
         ('RETAIL', 'Retail Shop'),
-        ('RESTAURANT', 'Restaurant'),
-        ('SALON', 'Salon'),
-        ('BARBER', 'Barbershop'),
-        ('WHOLESALE', 'Wholesale'),
-        ('SERVICE', 'Service Business'),
-        ('ELECTRONICS', 'Electronics Shop'),
-        ('BOUTIQUE', 'Boutique'),
-        ('HARDWARE', 'Hardware Shop'),
-        ('FREELANCE', 'Freelance/Agency'),
-        ('OTHER', 'Other'),
     ]
     
     BUSINESS_SIZES = [

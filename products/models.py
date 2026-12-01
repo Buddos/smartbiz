@@ -110,13 +110,6 @@ class Product(models.Model):
         validators=[MinValueValidator(0)],
         default=0.00
     )
-    wholesale_price = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        validators=[MinValueValidator(0)],
-        null=True,
-        blank=True
-    )
     discount_price = models.DecimalField(
         max_digits=12,
         decimal_places=2,

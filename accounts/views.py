@@ -246,8 +246,6 @@ def user_create_view(request):
     allowed_roles = [role for role, _ in User.ROLE_CHOICES] if is_system_admin else [
         'MANAGER', 'STAFF', 'ACCOUNTANT',
     ]
-    if not is_system_admin and request.user.business and request.user.business.business_type == 'BARBER':
-        allowed_roles.append('BARBER')
     if request.method == 'POST':
         form = UserRegistrationForm(
             request.POST,
@@ -299,8 +297,6 @@ def user_update_view(request, user_id):
     
     if request.method == 'POST':
         allowed_roles = None if is_system_admin else ['MANAGER', 'STAFF', 'ACCOUNTANT']
-        if not is_system_admin and request.user.business and request.user.business.business_type == 'BARBER':
-            allowed_roles.append('BARBER')
         form = UserUpdateForm(
             request.POST,
             request.FILES,
@@ -326,8 +322,6 @@ def user_update_view(request, user_id):
             return redirect('accounts:users_list')
     else:
         allowed_roles = None if is_system_admin else ['MANAGER', 'STAFF', 'ACCOUNTANT']
-        if not is_system_admin and request.user.business and request.user.business.business_type == 'BARBER':
-            allowed_roles.append('BARBER')
         form = UserUpdateForm(
             instance=user,
             allowed_roles=allowed_roles,

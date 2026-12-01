@@ -31,7 +31,7 @@ class ProductForm(forms.ModelForm):
         model = Product
         fields = [
             "name", "sku", "barcode", "category", "purchase_price", "selling_price",
-            "wholesale_price", "discount_price", "unit", "current_stock", "minimum_stock",
+            "discount_price", "unit", "current_stock", "minimum_stock",
             "maximum_stock", "reorder_level", "reorder_quantity", "supplier_name",
             "supplier_contact", "supplier_notes", "description", "image", "is_active",
             "is_taxable",
@@ -43,7 +43,6 @@ class ProductForm(forms.ModelForm):
             "category": forms.Select(attrs={"class": "input-field"}),
             "purchase_price": forms.NumberInput(attrs={"class": "input-field", "step": "0.01"}),
             "selling_price": forms.NumberInput(attrs={"class": "input-field", "step": "0.01"}),
-            "wholesale_price": forms.NumberInput(attrs={"class": "input-field", "step": "0.01"}),
             "discount_price": forms.NumberInput(attrs={"class": "input-field", "step": "0.01"}),
             "unit": forms.Select(attrs={"class": "input-field"}),
             "current_stock": forms.NumberInput(attrs={"class": "input-field", "min": 0}),

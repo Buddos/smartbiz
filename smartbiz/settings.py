@@ -54,17 +54,12 @@ INSTALLED_APPS = [
     "products.apps.ProductsConfig",
     "customers.apps.CustomersConfig",
     "sales.apps.SalesConfig",
-    "barber.apps.BarberConfig",
-    "salon.apps.SalonConfig",
     "expenses.apps.ExpensesConfig",
     "inventory.apps.InventoryConfig",
     "analytics.apps.AnalyticsConfig",
     "ai_engine.apps.AiEngineConfig",
     "reports.apps.ReportsConfig",
-    "electronics.apps.ElectronicsConfig",
     "retail.apps.RetailConfig",
-    "wholesale.apps.WholesaleConfig",
-    "restaurant.apps.RestaurantConfig",
     "realtime.apps.RealtimeConfig",
     'django_extensions',
 ]
@@ -90,7 +85,6 @@ TEMPLATES = [
         "OPTIONS": {
             "libraries": {
                 "dashboard_notifications": "analytics.templatetags.dashboard_notifications",
-                "business_layout": "analytics.templatetags.business_layout",
             },
             "context_processors": [
                 "django.template.context_processors.request",

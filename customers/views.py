@@ -22,11 +22,7 @@ from sales.models import Sale
 def customer_list_view(request):
     business = request.user.business
     all_customers = Customer.objects.filter(business=business, is_active=True)
-    customers = (
-        all_customers
-        if business.business_type == "ELECTRONICS"
-        else Customer.objects.filter(business=business)
-    )
+    customers = Customer.objects.filter(business=business)
     search = request.GET.get("search", "").strip()
     if search:
         customers = customers.filter(
@@ -70,11 +66,7 @@ def customer_list_view(request):
     outstanding_credit = Sale.objects.filter(
         business=business, payment_method="CREDIT", balance_due__gt=0
     )
-    return render(request, (
-        "electronics/customers.html"
-        if business.business_type == "ELECTRONICS"
-        else "customers/list.html"
-    ), {
+    return render(request, "customers/list.html", {
         "page_obj": page_obj,
         "search": search,
         "customer_count": all_customers.count(),
@@ -161,15 +153,6 @@ def customer_detail_view(request, customer_id):
         spent=Sum("total"),
         balance=Sum("balance_due", filter=Q(payment_method="CREDIT", balance_due__gt=0)),
     )
-    repair_jobs = []
-    repair_job_count = 0
-    if request.user.business.business_type == "ELECTRONICS":
-        from electronics.models import RepairJob
-        customer_repairs = RepairJob.objects.filter(
-            business=request.user.business, customer=customer
-        )
-        repair_job_count = customer_repairs.count()
-        repair_jobs = customer_repairs.order_by("-created_at")[:10]
     if request.method == "POST":
         fb_form = CustomerFeedbackForm(request.POST)
         if fb_form.is_valid():
@@ -181,18 +164,12 @@ def customer_detail_view(request, customer_id):
             return redirect("customers:detail", customer_id=customer.id)
     else:
         fb_form = CustomerFeedbackForm()
-    return render(request, (
-        "electronics/customer_detail.html"
-        if request.user.business.business_type == "ELECTRONICS"
-        else "customers/detail.html"
-    ), {
+    return render(request, "customers/detail.html", {
         "customer": customer,
         "sales": sales,
         "feedback": feedback,
         "fb_form": fb_form,
         "sales_summary": sales_summary,
-        "repair_jobs": repair_jobs,
-        "repair_job_count": repair_job_count,
         "title": customer.name,
     })
 

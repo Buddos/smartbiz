@@ -131,10 +131,6 @@ def _trained_demand_forecast(business, horizon_days, as_of):
 
     business_type = {
         "RETAIL": "retail",
-        "RESTAURANT": "food",
-        "BARBER": "barber",
-        "SALON": "salon",
-        "WHOLESALE": "wholesale",
     }.get(business.business_type)
     if business_type is None:
         return None
@@ -988,8 +984,7 @@ def answer_question(business, question):
     )
     report_topics = (
         "sales", "revenue", "expense", "spending", "stock", "inventory", "product",
-        "profit", "margin", "appointment", "booking", "reservation", "table", "kitchen",
-        "supplier", "payable", "repair", "device",
+        "profit", "margin",
     )
     generic_report = (
         "report" in q and not any(topic in q for topic in report_topics)
@@ -1046,72 +1041,6 @@ def answer_question(business, question):
         ])
         for recommendation in open_recommendations[:3]:
             report_lines.append(f"- {recommendation.title}: {recommendation.suggestion}")
-
-        if business.business_type == "BARBER":
-            from barber.models import Appointment
-
-            upcoming = Appointment.objects.filter(
-                business=business,
-                start_time__date__gte=today,
-                status__in=["BOOKED", "CONFIRMED", "WAITING"],
-            ).count()
-            report_lines.extend(["", "Appointments", f"- Upcoming booked, confirmed, or waiting: {upcoming}."])
-        elif business.business_type == "SALON":
-            from salon.models import SalonAppointment
-
-            upcoming = SalonAppointment.objects.filter(
-                business=business,
-                starts_at__date__gte=today,
-                status__in=["BOOKED", "CONFIRMED", "CHECKED_IN"],
-            ).count()
-            report_lines.extend(["", "Appointments", f"- Upcoming booked, confirmed, or checked-in: {upcoming}."])
-        elif business.business_type == "RESTAURANT":
-            from restaurant.models import KitchenTicket, RestaurantReservation, RestaurantTable
-
-            reservations = RestaurantReservation.objects.filter(
-                business=business,
-                starts_at__date__gte=today,
-                status__in=["PENDING", "CONFIRMED"],
-            ).count()
-            occupied_tables = RestaurantTable.objects.filter(
-                business=business, status__in=["OCCUPIED", "BILL_REQUESTED"],
-            ).count()
-            open_tickets = KitchenTicket.objects.filter(
-                sale__business=business, status__in=["NEW", "COOKING", "READY"],
-            ).count()
-            report_lines.extend([
-                "", "Restaurant operations",
-                f"- Upcoming reservations: {reservations}.",
-                f"- Occupied or bill-requested tables: {occupied_tables}.",
-                f"- Open kitchen tickets: {open_tickets}.",
-            ])
-        elif business.business_type == "ELECTRONICS":
-            from electronics.models import RepairJob
-
-            active_jobs = RepairJob.objects.filter(business=business).exclude(
-                status__in=["COLLECTED", "CANCELLED"],
-            )
-            report_lines.extend([
-                "", "Repair operations",
-                f"- Open repair jobs: {active_jobs.count()}.",
-                f"- Awaiting parts: {active_jobs.filter(status='AWAITING_PARTS').count()}.",
-            ])
-        elif business.business_type == "WHOLESALE":
-            from wholesale.models import SupplierBill
-
-            bills = SupplierBill.objects.filter(
-                business=business, status__in=["OPEN", "PARTIAL", "DISPUTED"],
-            ).prefetch_related("payments")
-            outstanding = sum((bill.balance for bill in bills), Decimal("0"))
-            overdue = sum(
-                (bill.balance for bill in bills if bill.due_date < today),
-                Decimal("0"),
-            )
-            report_lines.extend([
-                "", "Supplier bills",
-                f"- Outstanding balance: {money(outstanding)}.",
-                f"- Past due: {money(overdue)}.",
-            ])
 
         report_lines.extend([
             "",
@@ -1189,84 +1118,6 @@ def answer_question(business, question):
             )
         return f"There are no completed sales recorded for {period_label}, so a gross margin cannot be estimated."
 
-    if any(term in q for term in ("appointment", "booking", "no-show", "no show")):
-        if business.business_type == "BARBER":
-            from barber.models import Appointment
-
-            appointments = Appointment.objects.filter(business=business, start_time__date__gte=today)
-            upcoming = appointments.filter(status__in=["BOOKED", "CONFIRMED", "WAITING"]).count()
-            missed = appointments.filter(status="NO_SHOW").count()
-            return (
-                f"Barber records show {upcoming} upcoming booked/confirmed/waiting appointments "
-                f"and {missed} no-shows from today onward."
-            )
-        if business.business_type == "SALON":
-            from salon.models import SalonAppointment
-
-            appointments = SalonAppointment.objects.filter(business=business, starts_at__date__gte=today)
-            upcoming = appointments.filter(status__in=["BOOKED", "CONFIRMED", "CHECKED_IN"]).count()
-            missed = appointments.filter(status="NO_SHOW").count()
-            return (
-                f"Salon records show {upcoming} upcoming booked/confirmed/checked-in appointments "
-                f"and {missed} no-shows from today onward."
-            )
-        return "Appointment data is not configured for this business type."
-
-    if any(term in q for term in ("reservation", "table", "kitchen", "order status")):
-        if business.business_type == "RESTAURANT":
-            from restaurant.models import KitchenTicket, RestaurantReservation, RestaurantTable
-
-            reservations = RestaurantReservation.objects.filter(
-                business=business,
-                starts_at__date__gte=today,
-                status__in=["PENDING", "CONFIRMED"],
-            ).count()
-            tables = RestaurantTable.objects.filter(business=business)
-            occupied = tables.filter(status__in=["OCCUPIED", "BILL_REQUESTED"]).count()
-            kitchen = KitchenTicket.objects.filter(
-                sale__business=business, status__in=["NEW", "COOKING", "READY"]
-            ).count()
-            return (
-                f"Restaurant operations recorded {reservations} upcoming pending/confirmed reservations, "
-                f"{occupied} occupied or bill-requested tables, and {kitchen} open kitchen tickets."
-            )
-        return "Reservation and kitchen data is only available for restaurant businesses."
-
-    if any(term in q for term in ("supplier bill", "payable", "overdue", "supplier payment")):
-        if business.business_type == "WHOLESALE":
-            from wholesale.models import SupplierBill
-
-            bills = SupplierBill.objects.filter(
-                business=business, status__in=["OPEN", "PARTIAL", "DISPUTED"]
-            ).select_related("supplier").prefetch_related("payments")
-            outstanding = Decimal("0")
-            overdue = Decimal("0")
-            for bill in bills:
-                balance = bill.balance
-                outstanding += balance
-                if bill.due_date < today:
-                    overdue += balance
-            return (
-                f"Recorded supplier bills show {money(outstanding)} outstanding, "
-                f"of which {money(overdue)} is past its due date. Balances use payments currently "
-                "recorded against open, partial, or disputed bills."
-            )
-        return "Supplier bill balances are not configured for this business type."
-
-    if any(term in q for term in ("repair", "repair job", "device")):
-        if business.business_type == "ELECTRONICS":
-            from electronics.models import RepairJob
-
-            active_jobs = RepairJob.objects.filter(business=business).exclude(
-                status__in=["COLLECTED", "CANCELLED"]
-            )
-            waiting_parts = active_jobs.filter(status="AWAITING_PARTS").count()
-            return (
-                f"Electronics records show {active_jobs.count()} open repair jobs; "
-                f"{waiting_parts} are marked as awaiting parts."
-            )
-        return "Repair-job data is only available for electronics businesses."
-
     if any(term in q for term in ("why", "changed", "attention", "recommendation")):
         recs = list(
             AIRecommendation.objects.filter(business=business, status="OPEN")
@@ -1291,7 +1142,6 @@ def answer_question(business, question):
 
     return (
         "I can answer from this business's saved records about monthly sales, expenses, estimated "
-        "gross profit, top products, low stock, and open recommendations. Depending on the business "
-        "type, I can also summarize appointments, restaurant operations, supplier bills, or repair jobs. "
+        "gross profit, top products, low stock, and open recommendations. "
         "Ask a specific question such as “What products are low on stock?”"
     )

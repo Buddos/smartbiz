@@ -90,11 +90,6 @@
                                 <label for="business_type" class="block text-sm font-medium text-gray-700 mb-1">Business Type</label>
                                 <select name="business_type" id="business_type" class="input-field">
                                     <option value="RETAIL" {% if form.business_type.value == 'RETAIL' %}selected{% endif %}>Retail Shop</option>
-                                    <option value="RESTAURANT" {% if form.business_type.value == 'RESTAURANT' %}selected{% endif %}>Restaurant</option>
-                                    <option value="SALON" {% if form.business_type.value == 'SALON' %}selected{% endif %}>Salon</option>
-                                    <option value="BARBER" {% if form.business_type.value == 'BARBER' %}selected{% endif %}>Barbershop</option>
-                                    <option value="WHOLESALE" {% if form.business_type.value == 'WHOLESALE' %}selected{% endif %}>Wholesale</option>
-                                    <option value="SERVICE" {% if form.business_type.value == 'SERVICE' %}selected{% endif %}>Service Business</option>
                                     <option value="OTHER" {% if form.business_type.value == 'OTHER' %}selected{% endif %}>Other</option>
                                 </select>
                             </div>

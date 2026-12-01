@@ -57,8 +57,8 @@
                     <i class="fas fa-arrow-left text-xl"></i>
                 </a>{% endif %}
                 <div>
-                    {% if invoice_mode %}<p class="invoice-create-kicker">Client billing document</p>{% else %}{% block sale_profile_kicker %}<p class="invoice-create-kicker">{% if sale_template.business_type == 'RESTAURANT' %}Restaurant order{% else %}{{ sale_template.label }}{% endif %}</p>{% endblock %}{% endif %}
-                    <h1 class="{% if invoice_mode %}invoice-create-title{% else %}text-2xl font-bold text-primary-700{% endif %}">{% if sale_template.business_type == 'RESTAURANT' %}Add new order{% else %}{{ title }}{% endif %}</h1>
+                    {% if invoice_mode %}<p class="invoice-create-kicker">Client billing document</p>{% else %}{% block sale_profile_kicker %}<p class="invoice-create-kicker">{{ sale_template.label }}</p>{% endblock %}{% endif %}
+                    <h1 class="{% if invoice_mode %}invoice-create-title{% else %}text-2xl font-bold text-primary-700{% endif %}">{{ title }}</h1>
                     <p class="text-gray-600">{% if invoice_mode %}Prepare a professional invoice for your client{% else %}{{ sale_template.description|default:'Enter sale details below' }}{% endif %}</p>
                 </div>
             </div>
@@ -171,48 +171,22 @@
                     </div>
                 </div>
 
-                {% if sale_template.business_type == 'RESTAURANT' %}
-                    <div class="rounded-xl border border-orange-100 bg-orange-50 p-4">
-                        <h3 class="text-lg font-semibold text-orange-900 mb-3"><i class="fas fa-utensils mr-2"></i>Order setup</h3>
-                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            <div><label class="block text-sm font-medium text-gray-700 mb-1">Order type</label>{{ form.order_type }}</div>
-                            <div><label class="block text-sm font-medium text-gray-700 mb-1">Table</label>{{ form.table_reference }}</div>
-                            <div><label class="block text-sm font-medium text-gray-700 mb-1">Served by</label>{{ form.served_by }}</div>
-                        </div>
+                <div class="rounded-xl border border-primary-100 bg-white p-4">
+                    <div class="flex items-center justify-between mb-3"><h3 class="text-lg font-semibold text-primary-700"><i class="fas fa-bolt text-accent-500 mr-2"></i>Quick products</h3><span class="text-xs text-gray-500">Tap an item to add it</span></div>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                        {% for product in quick_products %}
+                            <button type="button" class="quick-product rounded-xl border border-gray-200 bg-gray-50 p-4 text-left hover:border-primary-400 hover:bg-primary-50" data-product-name="{{ product.name|escape }}" data-product-price="{{ product.selling_price }}">
+                                <strong class="block text-sm text-gray-900">{{ product.name }}</strong><span class="mt-1 block text-sm font-semibold text-primary-700">KSh {{ product.selling_price|floatformat:0 }}</span>
+                            </button>
+                        {% empty %}<p class="text-sm text-gray-500">Add products to your catalog first.</p>{% endfor %}
                     </div>
-                {% elif sale_template.business_type == 'SALON' or sale_template.business_type == 'BARBER' %}
-                    <div class="rounded-xl border border-pink-100 bg-pink-50 p-4">
-                        <h3 class="text-lg font-semibold text-pink-900 mb-3"><i class="fas fa-scissors mr-2"></i>{% if sale_template.business_type == 'BARBER' %}Barber team{% else %}Service team{% endif %}</h3>
-                        <div class="max-w-md"><label class="block text-sm font-medium text-gray-700 mb-1">Served by</label>{{ form.served_by }}</div>
-                    </div>
-                {% elif sale_template.business_type == 'RETAIL' or sale_template.business_type == 'ELECTRONICS' or sale_template.business_type == 'BOUTIQUE' or sale_template.business_type == 'HARDWARE' %}
-                    <div class="rounded-xl border border-primary-100 bg-primary-50 p-4">
-                        <h3 class="text-lg font-semibold text-primary-800 mb-3"><i class="fas fa-user-tie mr-2"></i>Sale team</h3>
-                        <div class="max-w-md"><label class="block text-sm font-medium text-gray-700 mb-1">Served by</label>{{ form.served_by }}</div>
-                    </div>
-                {% endif %}
-
-                {% if sale_template.business_type == 'SALON' or sale_template.business_type == 'BARBER' or sale_template.business_type == 'RESTAURANT' or sale_template.business_type == 'RETAIL' or sale_template.business_type == 'ELECTRONICS' or sale_template.business_type == 'BOUTIQUE' or sale_template.business_type == 'HARDWARE' %}
-                    <div class="rounded-xl border border-primary-100 bg-white p-4">
-                        <div class="flex items-center justify-between mb-3"><h3 class="text-lg font-semibold text-primary-700"><i class="fas fa-bolt text-accent-500 mr-2"></i>{% if sale_template.business_type == 'SALON' or sale_template.business_type == 'BARBER' %}Quick services{% elif sale_template.business_type == 'RESTAURANT' %}Quick menu{% else %}Quick products{% endif %}</h3><span class="text-xs text-gray-500">Tap an item to add it</span></div>
-                        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                            {% for product in quick_products %}
-                                <button type="button" class="quick-product rounded-xl border border-gray-200 bg-gray-50 p-4 text-left hover:border-primary-400 hover:bg-primary-50" data-product-name="{{ product.name|escape }}" data-product-price="{{ product.selling_price }}">
-                                    <strong class="block text-sm text-gray-900">{{ product.name }}</strong><span class="mt-1 block text-sm font-semibold text-primary-700">KSh {{ product.selling_price|floatformat:0 }}</span>
-                                </button>
-                            {% empty %}<p class="text-sm text-gray-500">Add services or menu items to Products first.</p>{% endfor %}
-                        </div>
-                    </div>
-                {% endif %}
+                </div>
 
                 <!-- Sale Items -->
-                {% block wholesale_promotion_field %}{% endblock %}
                 <div>
-                    {% if sale_template.business_type == 'RETAIL' or sale_template.business_type == 'WHOLESALE' or sale_template.business_type == 'BOUTIQUE' or sale_template.business_type == 'HARDWARE' or sale_template.business_type == 'ELECTRONICS' %}
-                        {% include "partials/barcode_scanner.html" with scanner_mode="pos" scanner_business_id=user.business_id only %}
-                    {% endif %}
+                    {% include "partials/barcode_scanner.html" with scanner_mode="pos" scanner_business_id=user.business_id only %}
                     <h3 class="text-lg font-semibold text-primary-700 mb-4">
-                        <i class="fas fa-list text-primary-500 mr-2"></i>{% if invoice_mode %}Invoice Items{% elif sale_template.business_type == 'RESTAURANT' %}Order items{% else %}{{ sale_template.item_label }}{% endif %}
+                        <i class="fas fa-list text-primary-500 mr-2"></i>{% if invoice_mode %}Invoice Items{% else %}{{ sale_template.item_label }}{% endif %}
                     </h3>
                     
                     {{ formset.management_form }}
@@ -257,30 +231,9 @@
                     </div>
                     
                     <button type="button" id="addItem" class="btn-outline text-sm mt-2">
-                        <i class="fas fa-plus mr-2"></i>{% if sale_template.business_type == 'RESTAURANT' %}Add menu item{% else %}Add Item{% endif %}
+                        <i class="fas fa-plus mr-2"></i>Add Item
                     </button>
                 </div>
-
-                {% if 'table' in sale_template.sections %}
-                    <div>
-                        <h3 class="text-lg font-semibold text-primary-700 mb-4">{{ sale_template.table_label|default:'Table details' }}</h3>
-                        <label for="id_table_reference" class="block text-sm font-medium text-gray-700 mb-1">Table or order reference</label>
-                        {{ form.table_reference }}
-                    </div>
-                {% endif %}
-
-                {% if 'booking' in sale_template.sections %}
-                    <div>
-                        <h3 class="text-lg font-semibold text-primary-700 mb-4">{{ sale_template.booking_label|default:'Booking details' }}</h3>
-                        <p class="text-sm text-gray-500">Record the booking details in the customer and notes fields below.</p>
-                    </div>
-                {% endif %}
-
-                {% if 'delivery' in sale_template.sections %}
-                    <div>
-                        <h3 class="text-lg font-semibold text-primary-700 mb-4">{{ sale_template.delivery_label|default:'Delivery details' }}</h3>
-                    </div>
-                {% endif %}
 
                 <!-- Payment Information -->
                 <div>
@@ -303,24 +256,9 @@
                             <label for="id_transaction_code" class="block text-sm font-medium text-gray-700 mb-1">M-Pesa / transaction code</label>
                             {{ form.transaction_code }}
                         </div>
-                        {% if sale_template.business_type == 'ELECTRONICS' %}
-                            <div>
-                                <label for="id_serial_number" class="block text-sm font-medium text-gray-700 mb-1">Serial / IMEI</label>
-                                {{ form.serial_number }}
-                            </div>
-                            <div>
-                                <label for="id_warranty_period" class="block text-sm font-medium text-gray-700 mb-1">Warranty</label>
-                                {{ form.warranty_period }}
-                            </div>
-                        {% endif %}
                         <div>
                             <label for="id_discount" class="block text-sm font-medium text-gray-700 mb-1">Discount</label>
                             {{ form.discount }}
-                        </div>
-                        <div>
-                            <label for="delivery_address" class="block text-sm font-medium text-gray-700 mb-1">Delivery Address</label>
-                            <textarea name="delivery_address" id="delivery_address" rows="2"
-                                      class="input-field">{{ form.delivery_address.value|default:'' }}</textarea>
                         </div>
                         <div class="md:col-span-2">
                             <label for="notes" class="block text-sm font-medium text-gray-700 mb-1">Notes</label>
@@ -355,7 +293,7 @@
                     {% if invoice_mode %}<a href="{% url 'businesses:settings' %}?section=preferences&amp;from=admin" class="btn-outline">Back to Invoice Administration</a>{% endif %}
                     <button type="submit" class="btn-primary">
                         <i class="fas fa-save mr-2"></i>
-                        {% if sale %}{% if invoice_mode %}Update Invoice{% elif sale_template.business_type == 'RESTAURANT' %}Update Order{% else %}Update Sale{% endif %}{% else %}{% if invoice_mode %}Create Invoice{% elif sale_template.business_type == 'RESTAURANT' %}Save Order{% else %}Create Sale{% endif %}{% endif %}
+                        {% if sale %}{% if invoice_mode %}Update Invoice{% else %}Update Sale{% endif %}{% else %}{% if invoice_mode %}Create Invoice{% else %}Create Sale{% endif %}{% endif %}
                     </button>
                 </div>
             </form>

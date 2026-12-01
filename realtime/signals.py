@@ -15,34 +15,6 @@ def _business_id(instance):
             "business_id", flat=True
         ).first()
 
-    if getattr(instance, "menu_item_id", None):
-        from products.models import Product
-
-        return Product.objects.filter(pk=instance.menu_item_id).values_list(
-            "business_id", flat=True
-        ).first()
-
-    if getattr(instance, "recipe_id", None):
-        from restaurant.models import RestaurantRecipe
-
-        return RestaurantRecipe.objects.filter(pk=instance.recipe_id).values_list(
-            "menu_item__business_id", flat=True
-        ).first()
-
-    if getattr(instance, "purchase_order_id", None):
-        from restaurant.models import RestaurantPurchaseOrder
-
-        return RestaurantPurchaseOrder.objects.filter(
-            pk=instance.purchase_order_id
-        ).values_list("business_id", flat=True).first()
-
-    if getattr(instance, "shift_id", None):
-        from restaurant.models import RestaurantCashShift
-
-        return RestaurantCashShift.objects.filter(pk=instance.shift_id).values_list(
-            "business_id", flat=True
-        ).first()
-
     if getattr(instance, "customer_id", None):
         from customers.models import Customer
 
@@ -90,7 +62,6 @@ def _connect_model(model, resource):
 
 def connect_realtime_signals():
     from accounts.models import User
-    from barber.models import Appointment, BarberGoal, BarberService, BarberShift, Chair
     from businesses.models import BusinessSettings
     from customers.models import Customer, CustomerFeedback
     from expenses.models import Expense, ExpenseCategory, RecurringExpense
@@ -101,19 +72,6 @@ def connect_realtime_signals():
         StockCountItem,
     )
     from products.models import Category, Product
-    from restaurant.models import (
-        KitchenTicket,
-        RestaurantCashMovement,
-        RestaurantCashShift,
-        RestaurantPurchaseOrder,
-        RestaurantPurchaseOrderLine,
-        RestaurantRecipe,
-        RestaurantRecipeIngredient,
-        RestaurantReservation,
-        RestaurantSupplier,
-        RestaurantTable,
-    )
-    from salon.models import SalonAppointment, SalonClientPackage, SalonPackageRedemption
     from sales.models import Payment, Return, Sale, SaleItem
 
     resources = (
@@ -134,24 +92,6 @@ def connect_realtime_signals():
         (StockCount, "inventory"),
         (StockCountItem, "inventory"),
         (InventoryAlert, "inventory"),
-        (RestaurantTable, "restaurant.tables"),
-        (RestaurantReservation, "restaurant.reservations"),
-        (KitchenTicket, "restaurant.kitchen"),
-        (RestaurantRecipe, "restaurant.menu"),
-        (RestaurantRecipeIngredient, "restaurant.menu"),
-        (RestaurantSupplier, "restaurant.suppliers"),
-        (RestaurantPurchaseOrder, "restaurant.purchase_orders"),
-        (RestaurantPurchaseOrderLine, "restaurant.purchase_orders"),
-        (RestaurantCashShift, "restaurant.cash_drawer"),
-        (RestaurantCashMovement, "restaurant.cash_drawer"),
-        (Chair, "barber.floor"),
-        (BarberService, "barber.services"),
-        (Appointment, "barber.appointments"),
-        (BarberGoal, "barber.goals"),
-        (BarberShift, "barber.schedule"),
-        (SalonAppointment, "salon.appointments"),
-        (SalonClientPackage, "salon.packages"),
-        (SalonPackageRedemption, "salon.packages"),
     )
     for model, resource in resources:
         _connect_model(model, resource)

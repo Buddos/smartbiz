@@ -65,24 +65,6 @@ class RetailWorkspaceTests(TestCase):
                 self.assertContains(response, 'class="retail-sidebar"')
                 self.assertContains(response, 'class="retail-app-shell retail-readable dashboard-readable"')
 
-    def test_wholesale_businesses_can_use_shared_supplier_and_receivables_workflows(self):
-        self.business.business_type = "WHOLESALE"
-        self.business.save(update_fields=["business_type"])
-
-        for route_name in ("retail:suppliers", "retail:credit"):
-            with self.subTest(route_name=route_name):
-                response = self.client.get(reverse(route_name))
-                self.assertEqual(response.status_code, 200)
-
-    def test_hardware_businesses_can_use_shared_supplier_and_receivables_workflows(self):
-        self.business.business_type = "HARDWARE"
-        self.business.save(update_fields=["business_type"])
-
-        for route_name in ("retail:suppliers", "retail:credit"):
-            with self.subTest(route_name=route_name):
-                response = self.client.get(reverse(route_name))
-                self.assertEqual(response.status_code, 200)
-
     def test_existing_business_pages_render_in_retail_shell(self):
         route_names = (
             "sales:list",
@@ -102,7 +84,7 @@ class RetailWorkspaceTests(TestCase):
     def test_supplier_purchase_order_receives_stock_once(self):
         supplier = RetailSupplier.objects.create(
             business=self.business,
-            name="Local Wholesaler",
+            name="Local Supplier",
         )
         response = self.client.post(reverse("retail:suppliers"), {
             "form_type": "order",
@@ -267,7 +249,7 @@ class RetailWorkspaceTests(TestCase):
         self.assertEqual(sale.payments.count(), 1)
 
     def test_non_retail_business_cannot_open_retail_workspace(self):
-        self.business.business_type = "ELECTRONICS"
+        self.business.business_type = "OTHER"
         self.business.save(update_fields=["business_type"])
 
         response = self.client.get(reverse("retail:cash_drawer"))

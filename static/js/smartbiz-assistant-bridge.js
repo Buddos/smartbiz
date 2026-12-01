@@ -4,17 +4,11 @@
     if (!frames.length) return;
 
     const frame = frames[0];
-    const businessType = frame.dataset.businessType || "";
     const endpoints = {
         dashboard: "/analytics/api/dashboard-data/",
         salesStats: "/sales/api/stats/",
         inventoryStats: "/inventory/api/stats/",
     };
-    if (businessType === "RESTAURANT") {
-        endpoints.restaurant = "/analytics/api/restaurant-dashboard/";
-    } else if (businessType === "WHOLESALE") {
-        endpoints.wholesale = "/analytics/api/wholesale-dashboard/";
-    }
 
     const metricFields = {
         dashboard: [
@@ -31,26 +25,6 @@
             "total_profit",
         ],
         inventoryStats: ["total_products", "low_stock", "out_of_stock", "stock_value"],
-        restaurant: [
-            "today_revenue",
-            "completed_orders",
-            "open_orders",
-            "average_order",
-            "menu_item_count",
-            "low_stock_count",
-        ],
-        wholesale: [
-            "today_sales",
-            "orders_today",
-            "outstanding_ar",
-            "overdue_ar",
-            "overdue_customers",
-            "pending_orders",
-            "out_for_delivery",
-            "delivered_today",
-            "low_stock_skus",
-            "stock_value",
-        ],
     };
 
     const pushInProgress = new WeakSet();
@@ -125,7 +99,6 @@
             );
 
             const data = Object.fromEntries(entries.filter(Boolean));
-            data.businessType = businessType;
             data.currency = frame.dataset.currency || "";
             data.period = "dashboard_summary";
             targetFrame.contentWindow.postMessage({ type: "smartbiz:data", data }, assistantOrigin);

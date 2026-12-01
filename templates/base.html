@@ -1,7 +1,4 @@
-{% load static dashboard_notifications business_layout %}
-{% generic_business_shell_for request as generic_business_shell %}
-{% restaurant_business_shell_for request as restaurant_business_shell %}
-{% wholesale_business_shell_for request as wholesale_business_shell %}
+{% load static dashboard_notifications %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -284,28 +281,8 @@
         }
     </style>
     
-    {% if user.is_authenticated and user.business and user.business.business_type == 'ELECTRONICS' and request.GET.from != 'admin' %}
-    <link rel="stylesheet" href="{% static 'css/electronics.css' %}">
-    {% endif %}
     {% if user.is_authenticated and user.business and user.business.business_type == 'RETAIL' and request.GET.from != 'admin' %}
     <link rel="stylesheet" href="{% static 'css/retail.css' %}">
-    {% endif %}
-    {% if user.is_authenticated and user.business and user.business.business_type == 'HARDWARE' and request.GET.from != 'admin' %}
-    <link rel="stylesheet" href="{% static 'css/retail.css' %}">
-    <link rel="stylesheet" href="{% static 'css/hardware.css' %}">
-    {% endif %}
-    {% if wholesale_business_shell and request.GET.from != 'admin' %}
-    <link rel="stylesheet" href="{% static 'css/wholesale-dashboard.css' %}">
-    <link rel="stylesheet" href="{% static 'css/retail.css' %}">
-    {% endif %}
-    {% if restaurant_business_shell and request.GET.from != 'admin' %}
-    <link rel="stylesheet" href="{% static 'css/restaurant.css' %}">
-    {% endif %}
-    {% if generic_business_shell and request.GET.from != 'admin' %}
-    <link rel="stylesheet" href="{% static 'css/salon.css' %}">
-    {% endif %}
-    {% if generic_business_shell and user.business.business_type == 'BARBER' and request.GET.from != 'admin' %}
-    <link rel="stylesheet" href="{% static 'css/barber.css' %}">
     {% endif %}
     {% if request.GET.from == 'admin' %}
     <link rel="stylesheet" href="{% static 'css/business-admin.css' %}?v=20261027-6">
@@ -323,39 +300,7 @@
             {% include 'retail/_topbar.html' %}
             <div class="retail-main">
     {% endif %}
-    {% if user.is_authenticated and user.business and user.business.business_type == 'HARDWARE' and request.resolver_match.url_name != 'business_admin' and request.GET.from != 'admin' %}
-    <div class="hardware-app-shell" data-hardware-shell>
-        {% include 'hardware/_sidebar.html' %}
-        <button class="hardware-sidebar-backdrop" type="button" data-hardware-close aria-label="Close navigation"></button>
-        <div class="hardware-workspace">
-            {% include 'hardware/_topbar.html' %}
-            <div class="hardware-main">
-    {% endif %}
-    {% if wholesale_business_shell and request.GET.from != 'admin' %}
-    <div class="wholesale-shell">
-        {% include 'partials/_wholesale_sidebar.html' %}
-        <button class="wholesale-backdrop" type="button" data-close-menu aria-label="Close navigation"></button>
-        <div class="wholesale-workspace">
-            {% include 'partials/_wholesale_topbar.html' %}
-    {% endif %}
-    {% if user.is_authenticated and user.business and user.business.business_type == 'ELECTRONICS' and request.resolver_match.url_name != 'business_admin' and request.GET.from != 'admin' %}
-    <div class="electronics-app-shell dashboard-readable">
-        {% include 'partials/_electronics_sidebar.html' %}
-        <button class="electronics-sidebar-trigger" type="button" data-electronics-open aria-controls="electronicsSidebar" aria-expanded="false"><i class="fas fa-bars" aria-hidden="true"></i><span class="sr-only">Open navigation</span></button>
-    {% endif %}
-    {% if restaurant_business_shell and request.GET.from != 'admin' %}
-    <div class="restaurant-app-shell dashboard-readable">
-        {% include 'partials/_restaurant_sidebar.html' %}
-        <div class="restaurant-workspace">
-            {% include 'partials/_restaurant_topbar.html' %}
-    {% endif %}
-    {% if generic_business_shell and request.GET.from != 'admin' %}
-    <div class="salon-shell dashboard-readable{% if user.business.business_type == 'BARBER' %} barber-shell{% endif %} app-generic-business-shell">
-        {% if user.business.business_type == 'BARBER' %}{% include 'partials/_barber_sidebar.html' %}{% else %}{% include 'partials/_salon_sidebar.html' %}{% endif %}
-        <div class="salon-workspace">
-            {% if user.business.business_type == 'BARBER' %}{% include 'partials/_barber_topbar.html' %}{% else %}{% include 'partials/_salon_topbar.html' %}{% endif %}
-    {% endif %}
-    <main class="{% if user.is_authenticated and user.business and request.resolver_match.url_name != 'business_admin' and request.GET.from != 'admin' %}dashboard-readable{% if user.business.business_type == 'ELECTRONICS' %} electronics-main{% endif %}{% if wholesale_business_shell %} wholesale-page-main{% endif %}{% endif %}">
+    <main class="{% if user.is_authenticated and user.business and request.resolver_match.url_name != 'business_admin' and request.GET.from != 'admin' %}dashboard-readable{% endif %}">
         <!-- Messages -->
         {% if messages %}
             <div class="fixed top-4 right-4 z-50 space-y-2 max-w-md w-full">
@@ -392,23 +337,7 @@
         </div></div>
         {% endif %}
     </main>
-        {% if wholesale_business_shell and request.GET.from != 'admin' %}
-            </div>
-        </div>
-        {% endif %}
-    {% if generic_business_shell and request.GET.from != 'admin' %}
-        </div>
-    </div>
-    <div class="salon-sidebar-scrim" data-salon-close></div>
-    {% endif %}
-    {% if user.is_authenticated and user.business and user.business.business_type == 'ELECTRONICS' and request.resolver_match.url_name != 'business_admin' and request.GET.from != 'admin' %}</div>{% endif %}
-    {% if restaurant_business_shell and request.GET.from != 'admin' %}</div></div>{% endif %}
     {% if user.is_authenticated and user.business and user.business.business_type == 'RETAIL' and request.resolver_match.url_name != 'business_admin' and request.GET.from != 'admin' %}
-            </div>
-        </div>
-    </div>
-    {% endif %}
-    {% if user.is_authenticated and user.business and user.business.business_type == 'HARDWARE' and request.resolver_match.url_name != 'business_admin' and request.GET.from != 'admin' %}
             </div>
         </div>
     </div>
@@ -444,27 +373,10 @@
     {% if user.is_authenticated and user.business and user.role == 'OWNER' and request.GET.from == 'admin' %}
     <script src="{% static 'js/business-admin.js' %}?v=20261027-1" defer></script>
     {% endif %}
-    {% if generic_business_shell and request.GET.from != 'admin' %}
-    <script src="{% static 'js/salon.js' %}" defer></script>
-    {% endif %}
-    {% if user.is_authenticated and user.business and user.business.business_type == 'ELECTRONICS' and request.GET.from != 'admin' %}
-    <script src="{% static 'js/electronics.js' %}" defer></script>
-    {% endif %}
     <script src="{% static 'js/dashboard-notifications.js' %}" defer></script>
     <script src="{% static 'js/dashboard-account-menu.js' %}" defer></script>
     {% if user.is_authenticated and user.business and user.business.business_type == 'RETAIL' and request.GET.from != 'admin' %}
     <script src="{% static 'js/retail.js' %}" defer></script>
-    {% endif %}
-    {% if user.is_authenticated and user.business and user.business.business_type == 'HARDWARE' and request.GET.from != 'admin' %}
-    <script src="{% static 'js/hardware-live.js' %}" defer></script>
-    <script src="{% static 'js/retail.js' %}" defer></script>
-    {% endif %}
-    {% if user.is_authenticated and user.business and user.business.business_type == 'WHOLESALE' and request.GET.from != 'admin' %}
-    <script src="{% static 'js/retail.js' %}" defer></script>
-    <script src="{% static 'js/wholesale-dashboard.js' %}" defer></script>
-    {% endif %}
-    {% if restaurant_business_shell and request.GET.from != 'admin' %}
-    <script src="{% static 'js/restaurant.js' %}" defer></script>
     {% endif %}
 </body>
 </html>

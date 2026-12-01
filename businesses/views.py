@@ -30,11 +30,7 @@ def _business_admin_redirect(request, route_name, **kwargs):
 
 
 def _dashboard_redirect_for(business):
-    """Send a newly created business to its type-specific workspace."""
-    if business.business_type == "BARBER":
-        return redirect("barber:dashboard")
-    # The main dashboard resolves salon and every other supported business type
-    # to its matching workspace/template.
+    """Send a newly created business to its retail dashboard."""
     return redirect("dashboard")
 
 @login_required

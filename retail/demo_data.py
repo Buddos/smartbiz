@@ -4,7 +4,6 @@ from django.db import transaction
 from accounts.models import User, UserActivity
 from ai_engine.models import AIInsight, AIRecommendation, FeatureSnapshot, InsightDelivery
 from customers.models import Customer, CustomerFeedback
-from electronics.models import PurchaseOrderItem as ElectronicsPurchaseOrderItem, RepairJob
 from expenses.models import Expense, ExpenseCategory, RecurringExpense
 from inventory.models import (
     InventoryAlert,
@@ -175,11 +174,6 @@ def _assert_demo_objects_are_not_used_by_real_records(business, records):
             "a demo product has non-demo reviews",
         ),
         (
-            product_ids
-            and ElectronicsPurchaseOrderItem.objects.filter(product_id__in=product_ids).exists(),
-            "a demo product is used by an electronics purchase order",
-        ),
-        (
             category_ids
             and Product.objects.filter(
                 business=business, category_id__in=category_ids
@@ -204,11 +198,6 @@ def _assert_demo_objects_are_not_used_by_real_records(business, records):
             customer_ids
             and CustomerMpesaCredit.objects.filter(customer_id__in=customer_ids).exists(),
             "a demo customer has an M-Pesa credit transaction",
-        ),
-        (
-            customer_ids
-            and RepairJob.objects.filter(customer_id__in=customer_ids).exists(),
-            "a demo customer is attached to a repair job",
         ),
         (
             supplier_ids

@@ -62,7 +62,6 @@ def inventory_dashboard_view(request):
     ).count()
 
     stock_products = active_products.select_related("category").annotate(
-        electronics_stock_value=F("current_stock") * F("purchase_price"),
         last_restock=Max(
             "inventory_transactions__transaction_date",
             filter=Q(inventory_transactions__transaction_type__in=["PURCHASE", "RECEIVED"]),
@@ -134,11 +133,7 @@ def inventory_dashboard_view(request):
         'title': 'Inventory Dashboard'
     }
     
-    return render(
-        request,
-        "electronics/inventory.html" if business.business_type == "ELECTRONICS" else "inventory/dashboard.html",
-        context,
-    )
+    return render(request, "inventory/dashboard.html", context)
 
 # === Inventory Transactions ===
 
@@ -191,11 +186,7 @@ def transaction_list_view(request):
         'total_adjustments': transactions.filter(transaction_type='ADJUSTMENT').count(),
     }
     
-    return render(request, (
-        "electronics/inventory_movements.html"
-        if business.business_type == "ELECTRONICS"
-        else "inventory/transactions.html"
-    ), {
+    return render(request, "inventory/transactions.html", {
         'page_obj': page_obj,
         'form': form,
         'stats': stats,
