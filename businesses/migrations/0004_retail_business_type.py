@@ -19,8 +19,10 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name="business",
             name="business_type",
-            choices=[("RETAIL", "Retail Shop")],
-            default="RETAIL",
-            max_length=20,
+            field=models.CharField(
+                choices=[("RETAIL", "Retail Shop")],
+                default="RETAIL",
+                max_length=20,
+            ),
         ),
     ]

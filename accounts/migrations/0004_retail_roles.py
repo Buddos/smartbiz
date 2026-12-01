@@ -16,15 +16,17 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name="user",
             name="role",
-            choices=[
-                ("SUPER_ADMIN", "Super Admin"),
-                ("ADMIN", "Platform Admin"),
-                ("OWNER", "Business Owner"),
-                ("MANAGER", "Business Manager"),
-                ("STAFF", "Staff Member"),
-                ("ACCOUNTANT", "Accountant / Bookkeeper"),
-            ],
-            default="STAFF",
-            max_length=20,
+            field=models.CharField(
+                choices=[
+                    ("SUPER_ADMIN", "Super Admin"),
+                    ("ADMIN", "Platform Admin"),
+                    ("OWNER", "Business Owner"),
+                    ("MANAGER", "Business Manager"),
+                    ("STAFF", "Staff Member"),
+                    ("ACCOUNTANT", "Accountant / Bookkeeper"),
+                ],
+                default="STAFF",
+                max_length=20,
+            ),
         ),
     ]
