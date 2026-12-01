@@ -1,6 +1,6 @@
 # Barcode scanning
 
-The scanner is shared by the retail, hardware, and electronics POS screens, product create/edit, stock counts, and purchase-order receiving. It uses `BarcodeDetector` when available and loads the locally hosted `html5-qrcode` fallback only on browsers that need it. Its license is included in `static/vendor/html5-qrcode.LICENSE`.
+The scanner is shared by the retail POS, product create/edit, stock counts, and purchase-order receiving. It uses `BarcodeDetector` when available and loads the locally hosted `html5-qrcode` fallback only on browsers that need it. Its license is included in `static/vendor/html5-qrcode.LICENSE`.
 
 Camera access requires HTTPS (or `localhost`) and browser permission. Manual barcode entry and USB/Bluetooth keyboard-wedge scanners do not need camera access. The POS keeps a focused, visually hidden input for wedge scanners; the scanner should send Enter after each code. Recent minimal product lookups are cached in browser storage per business for 30 seconds.
 
@@ -10,7 +10,7 @@ Each product has one barcode. Barcodes must be unique within a business, while a
 
 ### Chrome on Android
 
-1. Open SmartBiz over HTTPS, sign in, and open the retail, hardware, or electronics POS.
+1. Open SmartBiz over HTTPS, sign in, and open the retail POS.
 2. Tap **Use camera** and allow access. Confirm the rear camera opens; scan a stocked product and confirm it is added once.
 3. Keep the same code in view briefly and confirm it is not added repeatedly without removing and showing it again. Scan it again and confirm cart quantity increments.
 4. If the device supports a torch, toggle it on and off. Confirm the short sound and vibration on a successful scan.

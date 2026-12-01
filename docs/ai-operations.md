@@ -5,7 +5,7 @@ business-data engine:
 
 - **SmartBiz AI** opens the existing embedded assistant. The app bridge can send it
   selected aggregate dashboard metrics for the signed-in business.
-- **AI Insights & Forecasts** shows insights and forecasts generated from SmartBiz
+- **Business insights** shows insights and forecasts generated from SmartBiz
   records. The internal engine currently creates business recommendations; it does
   not automatically change prices, stock, sales, or other operational records.
 

@@ -1,5 +1,10 @@
 # SmartBiz AI Engine
 
+SmartBiz is currently retail-only. This AI engine workspace and all generated
+training data must be used for the retail profile only. Removed verticals are
+available only through the tagged pre-retail-only archive and the
+archive/multi-vertical branch.
+
 This folder is a dedicated AI-only workspace for local experimentation, training, and validation before merging the intelligence layer back into the main SmartBiz platform.
 
 ## Purpose
@@ -12,7 +17,7 @@ This folder is a dedicated AI-only workspace for local experimentation, training
 ## Structure
 
 - `src/` - AI engine source code
-- `data/` - local datasets and training artifacts
+- `data/` - retail-only local datasets and training artifacts
 - `scripts/` - operational training commands
 - `.env.example` - environment references
 
