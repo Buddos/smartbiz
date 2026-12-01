@@ -49,6 +49,7 @@ def business_setup(request):
                 # Create the business
                 business = form.save(commit=False)
                 business.created_by = request.user
+                business.business_type = "RETAIL"
                 # Capabilities are derived from the selected business type at
                 # signup. They are not an extra onboarding decision.
                 business.enabled_capabilities = CATEGORY_PRESETS.get(business.business_type, [])
