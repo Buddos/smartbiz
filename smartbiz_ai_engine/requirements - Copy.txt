@@ -1,0 +1,9 @@
+# Dedicated AI engine environment
+Django==6.1
+djangorestframework==3.18.0
+numpy==2.5.2
+pandas==3.0.5
+scikit-learn==1.9.0
+scipy==1.18.1
+python-dotenv>=1.1,<2.0
+joblib==1.6.0

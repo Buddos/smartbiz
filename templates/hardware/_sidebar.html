@@ -31,7 +31,7 @@
 
         <p class="hardware-nav-label">SmartBiz AI</p>
         <a class="hardware-nav-link {% if request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name != 'assistant' %}is-active{% endif %}" href="{% url 'ai_engine:home' %}#insights"><i class="fas fa-lightbulb" aria-hidden="true"></i><span>AI Insights</span></a>
-        <a class="hardware-nav-link {% if request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name == 'assistant' %}is-active{% endif %}" href="{% url 'ai_engine:assistant' %}"><i class="fas fa-comment-dots" aria-hidden="true"></i><span>AI Assistant</span></a>
+        <a class="hardware-nav-link {% if request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name == 'assistant' %}is-active{% endif %}" href="{% url 'ai_engine:assistant' %}"><i class="fas fa-comment-dots" aria-hidden="true"></i><span>SmartBiz AI</span></a>
     </nav>
     <div class="hardware-sidebar-account">
         <span class="hardware-avatar">{% if user.profile_picture %}<img src="{{ user.profile_picture.url }}" alt="">{% else %}{{ user.first_name|default:user.email|first|upper }}{% endif %}</span>

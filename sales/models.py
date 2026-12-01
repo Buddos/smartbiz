@@ -8,6 +8,11 @@ from products.models import Product
 from customers.models import Customer
 from accounts.models import User
 
+
+def generate_mpesa_callback_token():
+    return uuid.uuid4().hex
+
+
 class Sale(models.Model):
     """Sales transaction model."""
     
@@ -40,6 +45,13 @@ class Sale(models.Model):
     
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='sales')
+    branch = models.ForeignKey(
+        "businesses.BusinessBranch",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="sales",
+    )
     barber = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name='barber_sales'
     )
@@ -137,6 +149,13 @@ class Sale(models.Model):
     metadata = models.JSONField(default=dict, blank=True)
     is_synced = models.BooleanField(default=False)
     synced_at = models.DateTimeField(null=True, blank=True)
+    client_sale_id = models.UUIDField(null=True, blank=True, editable=False)
+    sync_status = models.CharField(
+        max_length=10,
+        choices=[("PENDING", "Pending"), ("SYNCED", "Synced"), ("FAILED", "Failed")],
+        default="SYNCED",
+        db_index=True,
+    )
     
     # Timestamps
     created_at = models.DateTimeField(auto_now_add=True)
@@ -153,6 +172,13 @@ class Sale(models.Model):
             models.Index(fields=['business', 'customer']),
             models.Index(fields=['business', 'payment_status']),
             models.Index(fields=['business', 'order_status']),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "client_sale_id"],
+                condition=models.Q(client_sale_id__isnull=False),
+                name="uniq_sale_client_id_per_business",
+            ),
         ]
     
     def __str__(self):
@@ -327,6 +353,8 @@ class Payment(models.Model):
     mpesa_transaction_id = models.CharField(max_length=50, blank=True)
     mpesa_phone = models.CharField(max_length=15, blank=True)
     mpesa_receipt = models.CharField(max_length=50, blank=True)
+    is_verified = models.BooleanField(default=False, db_index=True)
+    verification_source = models.CharField(max_length=20, blank=True)
     
     # Reference
     reference_number = models.CharField(max_length=100, blank=True)
@@ -361,6 +389,13 @@ class Payment(models.Model):
             models.Index(fields=['business', 'payment_number']),
             models.Index(fields=['sale', 'payment_status']),
         ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "mpesa_receipt"],
+                condition=~models.Q(mpesa_receipt=""),
+                name="uniq_mpesa_receipt_per_business",
+            ),
+        ]
     
     def __str__(self):
         return f"{self.payment_number} - {self.amount}"
@@ -376,6 +411,95 @@ class Payment(models.Model):
             self.payment_number = f"{prefix}-{date_str}-{str(count).zfill(4)}"
         
         super().save(*args, **kwargs)
+
+
+class MpesaBusinessSettings(models.Model):
+    ENVIRONMENT_CHOICES = [("sandbox", "Sandbox"), ("production", "Production")]
+    SHORTCODE_TYPE_CHOICES = [("TILL", "Till number"), ("PAYBILL", "Paybill")]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    business = models.OneToOneField(
+        Business, on_delete=models.CASCADE, related_name="mpesa_settings"
+    )
+    shortcode = models.CharField(max_length=20)
+    shortcode_type = models.CharField(max_length=10, choices=SHORTCODE_TYPE_CHOICES, default="PAYBILL")
+    environment = models.CharField(max_length=12, choices=ENVIRONMENT_CHOICES, default="sandbox")
+    encrypted_passkey = models.TextField(blank=True)
+    callback_token = models.CharField(max_length=64, unique=True, default=generate_mpesa_callback_token)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def set_passkey(self, value):
+        from .mpesa import encrypt_passkey
+        self.encrypted_passkey = encrypt_passkey(value) if value else ""
+
+    def get_passkey(self):
+        from .mpesa import decrypt_passkey
+        return decrypt_passkey(self.encrypted_passkey) if self.encrypted_passkey else ""
+
+
+class MpesaTransaction(models.Model):
+    STATUS_CHOICES = [
+        ("initiated", "Initiated"),
+        ("pending", "Pending"),
+        ("success", "Success"),
+        ("failed", "Failed"),
+        ("cancelled", "Cancelled"),
+        ("timeout", "Timeout"),
+    ]
+    TRANSACTION_TYPES = [("STK", "STK Push"), ("C2B", "C2B")]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="mpesa_transactions")
+    sale = models.ForeignKey(
+        Sale, on_delete=models.SET_NULL, null=True, blank=True, related_name="mpesa_transactions"
+    )
+    customer = models.ForeignKey(
+        Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name="mpesa_transactions"
+    )
+    transaction_type = models.CharField(max_length=3, choices=TRANSACTION_TYPES, default="STK")
+    phone = models.CharField(max_length=12, blank=True)
+    amount = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)])
+    checkout_request_id = models.CharField(max_length=100, blank=True)
+    merchant_request_id = models.CharField(max_length=100, blank=True)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="initiated", db_index=True)
+    mpesa_receipt = models.CharField(max_length=50, blank=True)
+    result_code = models.CharField(max_length=20, blank=True)
+    result_description = models.TextField(blank=True)
+    raw_callback = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["checkout_request_id"], name="mpesa_checkout_idx"),
+            models.Index(fields=["mpesa_receipt"], name="mpesa_receipt_idx"),
+            models.Index(fields=["business", "status"], name="mpesa_business_status_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "checkout_request_id"],
+                condition=~models.Q(checkout_request_id=""),
+                name="uniq_mpesa_checkout_per_business",
+            ),
+            models.UniqueConstraint(
+                fields=["business", "mpesa_receipt"],
+                condition=~models.Q(mpesa_receipt=""),
+                name="uniq_mpesa_transaction_receipt",
+            ),
+        ]
+
+
+class CustomerMpesaCredit(models.Model):
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="mpesa_customer_credits")
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name="mpesa_credits")
+    transaction = models.OneToOneField(
+        MpesaTransaction, on_delete=models.CASCADE, related_name="customer_credit"
+    )
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
 
 class Return(models.Model):
     """Returns and refunds."""

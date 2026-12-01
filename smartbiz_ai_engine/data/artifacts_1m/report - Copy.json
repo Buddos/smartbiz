@@ -1,0 +1,26 @@
+{
+  "demand_forecast": {
+    "metric": "MAE",
+    "model": 9.797,
+    "baseline": 12.936,
+    "trusted": true
+  },
+  "stockout_risk": {
+    "metric": "AUC",
+    "model": 0.752,
+    "baseline": 0.613,
+    "trusted": true
+  },
+  "churn": {
+    "metric": "AUC",
+    "model": 0.787,
+    "baseline": 0.736,
+    "trusted": true
+  },
+  "approval": {
+    "metric": "AUC",
+    "model": 0.689,
+    "baseline": 0.678,
+    "trusted": false
+  }
+}

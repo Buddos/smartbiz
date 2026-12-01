@@ -660,10 +660,29 @@ def purchase_order_receive(request, order_id):
                 business=business,
                 pk=order_id,
             )
-            if order.status != "ORDERED":
-                messages.error(request, "Only an ordered purchase order can be received.")
+            if order.status not in {"ORDERED", "PARTIAL"}:
+                messages.error(request, "Only an open purchase order can be received.")
                 return redirect("restaurant:supplier_orders", supplier_id=order.supplier_id)
-            for line in order.lines.select_related("product"):
+            lines = list(order.lines.select_related("product").select_for_update())
+            received_quantities = {}
+            for line in lines:
+                try:
+                    quantity = int(request.POST.get(f"received_{line.pk}", "0") or "0")
+                except (TypeError, ValueError):
+                    messages.error(request, "Enter a whole number for each received quantity.")
+                    return redirect("restaurant:supplier_orders", supplier_id=order.supplier_id)
+                if quantity < 0 or quantity > line.remaining_quantity:
+                    messages.error(request, f"Received quantity for {line.product.name} must be between 0 and {line.remaining_quantity}.")
+                    return redirect("restaurant:supplier_orders", supplier_id=order.supplier_id)
+                received_quantities[line.pk] = quantity
+            if not any(received_quantities.values()):
+                messages.error(request, "Enter at least one received quantity.")
+                return redirect("restaurant:supplier_orders", supplier_id=order.supplier_id)
+
+            for line in lines:
+                quantity = received_quantities[line.pk]
+                if quantity <= 0:
+                    continue
                 product = Product.objects.select_for_update().get(
                     business=business, pk=line.product_id
                 )
@@ -673,7 +692,7 @@ def purchase_order_receive(request, order_id):
                     business=business,
                     product=product,
                     transaction_type="RECEIVED",
-                    quantity=line.quantity,
+                    quantity=quantity,
                     unit_cost=line.unit_cost,
                     reference_type="PURCHASE_ORDER",
                     reference_id=str(order.pk),
@@ -684,17 +703,20 @@ def purchase_order_receive(request, order_id):
                 product.refresh_from_db(fields=["current_stock"])
                 if product.current_stock:
                     product.purchase_price = (
-                        previous_cost * previous_stock + line.unit_cost * line.quantity
+                        previous_cost * previous_stock + line.unit_cost * quantity
                     ) / product.current_stock
                 product.supplier_name = order.supplier.name
                 product.save(update_fields=["purchase_price", "supplier_name", "updated_at"])
-            order.status = "RECEIVED"
-            order.received_at = timezone.now()
+                line.received_quantity += quantity
+                line.save(update_fields=["received_quantity"])
+            is_complete = all(line.received_quantity == line.quantity for line in lines)
+            order.status = "RECEIVED" if is_complete else "PARTIAL"
+            order.received_at = timezone.now() if is_complete else None
             order.save(update_fields=["status", "received_at"])
     except Product.DoesNotExist:
         messages.error(request, "A stock item on this order no longer exists.")
         return redirect("restaurant:suppliers")
-    messages.success(request, f"Purchase order {order.order_number} received and inventory updated.")
+    messages.success(request, f"Received quantities for {order.order_number} and updated inventory.")
     return redirect("restaurant:supplier_orders", supplier_id=order.supplier_id)
 
 

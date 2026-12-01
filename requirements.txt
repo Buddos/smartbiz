@@ -3,6 +3,7 @@ Django==6.1
 djangorestframework==3.18.0
 channels>=4.2,<5.0
 channels-redis>=4.2,<5.0
+cryptography>=44,<51
 daphne>=4.2,<5.0
 joblib==1.6.0
 numpy==2.5.2

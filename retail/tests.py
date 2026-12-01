@@ -51,10 +51,10 @@ class RetailWorkspaceTests(TestCase):
         self.assertContains(response, 'class="retail-sidebar"')
         self.assertContains(response, "dashboard-readable")
         self.assertLess(
-            response.content.index(b"AI Assistant"),
+            response.content.index(b"SmartBiz AI"),
             response.content.index(b"AI Insights"),
         )
-        self.assertContains(response, 'class="retail-app-shell retail-readable"')
+        self.assertContains(response, 'class="retail-app-shell retail-readable dashboard-readable"')
         self.assertContains(response, 'class="retail-account-avatar"')
 
     def test_retail_operation_pages_render_in_retail_shell(self):
@@ -63,7 +63,7 @@ class RetailWorkspaceTests(TestCase):
                 response = self.client.get(reverse(route_name))
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(response, 'class="retail-sidebar"')
-                self.assertContains(response, 'class="retail-app-shell retail-readable"')
+                self.assertContains(response, 'class="retail-app-shell retail-readable dashboard-readable"')
 
     def test_wholesale_businesses_can_use_shared_supplier_and_receivables_workflows(self):
         self.business.business_type = "WHOLESALE"
@@ -97,7 +97,7 @@ class RetailWorkspaceTests(TestCase):
                 response = self.client.get(reverse(route_name))
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(response, 'class="retail-sidebar"')
-                self.assertContains(response, 'class="retail-app-shell retail-readable"')
+                self.assertContains(response, 'class="retail-app-shell retail-readable dashboard-readable"')
 
     def test_supplier_purchase_order_receives_stock_once(self):
         supplier = RetailSupplier.objects.create(
@@ -124,19 +124,31 @@ class RetailWorkspaceTests(TestCase):
         self.assertEqual(RetailPurchaseOrderItem.objects.filter(order=order).count(), 1)
 
         receive_url = reverse("retail:purchase_order_receive", args=[order.pk])
-        self.client.post(receive_url)
-        self.client.post(receive_url)
+        item = order.items.get()
+        receiving_page = self.client.get(reverse("retail:suppliers"))
+        self.assertContains(receiving_page, 'data-mode="receiving"')
+        self.assertContains(receiving_page, f'name="received_{item.pk}"')
+        self.client.post(receive_url, {f"received_{item.pk}": "2"})
+        item.refresh_from_db()
+        self.assertEqual(item.received_quantity, 2)
+        order.refresh_from_db()
+        self.product.refresh_from_db()
+        self.assertEqual(order.status, "PARTIAL")
+        self.assertEqual(self.product.current_stock, 7)
+        self.client.post(receive_url, {f"received_{item.pk}": "1"})
 
         self.product.refresh_from_db()
         order.refresh_from_db()
         self.assertEqual(self.product.current_stock, 8)
         self.assertEqual(order.status, "RECEIVED")
+        item.refresh_from_db()
+        self.assertEqual(item.received_quantity, 3)
         self.assertEqual(
             InventoryTransaction.objects.filter(
                 reference_id=str(order.pk),
                 transaction_type="RECEIVED",
             ).count(),
-            1,
+            2,
         )
 
     def test_drawer_totals_include_cash_sales_and_cash_credit_payments(self):

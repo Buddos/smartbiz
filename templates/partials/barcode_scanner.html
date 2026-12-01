@@ -1,0 +1,33 @@
+{% load static %}
+<section class="barcode-scanner" data-barcode-scanner
+         data-mode="{{ scanner_mode }}"
+         data-api-url="{% url 'products:api_barcode' %}"
+         data-create-url="{% url 'products:create' %}"
+         data-fallback-script="{% static 'vendor/html5-qrcode.min.js' %}"
+         data-business-id="{{ scanner_business_id }}"
+         data-user-id="{{ scanner_user_id }}"
+         aria-label="Barcode scanner">
+    <div class="barcode-scanner-actions">
+        <button type="button" class="barcode-scanner-button" data-camera-start>Use camera</button>
+        <button type="button" class="barcode-scanner-button" data-camera-stop hidden>Stop camera</button>
+        <button type="button" class="barcode-scanner-button" data-torch-toggle hidden aria-pressed="false">Turn torch on</button>
+        <label class="barcode-continuous-toggle"><input type="checkbox" data-continuous checked> Keep scanning</label>
+    </div>
+    <div class="barcode-camera-view" data-camera-view hidden></div>
+    <div class="barcode-manual-entry" data-manual-form>
+        <label>
+            <span>Enter barcode</span>
+            <input type="text" inputmode="numeric" autocomplete="off" data-manual-input>
+        </label>
+        <button type="button" class="barcode-scanner-button" data-manual-submit>Look up</button>
+    </div>
+    <p class="barcode-scanner-status" data-scanner-status role="status" aria-live="polite"></p>
+    <p class="barcode-scanner-not-found" data-not-found hidden>
+        Product not found.
+        <a data-create-product-link href="{% url 'products:create' %}">Create product</a>
+    </p>
+    {% if scanner_mode == "pos" %}
+        <input type="text" class="barcode-wedge-input" data-barcode-wedge aria-label="Barcode scanner input"
+               autocomplete="off" tabindex="-1">
+    {% endif %}
+</section>

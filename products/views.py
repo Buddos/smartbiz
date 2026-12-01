@@ -549,10 +549,14 @@ def product_create_view(request):
             messages.success(request, f'Product "{product.name}" created successfully!')
             return redirect('products:detail', product_id=product.id)
     else:
-        form = ProductForm(business=request.user.business)
+        form = ProductForm(
+            business=request.user.business,
+            initial={"barcode": request.GET.get("barcode", "").strip()},
+        )
     
     return render(request, 'products/form.html', {
         'form': form,
+        'duplicate_barcode_product': form.duplicate_barcode_product,
         'title': 'Add Product'
     })
 
@@ -629,6 +633,7 @@ def product_update_view(request, product_id):
     return render(request, 'products/form.html', {
         'form': form,
         'product': product,
+        'duplicate_barcode_product': form.duplicate_barcode_product,
         'title': 'Edit Product'
     })
 
@@ -770,10 +775,9 @@ def product_export_view(request):
 
 @login_required
 @business_required
-@permission_required('manage_products')
 def get_product_by_barcode(request):
     """Get product details by barcode (for POS)."""
-    barcode = request.GET.get('barcode')
+    barcode = request.GET.get('barcode', '').strip()
     if not barcode:
         return JsonResponse({'error': 'Barcode required'}, status=400)
     
@@ -786,10 +790,8 @@ def get_product_by_barcode(request):
         return JsonResponse({
             'id': str(product.id),
             'name': product.name,
-            'sku': product.sku,
             'selling_price': float(product.selling_price),
             'current_stock': product.current_stock,
-            'unit': product.unit
         })
     except Product.DoesNotExist:
         return JsonResponse({'error': 'Product not found'}, status=404)

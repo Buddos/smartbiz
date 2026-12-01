@@ -45,7 +45,14 @@
                 <td>{% for item in order.items.all %}{{ item.received_quantity }}/{{ item.quantity }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
                 <td>{{ user.business.currency }} {{ order.total|floatformat:2 }}</td><td>{{ order.expected_date|date:"j M Y"|default:"—" }}</td>
                 <td><span class="electronics-badge {% if order.status == 'PARTIAL' %}warning{% elif order.status == 'CANCELLED' %}danger{% endif %}">{{ order.get_status_display }}</span></td>
-                <td>{% if order.status == 'DRAFT' or order.status == 'SENT' or order.status == 'PARTIAL' %}<form method="post" action="{% url 'electronics:purchase_order_receive' order.id %}" class="electronics-inline-form">{% csrf_token %}<button type="submit">Receive stock</button></form>{% else %}—{% endif %}</td>
+                <td>{% if order.status == 'DRAFT' or order.status == 'SENT' or order.status == 'PARTIAL' %}
+                    <form method="post" action="{% url 'electronics:purchase_order_receive' order.id %}" class="electronics-inline-form" data-purchase-receive-form>{% csrf_token %}
+                        {% include "partials/barcode_scanner.html" with scanner_mode="receiving" scanner_business_id=user.business_id only %}
+                        {% for item in order.items.all %}<label>{{ item.product.name }} · {{ item.received_quantity }}/{{ item.quantity }} received
+                            <input type="number" name="received_{{ item.id }}" data-product-id="{{ item.product_id }}" min="0" max="{{ item.remaining_quantity }}" value="0" aria-label="Quantity of {{ item.product.name }} received now">
+                        </label>{% endfor %}
+                        <button type="submit">Save received quantities</button>
+                    </form>{% else %}—{% endif %}</td>
             </tr>{% empty %}<tr><td colspan="8">No purchase orders have been recorded.</td></tr>{% endfor %}
         </tbody></table></div>
     </section>
@@ -67,4 +74,5 @@
     </section>
 </div>
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/electronics-supplier-confirm.js' %}" defer></script>{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/barcode-scanner.css' %}">{% endblock %}
+{% block extra_js %}<script src="{% static 'js/barcode-scanner.js' %}" defer></script><script src="{% static 'js/barcode-workflows.js' %}" defer></script><script src="{% static 'js/electronics-supplier-confirm.js' %}" defer></script>{% endblock %}

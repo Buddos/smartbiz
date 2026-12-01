@@ -1,4 +1,5 @@
 from urllib.parse import urlencode
+import os
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
@@ -126,11 +127,18 @@ def business_settings_view(request):
     recent_invoices = business.sales.select_related('customer').order_by('-sale_date')[:8]
     capabilities = capabilities_for_business(business)
     settings_form = BusinessSettingsForm(instance=settings)
+    from sales.models import MpesaBusinessSettings
+    mpesa_settings = MpesaBusinessSettings.objects.filter(business=business).first()
     
     return render(request, 'businesses/settings.html', {
         'business': business,
         'form': form,
         'settings_form': settings_form,
+        'mpesa_settings': mpesa_settings,
+        'mpesa_callback_base': os.environ.get(
+            "MPESA_CALLBACK_BASE_URL",
+            request.build_absolute_uri("/").rstrip("/"),
+        ).rstrip("/"),
         'branches': branches,
         'recent_invoices': recent_invoices,
         'capabilities': capabilities,

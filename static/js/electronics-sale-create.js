@@ -20,6 +20,19 @@ document.addEventListener("DOMContentLoaded", () => {
     let activeCategory = "all";
     let dirty = false;
 
+    document.addEventListener("smartbiz:barcode-found", (event) => {
+        const detail = event.detail;
+        if (detail.scanner.dataset.mode !== "pos" || !form.contains(detail.scanner)) return;
+        const product = productButtons.find((button) => button.dataset.productBarcode === detail.barcode);
+        if (!product || product.disabled) {
+            detail.scanner.querySelector("[data-scanner-status]").textContent = product
+                ? "This product is out of stock."
+                : "Product is not available in this POS catalog.";
+            return;
+        }
+        addProduct(product);
+    });
+
     const money = (value) => `${currency} ${Number(value || 0).toLocaleString("en", {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,

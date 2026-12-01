@@ -5,5 +5,6 @@
   <p>{{ business.name }}</p>
   <p>{{ payment.payment_number }} · KSh {{ payment.amount }} · {{ payment.payment_method }}</p>
   <p>Sale {{ sale.sale_number }}</p>
+  {% if sale.metadata.offline_sync %}<p class="font-bold text-amber-800">Offline receipt · synchronized</p>{% endif %}
 </div>
 {% endblock %}

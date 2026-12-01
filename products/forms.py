@@ -25,6 +25,8 @@ class CategoryForm(forms.ModelForm):
 
 
 class ProductForm(forms.ModelForm):
+    duplicate_barcode_product = None
+
     class Meta:
         model = Product
         fields = [
@@ -61,10 +63,26 @@ class ProductForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         business = kwargs.pop("business", None)
         super().__init__(*args, **kwargs)
+        self.business = business
         self.fields["sku"].required = False
         if business:
             self.fields["category"].queryset = Category.objects.filter(business=business, is_active=True)
             self.fields["category"].required = False
+
+    def clean_barcode(self):
+        barcode = self.cleaned_data.get("barcode", "").strip()
+        if not barcode or not self.business:
+            return barcode
+
+        duplicates = Product.objects.filter(business=self.business, barcode=barcode)
+        if self.instance.pk:
+            duplicates = duplicates.exclude(pk=self.instance.pk)
+        self.duplicate_barcode_product = duplicates.first()
+        if self.duplicate_barcode_product:
+            raise forms.ValidationError(
+                f'This barcode is already assigned to "{self.duplicate_barcode_product.name}".'
+            )
+        return barcode
 
 
 class ProductSearchForm(forms.Form):

@@ -22,6 +22,16 @@
     </div>
   </header>
 
+  {% if data_quality_warnings %}
+  <aside class="ai-setup-notice" role="status">
+    <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+    <div><strong>Some business data needs attention</strong>
+      {% for warning in data_quality_warnings %}<p>{{ warning }}</p>{% endfor %}
+      <p>These gaps lower insight confidence. Add or correct records to improve the results.</p>
+    </div>
+  </aside>
+  {% endif %}
+
   <section class="ai-results-section" id="insights">
     <div class="ai-section-heading">
       <div><p class="ai-eyebrow">Business intelligence</p><h2>Recent insights &amp; recommendations</h2><p>Signals from recorded business activity and practical next steps.</p></div>
@@ -32,13 +42,36 @@
         <div class="ai-result-list">
           {% for insight in insights %}
           <article class="ai-insight-item">
-            <div class="ai-item-topline"><span class="ai-source-tag">{{ insight.get_source_display }}</span><span class="ai-score">Score {{ insight.score|floatformat:2 }}</span></div>
+            <div class="ai-item-topline"><span class="ai-source-tag" title="{{ insight.method_help }}">{{ insight.method_name }}</span><span class="ai-score">{{ insight.confidence_details.label }} confidence</span></div>
             <h4>{{ insight.title }}</h4>
             <p class="ai-observation">{{ insight.observation }}</p>
             {% if insight.interpretation %}<p class="ai-interpretation">{{ insight.interpretation }}</p>{% endif %}
+            <details class="ai-explanation">
+              <summary>Why am I seeing this?</summary>
+              <dl>
+                <dt>Data observed</dt><dd>{{ insight.observation }}{% if insight.transaction_count %} ({{ insight.transaction_count }} transactions){% endif %}</dd>
+                <dt>What it may mean</dt><dd>{{ insight.interpretation|default:"This is a summary of recorded business activity." }}</dd>
+                <dt>Suggested action</dt><dd>{{ insight.recommendation }}</dd>
+                <dt>Severity</dt><dd>{{ insight.severity_label }}</dd>
+                <dt>Confidence</dt><dd>{{ insight.confidence_details.reason }}</dd>
+                <dt>Data freshness</dt><dd>Based on data up to {{ insight.data_as_of|date:"j M Y H:i" }}{% if insight.period_start and insight.period_end %}; period {{ insight.period_start|date:"j M Y" }}–{{ insight.period_end|date:"j M Y" }}{% endif %}</dd>
+                <dt>Limitations</dt><dd>{% for limitation in insight.confidence_details.limitations %}{{ limitation }}{% if not forloop.last %} {% endif %}{% endfor %}</dd>
+              </dl>
+              <a href="{{ insight.data_link }}" target="_blank" rel="noopener">View the data</a>
+            </details>
             <div class="ai-item-actions">
-              <form method="post" action="{% url 'ai_engine:insight_feedback' insight.id 'ACCEPTED' %}">{% csrf_token %}<button type="submit"><i class="fa-solid fa-check" aria-hidden="true"></i> Helpful</button></form>
-              <form method="post" action="{% url 'ai_engine:insight_feedback' insight.id 'DISMISSED' %}">{% csrf_token %}<button type="submit"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Dismiss</button></form>
+              <a class="ai-action-link" href="{{ insight.action_url }}">{{ insight.action_label }}: {{ insight.recommendation }}</a>
+              <form method="post" action="{% url 'ai_engine:insight_feedback' insight.id 'ACCEPTED' %}">{% csrf_token %}<button type="submit"><i class="fa-solid fa-check" aria-hidden="true"></i> Accept</button></form>
+              <form method="post" action="{% url 'ai_engine:insight_feedback' insight.id 'DISMISSED' %}">{% csrf_token %}
+                <label class="sr-only" for="dismiss-reason-{{ insight.id }}">Reason for dismissing</label>
+                <select id="dismiss-reason-{{ insight.id }}" name="reason" required>
+                  <option value="">Choose a reason</option><option value="not_relevant">Not relevant</option>
+                  <option value="already_done">Already done</option><option value="incorrect">Incorrect</option>
+                  <option value="other">Other</option>
+                </select>
+                <input name="note" aria-label="Optional note for dismissal" placeholder="Optional note">
+                <button type="submit"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Dismiss</button>
+              </form>
             </div>
           </article>
           {% empty %}<div class="ai-empty-state"><i class="fa-regular fa-lightbulb" aria-hidden="true"></i><p>No insights yet</p><span>Refresh your business review to start analyzing recorded activity.</span></div>{% endfor %}

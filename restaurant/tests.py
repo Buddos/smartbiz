@@ -371,21 +371,39 @@ class RestaurantOperationsTests(TestCase):
         self.assertRedirects(response, order_url)
         order = RestaurantPurchaseOrder.objects.get(business=self.business)
         self.assertEqual(order.lines.count(), 1)
+        receiving_page = self.client.get(order_url)
+        self.assertContains(receiving_page, 'data-mode="receiving"')
+        self.assertContains(receiving_page, f'name="received_{order.lines.get().pk}"')
 
         response = self.client.post(
-            reverse("restaurant:purchase_order_receive", args=[order.pk])
+            reverse("restaurant:purchase_order_receive", args=[order.pk]),
+            {f"received_{order.lines.get().pk}": "2"},
         )
         self.assertRedirects(response, order_url)
+        order.refresh_from_db()
+        stock_item.refresh_from_db()
+        self.assertEqual(order.status, "PARTIAL")
+        self.assertEqual(stock_item.current_stock, 2)
+        line = order.lines.get()
+        self.assertEqual(line.received_quantity, 2)
+        response = self.client.post(
+            reverse("restaurant:purchase_order_receive", args=[order.pk]),
+            {f"received_{line.pk}": "2"},
+        )
         order.refresh_from_db()
         stock_item.refresh_from_db()
         self.assertEqual(order.status, "RECEIVED")
         self.assertEqual(stock_item.current_stock, 4)
         self.assertEqual(stock_item.purchase_price, Decimal("25.00"))
-        transaction = InventoryTransaction.objects.get(
+        transaction = InventoryTransaction.objects.filter(
             reference_id=str(order.pk),
             transaction_type="RECEIVED",
+        ).order_by("created_at").first()
+        self.assertEqual(transaction.quantity, 2)
+        self.assertEqual(
+            InventoryTransaction.objects.filter(reference_id=str(order.pk)).count(),
+            2,
         )
-        self.assertEqual(transaction.quantity, 4)
 
     def test_invalid_cash_close_amount_is_shown_without_closing_shift(self):
         shift = RestaurantCashShift.objects.create(

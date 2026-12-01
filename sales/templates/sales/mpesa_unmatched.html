@@ -1,0 +1,73 @@
+{% extends 'layouts/app.html' %}
+{% block page %}
+<div class="mx-auto max-w-6xl space-y-6">
+  <header>
+    <h1 class="text-2xl font-bold text-primary-700">Unmatched M-Pesa payments</h1>
+    <p class="mt-1 text-sm text-gray-600">Safaricom-verified C2B payments and STK payments that need manual reconciliation can be allocated to a sale balance or a customer's credit account.</p>
+  </header>
+  <section class="card">
+    <h2 class="mb-4 text-lg font-semibold">Payments to allocate</h2>
+    {% for payment in transactions %}
+      <article class="mb-4 grid gap-4 rounded-lg border border-gray-200 p-4 lg:grid-cols-[1fr_2fr]">
+        <div>
+          <strong>{{ payment.mpesa_receipt }}</strong>
+          <p>{{ payment.business.currency|default:"KES" }} {{ payment.amount|floatformat:2 }}</p>
+          <p class="text-sm text-gray-600">{{ payment.phone|default:"Phone not supplied" }} · {{ payment.created_at|date:"j M Y, H:i" }}</p>
+          {% if payment.raw_callback.BillRefNumber %}<p class="text-sm text-gray-600">Bill reference: {{ payment.raw_callback.BillRefNumber }}</p>{% endif %}
+        </div>
+        <form method="post" action="{% url 'sales:mpesa_attach_unmatched' payment.id %}" class="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+          {% csrf_token %}
+          <label class="text-sm">Allocate to
+            <select class="input-field" name="target_type" required>
+              <option value="sale">Sale balance</option>
+              <option value="customer">Customer credit</option>
+            </select>
+          </label>
+          <label class="text-sm">Sale or customer
+            <select class="input-field" name="target_id" required>
+              <optgroup label="Unpaid sales">
+                {% for sale in sales %}<option value="{{ sale.id }}">{{ sale.sale_number }} · {{ sale.customer_name|default:"Walk-in" }} · due {{ sale.balance_due|floatformat:2 }}</option>{% endfor %}
+              </optgroup>
+              <optgroup label="Customer credit accounts">
+                {% for customer in customers %}<option value="{{ customer.id }}">{{ customer.name }}{% if customer.phone %} · {{ customer.phone }}{% endif %}</option>{% endfor %}
+              </optgroup>
+            </select>
+          </label>
+          <button type="submit" class="btn-primary self-end">Allocate</button>
+        </form>
+      </article>
+    {% empty %}
+      <p class="text-sm text-gray-600">No unmatched C2B payments.</p>
+    {% endfor %}
+  </section>
+  <section class="card">
+    <h2 class="mb-4 text-lg font-semibold">Customer credit deposits</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead><tr class="border-b"><th class="p-2">Customer</th><th class="p-2">M-Pesa receipt</th><th class="p-2">Amount</th><th class="p-2">Date</th></tr></thead>
+        <tbody>
+          {% for credit in customer_credits %}<tr class="border-b"><td class="p-2">{{ credit.customer.name }}</td><td class="p-2">{{ credit.transaction.mpesa_receipt }}</td><td class="p-2">{{ credit.amount|floatformat:2 }}</td><td class="p-2">{{ credit.created_at|date:"j M Y, H:i" }}</td></tr>
+          {% empty %}<tr><td class="p-2 text-gray-600" colspan="4">No M-Pesa customer credit deposits have been allocated.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+<script>
+document.querySelectorAll('form[action*="/mpesa/unmatched/"]').forEach(form => {
+  const type = form.querySelector('[name=target_type]');
+  const target = form.querySelector('[name=target_id]');
+  const updateOptions = () => {
+    const wanted = type.value === 'sale' ? 'Unpaid sales' : 'Customer credit accounts';
+    Array.from(target.options).forEach(option => {
+      const group = option.parentElement;
+      option.hidden = group.label !== wanted;
+    });
+    const first = Array.from(target.options).find(option => !option.hidden);
+    if (first) target.value = first.value;
+  };
+  type.addEventListener('change', updateOptions);
+  updateOptions();
+});
+</script>
+{% endblock %}

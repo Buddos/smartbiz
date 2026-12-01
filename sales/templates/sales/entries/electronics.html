@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block title %}New Sale | {{ user.business.name }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/electronics-sale-create.css' %}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/electronics-sale-create.css' %}"><link rel="stylesheet" href="{% static 'css/barcode-scanner.css' %}">{% endblock %}
 
 {% block content %}
 <div class="electronics-page e-sale-create" data-currency="{{ user.business.currency|escape }}"
@@ -35,6 +35,7 @@
             <section class="e-sale-panel e-sale-products" aria-labelledby="eSaleProductsHeading">
                 <div class="e-sale-panel-heading"><div><span class="e-sale-eyebrow">Catalog</span><h2 id="eSaleProductsHeading">Products</h2></div><span class="e-sale-live"><i></i> Live stock</span></div>
                 <label class="e-sale-search"><i class="fas fa-search"></i><input id="productSearch" type="search" placeholder="Search name, SKU, or barcode" autocomplete="off" autofocus><kbd>/</kbd></label>
+                {% include "partials/barcode_scanner.html" with scanner_mode="pos" scanner_business_id=user.business_id only %}
                 <div class="e-sale-categories" aria-label="Filter by product category">
                     <button type="button" class="is-active" data-category-filter="all">All products</button>
                     {% for category in electronics_categories %}<button type="button" data-category-filter="{{ category.id }}">{{ category.name }}</button>{% endfor %}
@@ -54,6 +55,7 @@
                     {% for product in electronics_products %}
                         <button type="button" class="e-sale-product {% if product.current_stock <= 0 %}is-out-of-stock{% elif product.current_stock <= product.reorder_level %}is-low-stock{% endif %}"
                             data-add-product data-product-name="{{ product.name|escape }}" data-product-sku="{{ product.sku|escape }}"
+                            data-product-id="{{ product.id }}"
                             data-product-barcode="{{ product.barcode|escape }}" data-product-price="{{ product.selling_price }}"
                             data-product-stock="{{ product.current_stock }}" data-product-category="{% if product.category_id %}{{ product.category_id }}{% else %}uncategorized{% endif %}"
                             data-product-taxable="{{ product.is_taxable|yesno:'true,false' }}"
@@ -183,4 +185,4 @@
 </div>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/electronics-sale-create.js' %}" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/electronics-sale-create.js' %}" defer></script><script src="{% static 'js/barcode-scanner.js' %}" defer></script>{% endblock %}

@@ -98,10 +98,12 @@ class DashboardNotificationsTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'data-notifications-toggle')
-        self.assertContains(response, 'data-assistant-widget-toggle')
-        self.assertContains(response, 'data-general-assistant-frame', count=1)
+        self.assertNotContains(response, 'data-assistant-widget-toggle')
+        self.assertContains(response, f'href="{reverse("ai_engine:assistant")}"')
+        self.assertNotContains(response, 'data-general-assistant-frame')
         self.assertNotContains(response, 'data-ai-composer')
-        self.assertContains(response, 'smartbiz-assistant-bridge.js')
+        self.assertNotContains(response, 'smartbiz-assistant-bridge.js')
+        self.assertContains(response, 'SmartBiz AI')
         self.assertNotContains(response, 'The external assistant may receive aggregate dashboard metrics only.')
         self.assertContains(response, "dashboard-readable")
         self.assertContains(response, "Sales are declining")
@@ -143,19 +145,18 @@ class DashboardNotificationsTests(TestCase):
 
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(response, 'data-notifications-toggle')
-                self.assertContains(response, 'data-assistant-widget-toggle')
+                self.assertNotContains(response, 'data-assistant-widget-toggle')
 
-    def test_full_assistant_page_uses_single_floating_external_assistant_widget(self):
+    def test_smartbiz_ai_page_embeds_external_assistant_without_floating_widget(self):
         response = self.client.get(reverse("ai_engine:assistant"))
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'data-smartbiz-assistant-frame', count=1)
-        self.assertContains(response, 'data-general-assistant-frame', count=1)
-        self.assertContains(response, 'data-assistant-widget-toggle')
-        self.assertContains(response, 'assistant-widget.js')
-        self.assertNotContains(response, 'General questions')
-        self.assertNotContains(response, 'The external assistant may receive aggregate dashboard metrics only.')
-        self.assertContains(response, 'data-ai-composer', count=1)
+        self.assertContains(response, 'https://heartful-design-ai.lovable.app/')
+        self.assertContains(response, 'limited set of dashboard totals')
+        self.assertContains(response, 'SmartBiz AI')
+        self.assertNotContains(response, 'data-assistant-widget-toggle')
+        self.assertNotContains(response, 'data-ai-composer')
 
     def test_business_admin_dashboard_is_standalone_for_owner(self):
         self.business.business_type = "BARBER"

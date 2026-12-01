@@ -37,7 +37,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    const addMessage = (text, isUser = false) => {
+    const addMessage = (text, isUser = false, basedOn = null) => {
         if (!conversation) return;
         const article = document.createElement("article");
         article.className = `ai-message${isUser ? " ai-message-user" : ""}`;
@@ -59,6 +59,18 @@ document.addEventListener("DOMContentLoaded", () => {
         message.className = "ai-answer-text";
         message.textContent = text;
         content.append(author, message);
+        if (!isUser && basedOn) {
+            const footer = document.createElement("div");
+            footer.className = "ai-based-on";
+            const label = document.createElement("strong");
+            label.textContent = "Based on: ";
+            const details = document.createTextNode(`${basedOn.period} · ${basedOn.data} · `);
+            const link = document.createElement("a");
+            link.href = basedOn.report_url;
+            link.textContent = "View the report";
+            footer.append(label, details, link);
+            content.append(footer);
+        }
         article.append(content);
         conversation.append(article);
         if (welcome) welcome.hidden = true;
@@ -88,7 +100,7 @@ document.addEventListener("DOMContentLoaded", () => {
             });
             const result = await response.json();
             if (!response.ok) throw new Error(result.error || "Your question could not be answered.");
-            addMessage(result.answer);
+            addMessage(result.answer, false, result.based_on);
             textarea.value = "";
             if (characterCount) characterCount.textContent = "0 / 1000";
             resizeInput();

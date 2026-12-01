@@ -1,0 +1,33 @@
+.demo-data-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 1rem;
+  color: #713f12;
+  background: #fef3c7;
+  border-bottom: 1px solid #fcd34d;
+  font-size: 0.875rem;
+}
+
+.demo-data-banner form {
+  margin-left: auto;
+}
+
+.demo-data-banner button {
+  padding: 0.35rem 0.65rem;
+  border: 1px solid #b45309;
+  border-radius: 0.35rem;
+  color: #78350f;
+  background: #fff;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .demo-data-banner {
+    flex-wrap: wrap;
+  }
+
+  .demo-data-banner form {
+    margin-left: 0;
+  }
+}

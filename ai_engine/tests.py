@@ -9,9 +9,10 @@ from accounts.models import User
 from businesses.models import Business
 from expenses.models import Expense
 from products.models import Product
+from retail.models import RetailPurchaseOrder, RetailPurchaseOrderItem, RetailSupplier
 from sales.models import Sale, SaleItem
 
-from .models import AIInsight, AIRecommendation, FeatureSnapshot
+from .models import AIInsight, AIInsightFeedback, AIRecommendation, FeatureSnapshot
 from .services import answer_question, run_intelligence_pipeline
 
 
@@ -64,6 +65,10 @@ class IntelligencePipelineTests(TestCase):
 		self.assertTrue(AIRecommendation.objects.filter(business=self.business).exists())
 		self.assertTrue(all(0 <= insight.score <= 1 for insight in created))
 		self.assertTrue(all(insight.source_model == "rules.v1" for insight in created))
+		self.assertTrue(all(insight.observation and insight.interpretation and insight.recommendation for insight in created))
+		self.assertTrue(all(insight.period_start and insight.period_end and insight.data_as_of for insight in created))
+		self.assertTrue(all(insight.transaction_count >= 0 for insight in created))
+		self.assertTrue(all(insight.confidence <= 0.6 for insight in created))
 
 	def test_pipeline_deduplicates_active_insights_for_seven_days(self):
 		today = timezone.now()
@@ -75,6 +80,60 @@ class IntelligencePipelineTests(TestCase):
 		self.assertTrue(first)
 		self.assertEqual(second, [])
 		self.assertEqual(AIInsight.objects.filter(business=self.business).count(), len(first))
+
+
+class ReorderDraftAutomationTests(TestCase):
+	def setUp(self):
+		self.business = Business.objects.create(
+			name="Reorder Draft Shop",
+			email="reorder@example.com",
+			phone_number="0700000002",
+			business_type="RETAIL",
+		)
+		self.supplier = RetailSupplier.objects.create(
+			business=self.business,
+			name="Local Supplier",
+			lead_time_days=4,
+		)
+		self.product = Product.objects.create(
+			business=self.business,
+			name="Low stock item",
+			sku="REORDER-001",
+			purchase_price=Decimal("25.00"),
+			selling_price=Decimal("40.00"),
+			current_stock=1,
+			reorder_level=5,
+			reorder_quantity=8,
+			supplier_name=" local supplier ",
+		)
+
+	def test_creates_reviewable_draft_and_skips_duplicate_open_order(self):
+		from .automation import create_reorder_purchase_order_drafts
+
+		created = create_reorder_purchase_order_drafts(self.business)
+
+		self.assertEqual(len(created), 1)
+		order = created[0]
+		line = order.items.get()
+		self.assertEqual(order.status, "DRAFT")
+		self.assertEqual(order.supplier, self.supplier)
+		self.assertEqual(order.total, Decimal("200.00"))
+		self.assertEqual(line.quantity, 8)
+		self.assertEqual(line.unit_cost, Decimal("25.00"))
+		self.assertIn("Review", order.notes)
+		self.assertEqual(create_reorder_purchase_order_drafts(self.business), [])
+		self.assertEqual(RetailPurchaseOrder.objects.filter(business=self.business).count(), 1)
+
+	def test_skips_product_without_configured_active_supplier_or_purchase_cost(self):
+		from .automation import create_reorder_purchase_order_drafts
+
+		self.supplier.is_active = False
+		self.supplier.save(update_fields=["is_active"])
+		self.product.supplier_name = self.supplier.name
+		self.product.save(update_fields=["supplier_name"])
+
+		self.assertEqual(create_reorder_purchase_order_drafts(self.business), [])
+		self.assertEqual(RetailPurchaseOrderItem.objects.count(), 0)
 
 
 class PrivateAssistantTests(TestCase):
@@ -133,9 +192,9 @@ class PrivateAssistantTests(TestCase):
 		response = self.client.get("/ai/assistant/")
 
 		self.assertEqual(response.status_code, 200)
-		self.assertContains(response, "Your business analyst")
-		self.assertContains(response, "Give me a full business report")
-		self.assertContains(response, 'maxlength="1000"')
+		self.assertContains(response, "Talk with SmartBiz AI")
+		self.assertContains(response, "data-smartbiz-assistant-frame")
+		self.assertContains(response, "limited set of dashboard totals")
 
 	def test_full_business_report_combines_business_scoped_platform_records(self):
 		Product.objects.create(
@@ -237,6 +296,138 @@ class PrivateAssistantTests(TestCase):
 		self.assertIn("KES 250.00", answer)
 		self.assertIn("1 transactions", answer)
 		self.assertNotIn("800.00", answer)
+
+	def test_assistant_explains_report_scope_and_links_to_tenant_report(self):
+		Sale.objects.create(
+			business=self.business,
+			sale_number="SCOPE-001",
+			sale_date=timezone.now(),
+			subtotal=Decimal("125.00"),
+			total=Decimal("125.00"),
+			order_status="COMPLETED",
+		)
+		Sale.objects.create(
+			business=self.other_business,
+			sale_number="SCOPE-002",
+			sale_date=timezone.now(),
+			subtotal=Decimal("900.00"),
+			total=Decimal("900.00"),
+			order_status="COMPLETED",
+		)
+
+		response = self.client.post(
+			"/ai/assistant/ask/",
+			{"question": "How much did I sell this month?"},
+		)
+		report_response = self.client.get(response.json()["based_on"]["report_url"])
+
+		self.assertEqual(response.status_code, 200)
+		self.assertIn("period", response.json()["based_on"])
+		self.assertIn("completed sales", response.json()["based_on"]["data"])
+		self.assertEqual(report_response.json()["completed_sales_total"], "KES 125.00")
+		self.assertEqual(report_response.json()["transaction_count"], 1)
+
+	def test_profit_answer_refuses_to_estimate_when_sale_cost_is_missing(self):
+		product = Product.objects.create(
+			business=self.business,
+			name="No cost item",
+			sku="NO-COST-001",
+			purchase_price=Decimal("0"),
+			selling_price=Decimal("100"),
+		)
+		sale = Sale.objects.create(
+			business=self.business,
+			sale_number="NO-COST-SALE",
+			total=Decimal("100"),
+			order_status="COMPLETED",
+		)
+		SaleItem.objects.create(
+			sale=sale,
+			product=product,
+			product_name=product.name,
+			product_sku=product.sku,
+			unit_price=Decimal("100"),
+			cost_price=Decimal("0"),
+			quantity=1,
+		)
+
+		response = self.client.post(
+			"/ai/assistant/ask/",
+			{"question": "What is my gross profit this month?"},
+		)
+
+		self.assertIn("cannot calculate gross profit reliably", response.json()["answer"])
+
+	def test_assistant_report_endpoint_rejects_foreign_tenant_data(self):
+		response = self.client.get(
+			"/ai/assistant/data/",
+			{"start": timezone.localdate().replace(day=1).isoformat(), "end": timezone.localdate().isoformat()},
+		)
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.json()["transaction_count"], 0)
+
+	def test_insight_data_view_hides_foreign_business_records(self):
+		foreign_insight = AIInsight.objects.create(
+			business=self.other_business,
+			insight_type="SALES",
+			title="Private insight",
+			observation="Private figures",
+		)
+
+		response = self.client.get(f"/ai/insights/{foreign_insight.id}/data/")
+
+		self.assertEqual(response.status_code, 404)
+
+	def test_insight_card_explains_method_data_confidence_and_feedback_reason(self):
+		insight = AIInsight.objects.create(
+			business=self.business,
+			insight_type="SALES",
+			source="STAT",
+			title="Sales moved",
+			observation="KES 1,000 across two transactions.",
+			interpretation="Recorded sales changed.",
+			recommendation="Review the sales report.",
+			transaction_count=2,
+			period_start=timezone.localdate() - timedelta(days=30),
+			period_end=timezone.localdate(),
+			data_as_of=timezone.now(),
+			confidence=0.4,
+			metadata={"current_revenue": 1000, "change_pct": 12.5},
+		)
+		AIRecommendation.objects.create(
+			business=self.business,
+			category="Sales",
+			title="Review",
+			suggestion="Review the sales report.",
+			related_insight=insight,
+		)
+
+		response = self.client.get("/ai/")
+
+		self.assertContains(response, "Why am I seeing this?")
+		self.assertContains(response, "Statistics")
+		self.assertContains(response, "Data observed")
+		self.assertContains(response, "Low: only 2 transactions were used.")
+		self.assertContains(response, "View the data")
+		self.assertContains(response, "name=\"reason\"")
+		data_response = self.client.get(f"/ai/insights/{insight.id}/data/")
+		self.assertEqual(data_response.json()["observation"], insight.observation)
+		self.assertEqual(data_response.json()["transaction_count"], 2)
+		self.assertEqual(data_response.json()["metadata"]["current_revenue"], 1000)
+
+		invalid = self.client.post(f"/ai/insights/{insight.id}/feedback/DISMISSED/", {})
+		self.assertEqual(invalid.status_code, 302)
+		self.assertFalse(AIInsightFeedback.objects.filter(insight=insight).exists())
+		valid = self.client.post(
+			f"/ai/insights/{insight.id}/feedback/DISMISSED/",
+			{"reason": "incorrect"},
+		)
+		self.assertEqual(valid.status_code, 302)
+		self.assertEqual(
+			AIInsightFeedback.objects.get(insight=insight).note,
+			"incorrect",
+		)
 
 
 class LocalAiTrainingWorkflowTests(TestCase):

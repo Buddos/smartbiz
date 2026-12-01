@@ -14,11 +14,14 @@ from django.core.mail import send_mail
 from django.db.models import F, Sum, Count
 from django.db.models.functions import TruncDate
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from sklearn.linear_model import LinearRegression
 
+from .explanation_text import insight_text
 from expenses.models import Expense
 from inventory.models import InventoryAlert
 from products.models import Product
+from retail.models import RetailCreditDue
 from sales.models import Sale, SaleItem
 
 from .models import AIInsight, AIInsightFeedback, AIRecommendation, FeatureSnapshot, ForecastResult, InsightDelivery
@@ -30,6 +33,54 @@ logger = logging.getLogger(__name__)
 
 def _money(value):
     return float(value or 0)
+
+
+def get_data_quality_flags(business, as_of=None):
+    """Return tenant-scoped data quality warnings for the latest 30-day window."""
+    as_of = as_of or timezone.localdate()
+    period_start = as_of - timedelta(days=29)
+    sales = Sale.objects.filter(
+        business=business,
+        order_status="COMPLETED",
+        sale_date__date__gte=period_start,
+        sale_date__date__lte=as_of,
+    )
+    sales_days = sales.annotate(day=TruncDate("sale_date")).values("day").distinct().count()
+    days_without_sales = max(0, 30 - sales_days)
+    missing_costs = Product.objects.filter(
+        business=business, is_active=True, purchase_price__lte=0,
+    ).count() + SaleItem.objects.filter(
+        sale__business=business,
+        sale__order_status="COMPLETED",
+        sale__sale_date__date__gte=period_start,
+        sale__sale_date__date__lte=as_of,
+        cost_price__lte=0,
+    ).count()
+    negative_stock = Product.objects.filter(
+        business=business, is_active=True, current_stock__lt=0,
+    ).count()
+    warnings = []
+    if missing_costs:
+        warnings.append(
+            _("Cost prices are missing for %(count)s products or sale items.") % {"count": missing_costs}
+        )
+    if days_without_sales:
+        warnings.append(
+            _("No completed sales were recorded on %(count)s days in the last 30 days.") % {
+                "count": days_without_sales,
+            }
+        )
+    if negative_stock:
+        warnings.append(
+            _("%(count)s products have negative stock values.") % {"count": negative_stock}
+        )
+    return {
+        "warnings": warnings,
+        "sales_days_covered": sales_days,
+        "days_without_sales": days_without_sales,
+        "missing_cost_count": missing_costs,
+        "negative_stock_count": negative_stock,
+    }
 
 
 def _score(severity, confidence, recency_penalty=0, duplicate_penalty=0):
@@ -246,28 +297,40 @@ def _candidate_insights(business, snapshots, as_of):
     start_30 = as_of - timedelta(days=29)
     previous_start = as_of - timedelta(days=59)
     previous_end = start_30 - timedelta(days=1)
-    current_revenue = Sale.objects.filter(
+    current_sales = Sale.objects.filter(
         business=business, order_status="COMPLETED",
         sale_date__date__gte=start_30, sale_date__date__lte=as_of,
-    ).aggregate(total=Sum("total"))["total"] or 0
-    previous_revenue = Sale.objects.filter(
+    )
+    previous_sales = Sale.objects.filter(
         business=business, order_status="COMPLETED",
         sale_date__date__range=[previous_start, previous_end],
-    ).aggregate(total=Sum("total"))["total"] or 0
+    )
+    current_revenue = current_sales.aggregate(total=Sum("total"))["total"] or 0
+    previous_revenue = previous_sales.aggregate(total=Sum("total"))["total"] or 0
 
     if previous_revenue:
         change = float((current_revenue - previous_revenue) / previous_revenue * 100)
         if abs(change) >= 5:
             direction = "increased" if change > 0 else "declined"
+            period = f"{start_30:%d %b}–{as_of:%d %b %Y}"
             candidates.append({
                 "insight_type": "SALES", "insight_kind": "insight", "source": "STAT",
                 "source_model": ENGINE_VERSION, "title": f"Sales {direction} compared with the previous period",
-                "observation": f"Revenue was KSh {_money(current_revenue):,.2f}, compared with KSh {_money(previous_revenue):,.2f} previously ({change:+.1f}%).",
-                "interpretation": "This is an observed trend, not a guarantee. Review the underlying products and transaction volume before acting.",
-                "recommendation": "Review recent demand, pricing, and promotions, then monitor the next period.",
+                "observation": insight_text(
+                    "sales_trend_observation",
+                    current=f"KES {_money(current_revenue):,.2f}",
+                    previous=f"KES {_money(previous_revenue):,.2f}",
+                    change=change,
+                    period=period,
+                ),
+                "interpretation": insight_text("sales_trend_interpretation", direction=direction),
+                "recommendation": insight_text("sales_trend_recommendation"),
                 "severity": min(1.0, 0.55 + abs(change) / 100), "confidence": 0.86,
                 "related_entity_id": "", "dedupe_key": f"sales-trend:{'up' if change > 0 else 'down'}",
                 "metadata": {"current_revenue": _money(current_revenue), "previous_revenue": _money(previous_revenue), "change_pct": change},
+                "period_start": previous_start,
+                "period_end": as_of,
+                "transaction_count": current_sales.count() + previous_sales.count(),
             })
 
     # Compare the latest recorded full day with the trailing daily distribution.
@@ -280,7 +343,7 @@ def _candidate_insights(business, snapshots, as_of):
         )
         .extra(select={"day": "date(sale_date)"})
         .values("day")
-        .annotate(day_total=Sum("total"))
+        .annotate(day_total=Sum("total"), transaction_count=Count("id"))
         .order_by("day")
     )
     values = [_money(row["day_total"]) for row in daily]
@@ -293,11 +356,18 @@ def _candidate_insights(business, snapshots, as_of):
             candidates.append({
                 "insight_type": "SALES", "insight_kind": "alert", "source": "STAT",
                 "source_model": ENGINE_VERSION, "title": f"Unusual daily sales: {direction} normal",
-                "observation": f"The latest complete day recorded KSh {latest:,.2f}, compared with a 30-day daily average of KSh {mean(baseline):,.2f}.",
-                "interpretation": "This is a statistical alert based on a two-standard-deviation threshold. Check for one-off events before changing strategy.",
-                "recommendation": "Review the day’s products, channels, and transactions to understand the unusual movement.",
+                "observation": insight_text(
+                    "daily_observation",
+                    latest=f"KES {latest:,.2f}",
+                    average=f"KES {mean(baseline):,.2f}",
+                ),
+                "interpretation": insight_text("daily_interpretation"),
+                "recommendation": insight_text("daily_recommendation"),
                 "severity": 0.82, "confidence": 0.78, "related_entity_id": "",
                 "dedupe_key": "sales-anomaly:latest-day", "metadata": {"latest": latest, "average": mean(baseline), "std_dev": spread},
+                "period_start": start_30,
+                "period_end": as_of,
+                "transaction_count": sum(row["transaction_count"] for row in daily),
             })
 
     for snapshot in snapshots:
@@ -308,25 +378,43 @@ def _candidate_insights(business, snapshots, as_of):
         product = snapshot.product
         if stock <= reorder:
             severity = 1.0 if stock == 0 else min(0.95, 0.7 + (reorder - stock + 1) / max(reorder + 1, 1) * 0.2)
+            product_sales = SaleItem.objects.filter(
+                sale__business=business,
+                sale__order_status="COMPLETED",
+                product=product,
+                sale__sale_date__date__gte=start_30,
+                sale__sale_date__date__lte=as_of,
+            )
             candidates.append({
                 "insight_type": "INVENTORY", "insight_kind": "alert", "source": "RULE",
                 "source_model": ENGINE_VERSION, "title": f"{product.name} needs a stock review",
-                "observation": f"Stock is {stock} units against a reorder level of {reorder}; estimated days of stock: {days or 'unknown'}.",
-                "interpretation": "Inventory is updated from recorded movements. Treat this as decision support and confirm supplier lead time before ordering.",
-                "recommendation": f"Review recent sales and supplier lead time for {product.name} before restocking.",
+                "observation": insight_text(
+                    "stock_observation",
+                    stock=stock,
+                    reorder=reorder,
+                    days=f"{days:g}" if days is not None else _("unknown"),
+                ),
+                "interpretation": insight_text("stock_interpretation"),
+                "recommendation": insight_text("stock_recommendation", product=product.name),
                 "severity": severity, "confidence": 0.94 if stock == 0 else 0.88,
                 "related_entity_id": str(product.id), "dedupe_key": f"stock:{product.id}",
                 "metadata": feature,
+                "period_start": start_30,
+                "period_end": as_of,
+                "transaction_count": product_sales.values("sale_id").distinct().count(),
             })
         if feature["units_sold_30d"] == 0 and stock > 0:
             candidates.append({
                 "insight_type": "PRODUCT", "insight_kind": "recommendation", "source": "STAT",
                 "source_model": ENGINE_VERSION, "title": f"{product.name} is slow-moving",
-                "observation": f"No units of {product.name} were recorded in the last 30 days while {stock} remain in stock.",
-                "interpretation": "The product may need a demand, pricing, or promotion review before more inventory is purchased.",
-                "recommendation": "Review demand and consider a promotion or bundle before increasing stock.",
+                "observation": insight_text("slow_observation", product=product.name, stock=stock),
+                "interpretation": insight_text("slow_interpretation"),
+                "recommendation": insight_text("slow_recommendation"),
                 "severity": 0.6, "confidence": 0.82, "related_entity_id": str(product.id),
                 "dedupe_key": f"slow-moving:{product.id}", "metadata": feature,
+                "period_start": start_30,
+                "period_end": as_of,
+                "transaction_count": 0,
             })
 
     expenses = list(Expense.objects.filter(
@@ -339,12 +427,114 @@ def _candidate_insights(business, snapshots, as_of):
         candidates.append({
             "insight_type": "EXPENSE", "insight_kind": "alert", "source": "STAT",
             "source_model": ENGINE_VERSION, "title": "Operating expenses increased",
-            "observation": f"Expenses increased to KSh {current_expenses:,.2f} from KSh {previous_expenses:,.2f} ({change:+.1f}%).",
-            "interpretation": "The system cannot claim a specific cause from totals alone. Review the largest expense categories.",
-            "recommendation": "Compare transport, purchases, rent, and utilities with the previous period.",
+            "observation": insight_text(
+                "expense_observation",
+                current=f"KES {current_expenses:,.2f}",
+                previous=f"KES {previous_expenses:,.2f}",
+                change=change,
+            ),
+            "interpretation": insight_text("expense_interpretation"),
+            "recommendation": insight_text("expense_recommendation"),
             "severity": min(0.95, 0.6 + change / 100), "confidence": 0.8,
             "related_entity_id": "", "dedupe_key": "expense-trend:increase",
             "metadata": {"current_expenses": current_expenses, "previous_expenses": previous_expenses, "change_pct": change},
+            "period_start": previous_start,
+            "period_end": as_of,
+            "transaction_count": len(expenses),
+        })
+
+    electricity_expenses = Expense.objects.filter(
+        business=business,
+        title__icontains="electricity",
+        expense_date__range=[previous_start, as_of],
+    ).values("expense_date", "amount")
+    previous_electricity = sum(
+        _money(row["amount"]) for row in electricity_expenses
+        if row["expense_date"] < start_30
+    )
+    current_electricity = sum(
+        _money(row["amount"]) for row in electricity_expenses
+        if row["expense_date"] >= start_30
+    )
+    if previous_electricity and current_electricity > previous_electricity * 1.15:
+        electricity_change = (
+            (current_electricity - previous_electricity) / previous_electricity * 100
+        )
+        candidates.append({
+            "insight_type": "EXPENSE", "insight_kind": "alert", "source": "STAT",
+            "source_model": ENGINE_VERSION,
+            "title": f"Electricity expense increased by {electricity_change:.0f}%",
+            "observation": insight_text(
+                "expense_observation",
+                current=f"KES {current_electricity:,.2f}",
+                previous=f"KES {previous_electricity:,.2f}",
+                change=electricity_change,
+            ),
+            "interpretation": insight_text("expense_interpretation"),
+            "recommendation": insight_text("expense_recommendation"),
+            "severity": min(0.95, 0.6 + electricity_change / 100),
+            "confidence": 0.82,
+            "related_entity_id": "",
+            "dedupe_key": "expense-category:electricity-increase",
+            "metadata": {
+                "category": "Electricity",
+                "current_expenses": current_electricity,
+                "previous_expenses": previous_electricity,
+                "change_pct": electricity_change,
+            },
+            "period_start": previous_start,
+            "period_end": as_of,
+            "transaction_count": len(electricity_expenses),
+        })
+
+    overdue_dues = RetailCreditDue.objects.filter(
+        business=business,
+        sale__business=business,
+        sale__order_status="COMPLETED",
+        sale__payment_method="CREDIT",
+        sale__balance_due__gt=0,
+        due_date__lt=as_of,
+    ).select_related("sale__customer")
+    customer_dues = {}
+    for due in overdue_dues:
+        sale = due.sale
+        customer_id = sale.customer_id or sale.customer_name.strip().casefold()
+        if not customer_id:
+            continue
+        row = customer_dues.setdefault(customer_id, {
+            "name": sale.customer.name if sale.customer_id else sale.customer_name,
+            "balance": 0,
+            "oldest_due": due.due_date,
+            "sale_count": 0,
+        })
+        row["balance"] += _money(sale.balance_due)
+        row["oldest_due"] = min(row["oldest_due"], due.due_date)
+        row["sale_count"] += 1
+    for customer_id, row in customer_dues.items():
+        candidates.append({
+            "insight_type": "CUSTOMER", "insight_kind": "alert", "source": "RULE",
+            "source_model": ENGINE_VERSION,
+            "title": f"{row['name']} has overdue credit",
+            "observation": (
+                f"{row['name']} has KES {row['balance']:,.2f} in unpaid credit "
+                f"due since {row['oldest_due']:%d %b %Y}."
+            ),
+            "interpretation": "This customer's agreed payment date has passed.",
+            "recommendation": (
+                "Review the customer's account and contact them using your usual process."
+            ),
+            "severity": 0.82,
+            "confidence": 0.9,
+            "related_entity_id": str(customer_id),
+            "dedupe_key": f"overdue-credit:{customer_id}",
+            "metadata": {
+                "customer_name": row["name"],
+                "overdue_balance": row["balance"],
+                "oldest_due_date": row["oldest_due"].isoformat(),
+            },
+            "period_start": row["oldest_due"],
+            "period_end": as_of,
+            "transaction_count": row["sale_count"],
         })
     return candidates
 
@@ -355,8 +545,22 @@ def run_intelligence_pipeline(business, as_of=None):
     as_of = as_of or timezone.now().date()
     snapshots = build_feature_snapshots(business, as_of)
     candidates = _candidate_insights(business, snapshots, as_of)
+    quality = get_data_quality_flags(business, as_of)
     created = []
     for candidate in candidates:
+        candidate["metadata"] = {
+            **candidate["metadata"],
+            "sales_days_covered": quality["sales_days_covered"],
+            "data_quality_warnings": quality["warnings"],
+        }
+        confidence = candidate["confidence"]
+        if candidate["transaction_count"] < 5:
+            confidence -= 0.15
+        if quality["sales_days_covered"] < 14:
+            confidence -= 0.15
+        if quality["warnings"]:
+            confidence -= min(0.24, len(quality["warnings"]) * 0.08)
+        candidate["confidence"] = max(0.1, confidence)
         recent = AIInsight.objects.filter(
             business=business, dedupe_key=candidate["dedupe_key"],
             created_at__gte=timezone.now() - timedelta(days=7),
@@ -378,6 +582,12 @@ def run_intelligence_pipeline(business, as_of=None):
             title=candidate["title"],
             observation=candidate["observation"],
             interpretation=candidate["interpretation"],
+            recommendation=candidate["recommendation"],
+            period_start=candidate["period_start"],
+            period_end=candidate["period_end"],
+            transaction_count=candidate["transaction_count"],
+            data_as_of=timezone.now(),
+            limitations="\n".join(quality["warnings"]),
             metadata=candidate["metadata"],
             insight_kind=candidate["insight_kind"],
             source_model=candidate["source_model"],
@@ -463,30 +673,38 @@ def generate_intelligence(business):
         change = ((this_rev - prev_rev) / prev_rev) * 100
         if change > 5:
             title = "Sales increased compared with the previous period"
-            rec_text = "Keep monitoring demand and stock for your strongest sellers."
+            rec_text = insight_text("sales_trend_recommendation")
             severity = "SALES"
         elif change < -5:
             title = "Sales declined compared with the previous period"
-            rec_text = "Review recent demand, pricing, or promotion before restocking slow items."
+            rec_text = insight_text("sales_trend_recommendation")
             severity = "SALES"
         else:
             title = "Sales are relatively stable"
-            rec_text = "Watch weekly movement and keep recording transactions consistently."
+            rec_text = insight_text("sales_trend_recommendation")
             severity = "SALES"
         insight = AIInsight.objects.create(
             business=business,
             insight_type=severity,
             source="STAT",
             title=title,
-            observation=(
-                f"Observed data: last 30 days revenue is KSh {_money(this_rev):,.2f} "
-                f"versus KSh {_money(prev_rev):,.2f} in the prior 30 days "
-                f"({change:+.1f}%)."
+            observation=insight_text(
+                "sales_trend_observation",
+                current=f"KES {_money(this_rev):,.2f}",
+                previous=f"KES {_money(prev_rev):,.2f}",
+                change=float(change),
+                period=f"{this_start:%d %b}–{today:%d %b %Y}",
             ),
-            interpretation=(
-                "This is an interpretation of the trend, not a guarantee. "
-                "Short windows can move with a few large sales."
+            interpretation=insight_text(
+                "sales_trend_interpretation",
+                direction=_("increased") if change > 0 else _("declined"),
             ),
+            recommendation=rec_text,
+            period_start=prev_start,
+            period_end=today,
+            transaction_count=this_sales.count() + prev_sales.count(),
+            data_as_of=timezone.now(),
+            limitations="This comparison uses recorded completed sales only.",
             metadata={"current": _money(this_rev), "previous": _money(prev_rev), "change_pct": float(change)},
         )
         created_insights.append(insight)
@@ -507,7 +725,7 @@ def generate_intelligence(business):
             sale__sale_date__date__gte=this_start, sale__sale_date__date__lte=today,
         )
         .values("product__name", "product_id")
-        .annotate(qty=Sum("quantity"), revenue=Sum("total"))
+        .annotate(qty=Sum("quantity"), revenue=Sum("total"), transaction_count=Count("sale_id", distinct=True))
         .order_by("-revenue")
         .first()
     )
@@ -517,11 +735,21 @@ def generate_intelligence(business):
             insight_type="PRODUCT",
             source="STAT",
             title=f"Strongest seller: {top['product__name']}",
-            observation=(
-                f"Observed data: {top['product__name']} led revenue in the last 30 days "
-                f"with {top['qty']} units and KSh {_money(top['revenue']):,.2f}."
+            observation=insight_text(
+                "top_product_observation",
+                product=top["product__name"],
+                period=f"{this_start:%d %b}–{today:%d %b %Y}",
+                units=top["qty"],
+                revenue=f"KES {_money(top['revenue']):,.2f}",
             ),
-            interpretation="This product currently contributes the most recorded sales value.",
+            interpretation=insight_text("top_product_interpretation"),
+            recommendation=insight_text("top_product_recommendation"),
+            period_start=this_start,
+            period_end=today,
+            transaction_count=top["transaction_count"],
+            data_as_of=timezone.now(),
+            limitations="This comparison uses recorded completed product sales only.",
+            metadata={"units": int(top["qty"] or 0), "revenue": _money(top["revenue"])},
         )
         created_insights.append(insight)
         created_recs.append(
@@ -544,14 +772,25 @@ def generate_intelligence(business):
             insight_type="INVENTORY",
             source="RULE",
             title=f"{product.name} is approaching its reorder level",
-            observation=(
-                f"Observed data: {product.name} has {product.current_stock} units "
-                f"against a reorder level of {product.reorder_level}."
+            observation=insight_text(
+                "stock_days_observation",
+                stock=product.current_stock,
+                reorder=product.reorder_level,
             ),
-            interpretation=(
-                "Treat this as decision support, not an automatic purchase instruction. "
-                "Review demand before restocking."
-            ),
+            interpretation=insight_text("stock_interpretation"),
+            recommendation=insight_text("stock_recommendation", product=product.name),
+            period_start=this_start,
+            period_end=today,
+            transaction_count=SaleItem.objects.filter(
+                sale__business=business,
+                sale__order_status="COMPLETED",
+                product=product,
+                sale__sale_date__date__gte=this_start,
+                sale__sale_date__date__lte=today,
+            ).values("sale_id").distinct().count(),
+            data_as_of=timezone.now(),
+            limitations="Stock levels reflect the latest saved inventory records.",
+            metadata={"stock_level": product.current_stock, "reorder_level": product.reorder_level},
         )
         created_insights.append(insight)
         created_recs.append(
@@ -577,26 +816,36 @@ def generate_intelligence(business):
             },
         )
 
-    this_exp = Expense.objects.filter(business=business, expense_date__gte=this_start).aggregate(
+    current_expenses = Expense.objects.filter(
+        business=business, expense_date__gte=this_start, expense_date__lte=today,
+    )
+    previous_expenses = Expense.objects.filter(
+        business=business, expense_date__range=[prev_start, prev_end],
+    )
+    this_exp = current_expenses.aggregate(
         t=Sum("amount")
     )["t"] or 0
-    prev_exp = Expense.objects.filter(
-        business=business, expense_date__range=[prev_start, prev_end]
-    ).aggregate(t=Sum("amount"))["t"] or 0
+    prev_exp = previous_expenses.aggregate(t=Sum("amount"))["t"] or 0
     if prev_exp and this_exp > prev_exp * Decimal("1.15"):
         insight = AIInsight.objects.create(
             business=business,
             insight_type="EXPENSE",
             source="STAT",
             title="Operating expenses increased compared with the previous period",
-            observation=(
-                f"Observed data: expenses were KSh {_money(this_exp):,.2f} vs "
-                f"KSh {_money(prev_exp):,.2f} previously."
+            observation=insight_text(
+                "expense_observation",
+                current=f"KES {_money(this_exp):,.2f}",
+                previous=f"KES {_money(prev_exp):,.2f}",
+                change=float((this_exp - prev_exp) / prev_exp * 100),
             ),
-            interpretation=(
-                "The system does not claim a specific cause. Review the largest categories "
-                "to see whether the increase is temporary or recurring."
-            ),
+            interpretation=insight_text("expense_interpretation"),
+            recommendation=insight_text("expense_recommendation"),
+            period_start=prev_start,
+            period_end=today,
+            transaction_count=current_expenses.count() + previous_expenses.count(),
+            data_as_of=timezone.now(),
+            limitations="Totals alone do not identify the cause of the change.",
+            metadata={"current_expenses": _money(this_exp), "previous_expenses": _money(prev_exp)},
         )
         created_insights.append(insight)
         created_recs.append(
@@ -713,7 +962,7 @@ def answer_question(business, question):
         period_label = period_start.strftime("%B %Y")
     else:
         period_label = f"{period_start:%d %b}–{period_end:%d %b %Y}"
-    currency = business.currency or "KES"
+    currency = "KES"
     month_sales = Sale.objects.filter(
         business=business,
         sale_date__date__gte=period_start,
@@ -753,6 +1002,7 @@ def answer_question(business, question):
             sale__sale_date__date__lte=period_end,
             sale__order_status="COMPLETED",
         )
+        missing_item_costs = completed_items.filter(cost_price__lte=0).exists()
         item_cost = completed_items.aggregate(
             total=Sum(F("quantity") * F("cost_price")),
         )["total"] or Decimal("0")
@@ -769,8 +1019,12 @@ def answer_question(business, question):
             f"- Completed sales: {money(revenue)} across {month_sales.count()} transactions.",
             (
                 f"- Estimated gross profit: {money(gross_profit)}, based on recorded product costs."
-                if revenue and completed_items.exists()
-                else "- Estimated gross profit: not available because completed sales with item records are missing."
+                if revenue and completed_items.exists() and not missing_item_costs
+                else (
+                    "- Estimated gross profit: not available because some sale items have no cost price."
+                    if missing_item_costs
+                    else "- Estimated gross profit: not available because completed sales with item records are missing."
+                )
             ),
             f"- Recorded expenses: {money(expenses)}.",
             "",
@@ -913,12 +1167,18 @@ def answer_question(business, question):
         profit = month_sales.aggregate(
             revenue=Sum("total"),
         )["revenue"] or Decimal("0")
-        item_cost = SaleItem.objects.filter(
+        profit_items = SaleItem.objects.filter(
             sale__business=business,
             sale__sale_date__date__gte=period_start,
             sale__sale_date__date__lte=period_end,
             sale__order_status="COMPLETED",
-        ).aggregate(total=Sum(F("quantity") * F("cost_price")))["total"] or Decimal("0")
+        )
+        if profit_items.filter(cost_price__lte=0).exists():
+            return (
+                "I cannot calculate gross profit reliably because some sale items have no cost price. "
+                "Add the missing cost prices, then ask again."
+            )
+        item_cost = profit_items.aggregate(total=Sum(F("quantity") * F("cost_price")))["total"] or Decimal("0")
         gross_profit = profit - item_cost
         if profit:
             margin = gross_profit / profit * 100

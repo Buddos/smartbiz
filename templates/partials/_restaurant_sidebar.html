@@ -34,7 +34,7 @@
 
         <p class="restaurant-nav-label">SmartBiz AI</p>
         <a class="restaurant-nav-link {% if request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name == 'home' %}active{% endif %}" href="{% url 'ai_engine:home' %}"><i class="fa-solid fa-lightbulb" aria-hidden="true"></i><span>AI Insights</span></a>
-        <a class="restaurant-nav-link {% if request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name == 'assistant' %}active{% endif %}" href="{% url 'ai_engine:assistant' %}"><i class="fa-solid fa-comments" aria-hidden="true"></i><span>AI Assistant</span></a>
+        <a class="restaurant-nav-link {% if request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name == 'assistant' %}active{% endif %}" href="{% url 'ai_engine:assistant' %}"><i class="fa-solid fa-comments" aria-hidden="true"></i><span>SmartBiz AI</span></a>
     </nav>
 </aside>
 <button class="restaurant-nav-backdrop" type="button" data-restaurant-close aria-label="Close navigation"></button>

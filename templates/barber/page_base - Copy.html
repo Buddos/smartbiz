@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ page|title }} | {{ user.business.name }}{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/salon.css' %}">
+<link rel="stylesheet" href="{% static 'css/barber.css' %}">
+<link rel="stylesheet" href="{% static 'css/barber-pages.css' %}">
+{% endblock %}
+{% block content %}
+{% if request.GET.from != 'admin' %}
+<div class="salon-shell barber-shell">
+  {% include 'partials/_barber_sidebar.html' %}
+  <div class="salon-workspace">
+    {% include 'partials/_barber_topbar.html' %}
+    <main class="salon-content barber-live-page">
+{% endif %}
+{% block page_content %}{% endblock %}
+{% if request.GET.from != 'admin' %}
+    </main>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

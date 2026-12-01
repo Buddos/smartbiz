@@ -20,6 +20,7 @@ from .forms import (
 from products.models import Category, Product
 from accounts.models import UserActivity
 from accounts.decorators import business_required, permission_required, role_required
+from .services import generate_stock_alerts
 
 # === Inventory Dashboard ===
 
@@ -383,12 +384,10 @@ def stock_count_detail_view(request, stock_count_id):
         
         return redirect('inventory:stock_count_detail', stock_count_id=stock_count.id)
     
-    # Get products not yet counted
-    counted_product_ids = items.values_list('product_id', flat=True)
     available_products = Product.objects.filter(
         business=request.user.business,
         is_active=True
-    ).exclude(id__in=counted_product_ids)
+    )
     
     return render(request, 'inventory/stock_count_detail.html', {
         'stock_count': stock_count,
@@ -624,60 +623,8 @@ def get_inventory_stats(request):
 def check_stock_alerts(request):
     """Check and generate stock alerts."""
     business = request.user.business
-    
-    # Get products that need alerts
-    low_stock_products = Product.objects.filter(
-        business=business,
-        current_stock__lte=F('reorder_level'),
-        current_stock__gt=0,
-        is_active=True
-    )
-    
-    out_of_stock_products = Product.objects.filter(
-        business=business,
-        current_stock=0,
-        is_active=True
-    )
-    
-    alerts_created = 0
-    
-    # Create alerts for low stock
-    for product in low_stock_products:
-        alert, created = InventoryAlert.objects.get_or_create(
-            business=business,
-            product=product,
-            alert_type='LOW_STOCK',
-            status='ACTIVE',
-            defaults={
-                'severity': 'WARNING',
-                'message': f'Product "{product.name}" is running low. Current stock: {product.current_stock}, Reorder level: {product.reorder_level}',
-                'current_value': product.current_stock,
-                'threshold_value': product.reorder_level,
-            }
-        )
-        if created:
-            alerts_created += 1
-    
-    # Create alerts for out of stock
-    for product in out_of_stock_products:
-        alert, created = InventoryAlert.objects.get_or_create(
-            business=business,
-            product=product,
-            alert_type='OUT_OF_STOCK',
-            status='ACTIVE',
-            defaults={
-                'severity': 'CRITICAL',
-                'message': f'Product "{product.name}" is out of stock!',
-                'current_value': 0,
-                'threshold_value': product.reorder_level,
-            }
-        )
-        if created:
-            alerts_created += 1
-    
+    counts = generate_stock_alerts(business)
     return JsonResponse({
         'success': True,
-        'alerts_created': alerts_created,
-        'low_stock_count': low_stock_products.count(),
-        'out_of_stock_count': out_of_stock_products.count(),
+        **counts,
     })

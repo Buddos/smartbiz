@@ -1,0 +1,128 @@
+{% extends layout_template %}
+{% load static %}
+
+{% block title %}Users - SmartBiz AI{% endblock %}
+
+{% block extra_css %}{% if not business_admin_workspace %}<link rel="stylesheet" href="{% static 'css/business-admin.css' %}">{% endif %}{% endblock %}
+
+{% block content %}
+<div class="team-access-page{% if business_admin_workspace %} team-access-page-admin{% endif %}">
+    <div class="team-access-container">
+        <!-- Page Header -->
+        {% if request.GET.from != 'admin' %}<a href="{% url 'business_admin' %}" class="team-access-back"><i class="fas fa-arrow-left" aria-hidden="true"></i><span>Back to Administration</span></a>{% endif %}
+        <div class="team-access-heading">
+            <div>
+                <p class="admin-eyebrow">Team access</p>
+                <h1>Team members</h1>
+                <p>Manage your team members and their access.</p>
+            </div>
+            <a href="{% url 'accounts:user_create' %}{% if request.GET.from == 'admin' %}?from=admin{% endif %}" class="team-add-button"><i class="fas fa-user-plus" aria-hidden="true"></i>Create team member</a>
+        </div>
+        
+        <!-- Search and Filter -->
+        <div class="team-search-card">
+            <form method="GET" class="team-search-form">
+                {% if business_admin_workspace %}<input type="hidden" name="from" value="admin">{% endif %}
+                <input type="text" name="search" value="{{ search_query|default:'' }}"
+                       placeholder="Search by name, email, or phone..." aria-label="Search team members">
+                <button type="submit" class="team-search-button"><i class="fas fa-search" aria-hidden="true"></i>Search</button>
+            </form>
+        </div>
+        
+        <!-- Users Table -->
+        <div class="team-table-card">
+            <div class="team-table-scroll">
+                <table class="team-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">User</th>
+                            <th scope="col">Email</th>
+                            <th scope="col">Role</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Joined</th>
+                            <th scope="col" class="team-actions-heading">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for user in page_obj %}
+                            <tr>
+                                <td>
+                                    <div class="team-user-cell">
+                                        <div class="team-user-avatar">
+                                            {% if user.profile_picture %}
+                                                <img src="{{ user.profile_picture.url }}" alt="">
+                                            {% else %}
+                                                <span>{{ user.first_name|first|upper }}{{ user.last_name|first|upper }}</span>
+                                            {% endif %}
+                                        </div>
+                                        <div>
+                                            <div class="team-user-name">{{ user.full_name|default:user.email }}</div>
+                                            <div class="team-user-phone">{{ user.phone_number|default:'No phone' }}</div>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>{{ user.email }}</td>
+                                <td>
+                                    <span class="team-role-chip {% if user.role == 'OWNER' %}owner{% elif user.role == 'MANAGER' %}manager{% elif user.role == 'ADMIN' or user.role == 'SUPER_ADMIN' %}admin{% endif %}">
+                                        {{ user.get_role_display }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="team-status-chip {% if user.is_active %}active{% else %}inactive{% endif %}">
+                                        {% if user.is_active %}Active{% else %}Inactive{% endif %}
+                                    </span>
+                                </td>
+                                <td>
+                                    {{ user.created_at|date:"M d, Y" }}
+                                </td>
+                                <td>
+                                    <div class="team-table-actions">
+                                        <a href="{% url 'accounts:user_update' user.id %}{% if request.GET.from == 'admin' %}?from=admin{% endif %}"
+                                           title="Edit {{ user.full_name|default:user.email }}" aria-label="Edit {{ user.full_name|default:user.email }}">
+                                            <i class="fas fa-edit" aria-hidden="true"></i>
+                                        </a>
+                                        {% if user != request.user %}
+                                            <a href="{% url 'accounts:user_delete' user.id %}"
+                                               class="delete-action" title="Delete {{ user.full_name|default:user.email }}" aria-label="Delete {{ user.full_name|default:user.email }}">
+                                                <i class="fas fa-trash" aria-hidden="true"></i>
+                                            </a>
+                                        {% endif %}
+                                    </div>
+                                </td>
+                            </tr>
+                        {% empty %}
+                            <tr>
+                                <td colspan="6" class="team-empty-state">
+                                    <i class="fas fa-users text-4xl text-gray-300 mb-2 block"></i>
+                                    No users found
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- Pagination -->
+            {% if page_obj.has_other_pages %}
+                <div class="team-pagination">
+                    <div>
+                        Showing {{ page_obj.start_index }} to {{ page_obj.end_index }} of {{ page_obj.paginator.count }} users
+                    </div>
+                    <div class="team-pagination-links">
+                        {% if page_obj.has_previous %}
+                            <a href="?page={{ page_obj.previous_page_number }}{% if search_query %}&amp;search={{ search_query }}{% endif %}{% if request.GET.from == 'admin' %}&amp;from=admin{% endif %}">
+                                Previous
+                            </a>
+                        {% endif %}
+                        {% if page_obj.has_next %}
+                            <a href="?page={{ page_obj.next_page_number }}{% if search_query %}&amp;search={{ search_query }}{% endif %}{% if request.GET.from == 'admin' %}&amp;from=admin{% endif %}">
+                                Next
+                            </a>
+                        {% endif %}
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

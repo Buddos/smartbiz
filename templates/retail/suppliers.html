@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Suppliers | {{ user.business.name }}{% endblock %}
 {% block content %}
 <div class="retail-content">
@@ -32,9 +33,18 @@
     </section>
     <section class="retail-panel retail-panel-spaced" id="purchase-orders"><div class="retail-section-heading"><div><h2>Purchase orders</h2><p>Recent purchasing activity and receiving status.</p></div></div>
         <div class="retail-table-wrap"><table class="retail-table"><thead><tr><th>PO #</th><th>Supplier</th><th>Created</th><th>Products</th><th>Total</th><th>Status / action</th></tr></thead><tbody>
-            {% for order in orders %}<tr><td><strong>{{ order.order_number }}</strong></td><td>{{ order.supplier.name }}</td><td>{{ order.created_at|date:"j M Y" }}</td><td>{% for item in order.items.all %}<small>{{ item.product.name }} · {{ item.quantity }}</small>{% endfor %}</td><td>{{ user.business.currency }} {{ order.total|floatformat:2 }}</td><td><span class="retail-status">{{ order.get_status_display }}</span>{% if order.status == "DRAFT" or order.status == "SENT" or order.status == "PARTIAL" %}<form method="post" action="{% url 'retail:purchase_order_receive' order.id %}">{% csrf_token %}<button class="retail-table-action" type="submit">Receive stock</button></form>{% endif %}</td></tr>
+            {% for order in orders %}<tr><td><strong>{{ order.order_number }}</strong></td><td>{{ order.supplier.name }}</td><td>{{ order.created_at|date:"j M Y" }}</td><td>{% for item in order.items.all %}<small>{{ item.product.name }} · {{ item.quantity }}</small>{% endfor %}</td><td>{{ user.business.currency }} {{ order.total|floatformat:2 }}</td><td><span class="retail-status">{{ order.get_status_display }}</span>{% if order.status == "DRAFT" or order.status == "SENT" or order.status == "PARTIAL" %}
+                <form method="post" action="{% url 'retail:purchase_order_receive' order.id %}" data-purchase-receive-form>{% csrf_token %}
+                    {% include "partials/barcode_scanner.html" with scanner_mode="receiving" scanner_business_id=user.business_id only %}
+                    {% for item in order.items.all %}<label class="retail-receive-line">{{ item.product.name }} · {{ item.received_quantity }}/{{ item.quantity }} received
+                        <input type="number" name="received_{{ item.id }}" data-product-id="{{ item.product_id }}" min="0" max="{{ item.remaining_quantity }}" value="0" aria-label="Quantity of {{ item.product.name }} received now">
+                    </label>{% endfor %}
+                    <button class="retail-table-action" type="submit">Save received quantities</button>
+                </form>{% endif %}</td></tr>
             {% empty %}<tr><td colspan="6" class="retail-empty">No purchase orders recorded.</td></tr>{% endfor %}
         </tbody></table></div>
     </section>
 </div>
 {% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/barcode-scanner.css' %}">{% endblock %}
+{% block extra_js %}<script src="{% static 'js/barcode-scanner.js' %}" defer></script><script src="{% static 'js/barcode-workflows.js' %}" defer></script>{% endblock %}

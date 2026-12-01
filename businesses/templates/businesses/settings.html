@@ -34,6 +34,9 @@
                         <a href="?section=preferences{% if request.GET.from == 'admin' %}&amp;from=admin{% endif %}" data-settings-section="preferences" class="settings-nav block px-4 py-2 rounded-lg hover:bg-gray-50 text-gray-700">
                             <i class="fas fa-file-invoice mr-2"></i>Invoice Administration
                         </a>
+                        <a href="?section=mpesa{% if request.GET.from == 'admin' %}&amp;from=admin{% endif %}" data-settings-section="mpesa" class="settings-nav block px-4 py-2 rounded-lg hover:bg-gray-50 text-gray-700">
+                            <i class="fas fa-mobile-screen-button mr-2"></i>M-Pesa / Daraja
+                        </a>
                         <a href="?section=branches{% if request.GET.from == 'admin' %}&amp;from=admin{% endif %}" data-settings-section="branches" class="settings-nav block px-4 py-2 rounded-lg hover:bg-gray-50 text-gray-700">
                             <i class="fas fa-store-alt mr-2"></i>Branches
                         </a>
@@ -240,6 +243,50 @@
                     </div>
                 </div>
                 
+                <div id="mpesa" data-settings-panel="mpesa" class="settings-panel card{% if request.GET.from == 'admin' %} business-settings-panel-admin{% endif %}">
+                    <h3 class="text-lg font-semibold text-primary-700 mb-2"><i class="fas fa-mobile-screen-button text-primary-500 mr-2"></i>Safaricom Daraja M-Pesa</h3>
+                    <p class="mb-5 text-sm text-gray-600">Sandbox is selected by default. Keep the passkey secret; it is encrypted on save and never displayed.</p>
+                    <form method="post" action="{% url 'sales:mpesa_settings_save' %}" class="space-y-4">
+                        {% csrf_token %}
+                        <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+                            <label class="text-sm font-medium">Shortcode
+                                <input class="input-field mt-1" name="shortcode" inputmode="numeric" required maxlength="20" value="{{ mpesa_settings.shortcode|default:'' }}">
+                            </label>
+                            <label class="text-sm font-medium">Shortcode type
+                                <select class="input-field mt-1" name="shortcode_type">
+                                    <option value="PAYBILL" {% if not mpesa_settings or mpesa_settings.shortcode_type == 'PAYBILL' %}selected{% endif %}>Paybill</option>
+                                    <option value="TILL" {% if mpesa_settings.shortcode_type == 'TILL' %}selected{% endif %}>Till</option>
+                                </select>
+                            </label>
+                            <label class="text-sm font-medium">Daraja environment
+                                <select class="input-field mt-1" name="environment">
+                                    <option value="sandbox" {% if not mpesa_settings or mpesa_settings.environment == 'sandbox' %}selected{% endif %}>Sandbox</option>
+                                    <option value="production" {% if mpesa_settings.environment == 'production' %}selected{% endif %}>Production</option>
+                                </select>
+                            </label>
+                        </div>
+                        <label class="block text-sm font-medium">Passkey
+                            <input class="input-field mt-1" type="password" name="passkey" autocomplete="new-password" placeholder="{% if mpesa_settings.encrypted_passkey %}Saved securely. Leave blank to keep it.{% else %}Enter Daraja passkey{% endif %}">
+                        </label>
+                        <div class="flex flex-wrap gap-3">
+                            <button type="submit" class="btn-primary">Save M-Pesa settings</button>
+                            {% if mpesa_settings %}
+                                <button type="button" class="btn-outline" data-mpesa-action="{% url 'sales:mpesa_test_connection' %}">Test connection</button>
+                                <button type="button" class="btn-outline" data-mpesa-action="{% url 'sales:mpesa_register_c2b' %}">Register C2B URLs</button>
+                            {% endif %}
+                        </div>
+                    </form>
+                    {% if mpesa_settings %}
+                        <div class="mt-5 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm">
+                            <p><strong>STK / C2B confirmation URL</strong></p><code class="break-all">{{ mpesa_callback_base }}/sales/mpesa/callback/{{ mpesa_settings.callback_token }}/stk/</code>
+                            <p class="mt-3"><strong>C2B validation URL</strong></p><code class="break-all">{{ mpesa_callback_base }}/sales/mpesa/callback/{{ mpesa_settings.callback_token }}/validation/</code>
+                            <p class="mt-3"><strong>C2B confirmation URL</strong></p><code class="break-all">{{ mpesa_callback_base }}/sales/mpesa/callback/{{ mpesa_settings.callback_token }}/confirmation/</code>
+                            <p class="mt-3 text-xs text-gray-600">Safaricom callbacks require a publicly reachable HTTPS URL. Set MPESA_CALLBACK_BASE_URL on the server for a stable public address.</p>
+                        </div>
+                    {% endif %}
+                    <p class="mt-3 text-sm" data-mpesa-settings-status role="status"></p>
+                </div>
+
                 <!-- Branches -->
                 <div id="branches" data-settings-panel="branches" class="settings-panel card{% if request.GET.from == 'admin' %} business-settings-panel-admin{% endif %}">
                     <div class="flex items-center justify-between gap-4 mb-4">
@@ -327,7 +374,7 @@ function showSettingsSection(section) {
     });
 }
 
-showSettingsSection(['general', 'preferences', 'branches', 'capabilities', 'subscription'].includes(selectedSection) ? selectedSection : 'general');
+showSettingsSection(['general', 'preferences', 'mpesa', 'branches', 'capabilities', 'subscription'].includes(selectedSection) ? selectedSection : 'general');
 
 document.getElementById('settingsForm').addEventListener('submit', function(e) {
     e.preventDefault();
@@ -367,5 +414,28 @@ if (businessLogoInput && businessLogoPreview) {
         businessLogoPreview.replaceChildren(preview);
     });
 }
+document.querySelectorAll('[data-mpesa-action]').forEach(button => {
+    button.addEventListener('click', async () => {
+        const status = document.querySelector('[data-mpesa-settings-status]');
+        button.disabled = true;
+        status.textContent = 'Contacting Safaricom…';
+        try {
+            const form = button.closest('form');
+            const csrf = form.querySelector('[name=csrfmiddlewaretoken]').value;
+            const response = await fetch(button.dataset.mpesaAction, {
+                method: 'POST',
+                headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' }
+            });
+            const result = await response.json();
+            status.textContent = result.message || 'Request completed.';
+            status.className = `mt-3 text-sm ${result.success ? 'text-green-700' : 'text-red-700'}`;
+        } catch (error) {
+            status.textContent = `Request failed: ${error.message}`;
+            status.className = 'mt-3 text-sm text-red-700';
+        } finally {
+            button.disabled = false;
+        }
+    });
+});
 </script>
 {% endblock %}

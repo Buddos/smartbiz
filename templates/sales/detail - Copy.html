@@ -1,0 +1,44 @@
+{% extends 'layouts/app.html' %}
+{% block extra_css %}
+<style>
+  .invoice-paper { max-width: 860px; margin: 0 auto; padding: 2rem; background: #fff; border: 1px solid #d9dedb; box-shadow: 0 8px 24px rgba(23,33,30,.08); color: #17211e; }
+  .invoice-paper .invoice-kicker { letter-spacing: .22em; font-size: .7rem; color: #65736d; }
+  .invoice-paper .invoice-title { margin: .4rem 0 .2rem; font-size: 3rem; line-height: 1; font-weight: 300; letter-spacing: .04em; }
+  .invoice-paper .invoice-meta { display:flex; justify-content:space-between; gap:1rem; padding:.55rem 0; border-top:1px solid #bbc5c0; border-bottom:1px solid #bbc5c0; color:#53635c; font-size:.78rem; }
+  .invoice-paper .invoice-info { display:grid; grid-template-columns:1fr 1fr; border:1px solid #cdd6d1; margin: 1.25rem 0; }
+  .invoice-paper .invoice-info > div { padding: .85rem; min-height: 80px; }
+  .invoice-paper .invoice-info > div + div { border-left:1px solid #cdd6d1; }
+  .invoice-paper .invoice-label { margin:0 0 .35rem; font-size:.65rem; letter-spacing:.1em; text-transform:uppercase; color:#71817a; }
+  .invoice-paper .invoice-table { width:100%; border-collapse:collapse; font-size:.8rem; }
+  .invoice-paper .invoice-table th { padding:.65rem .55rem; border:1px solid #cdd6d1; background:#f5f7f6; text-align:left; font-size:.65rem; letter-spacing:.06em; text-transform:uppercase; }
+  .invoice-paper .invoice-table td { padding:.7rem .55rem; border:1px solid #dfe5e2; }
+  .invoice-paper .invoice-table .number { text-align:right; white-space:nowrap; }
+  .invoice-paper .invoice-bottom { display:grid; grid-template-columns:1fr 250px; gap:2rem; margin-top:1.25rem; }
+  .invoice-paper .invoice-notes { color:#53635c; font-size:.75rem; line-height:1.55; }
+  .invoice-paper .invoice-total { border-top:1px solid #9eaaa4; padding-top:.65rem; font-weight:700; }
+  .invoice-paper .invoice-footer { display:flex; justify-content:space-between; gap:1rem; margin-top:1.5rem; padding-top:.65rem; border-top:1px solid #cdd6d1; color:#71817a; font-size:.68rem; }
+  .invoice-paper .invoice-status { display:inline-flex; align-items:center; gap:.35rem; padding:.25rem .55rem; border-radius:999px; background:#e1f5ee; color:#0f6e56; font-weight:700; }
+  @media print { body * { visibility:hidden; } .invoice-paper, .invoice-paper * { visibility:visible; } .invoice-paper { position:absolute; inset:0; max-width:none; border:0; box-shadow:none; } .invoice-actions { display:none !important; } }
+  @media (max-width:640px) { .invoice-paper { padding:1rem; } .invoice-paper .invoice-title { font-size:2.25rem; } .invoice-paper .invoice-bottom { grid-template-columns:1fr; gap:1rem; } .invoice-paper .invoice-info { grid-template-columns:1fr; } .invoice-paper .invoice-info > div + div { border-top:1px solid #cdd6d1; border-left:0; } .invoice-paper .invoice-table { min-width:620px; } .invoice-paper .invoice-footer { flex-direction:column; } }
+</style>
+{% endblock %}
+{% block page %}
+<div class="invoice-actions flex flex-wrap justify-end gap-2 mb-4">
+  <div class="flex flex-wrap gap-2">
+    <button class="btn-outline" type="button" onclick="window.print()"><i class="fas fa-print mr-2"></i>Print</button>
+    <a class="btn-outline" href="{% url 'sales:invoice_pdf' sale.id %}"><i class="fas fa-file-pdf mr-2"></i>Download PDF</a>
+    <button class="btn-outline" type="button" onclick="shareInvoice()"><i class="fas fa-share-nodes mr-2"></i>Share</button>
+    <a class="btn-outline" href="{% url 'sales:create' %}"><i class="fas fa-plus mr-2"></i>New Sale</a>
+    {% if receipt_payment %}<a class="btn-outline" href="{% url 'sales:receipt' receipt_payment.id %}"><i class="fas fa-receipt mr-2"></i>Print Receipt</a>{% endif %}
+  </div>
+</div>
+<div class="invoice-paper">
+  <div class="flex items-start justify-between gap-4"><div>{% if business.logo %}<img src="{{ business.logo.url }}" alt="{{ business.name }}" class="h-14 w-14 rounded object-cover mb-2">{% endif %}<p class="invoice-kicker">SmartBiz AI</p><h2 class="invoice-title">INVOICE</h2><p class="text-sm font-semibold text-primary-700">{{ business.get_business_type_display|default:"Business" }}</p></div><div class="text-right text-xs text-gray-500">{{ business.name }}<br>{{ business.address }}{% if business.city %}, {{ business.city }}{% endif %}{% if business.county %}, {{ business.county }}{% endif %}<br>Tel: {{ business.phone_number }}{% if business.email %}<br>{{ business.email }}{% endif %}{% if business.tax_id %}<br>Tax ID: {{ business.tax_id }}{% endif %}</div></div>
+  <div class="invoice-meta"><span><strong>#{{ invoice_number }}</strong></span><span>Date: {{ sale.sale_date|date:"d M Y" }} &nbsp; Time: {{ sale.sale_date|date:"g:i A" }}</span></div>
+  <div class="invoice-info"><div><p class="invoice-label">Bill to</p><strong>{{ sale.customer_name|default:"Walk-in Customer" }}</strong><p class="text-xs text-gray-600">{% if sale.customer_phone %}Phone: {{ sale.customer_phone }}{% else %}Walk-in service{% endif %}</p></div><div><p class="invoice-label">Payment</p><p class="text-xs text-gray-600">Method: {{ sale.get_payment_method_display }}</p><p class="text-xs text-gray-600">{% if transaction_code %}Reference: {{ transaction_code }}{% else %}Reference not provided{% endif %}</p><span class="invoice-status">{{ sale.get_payment_status_display }} {% if sale.payment_status == 'PAID' %}✓{% endif %}</span></div></div>
+  <div class="overflow-x-auto"><table class="invoice-table"><thead><tr><th>Service / Product</th><th>Staff</th><th class="number">Qty</th><th class="number">Unit Price ({{ currency }})</th><th class="number">Amount ({{ currency }})</th></tr></thead><tbody>{% for item in items %}<tr><td>{{ item.product_name }}</td><td>{{ served_by.name|default:'-' }}</td><td class="number">{{ item.quantity }}</td><td class="number">{{ item.unit_price|floatformat:2 }}</td><td class="number">{{ item.total|floatformat:2 }}</td></tr>{% endfor %}</tbody></table></div>
+  <div class="invoice-bottom"><div class="invoice-notes"><p class="invoice-label">Thank you</p><p>Thank you for choosing us. We look forward to serving you again.</p>{% if sale.notes %}<p>{{ sale.notes }}</p>{% endif %}{% if settings.invoice_footer %}<p>{{ settings.invoice_footer }}</p>{% endif %}</div><div class="text-sm"><div class="flex justify-between py-1"><span>Subtotal</span><span>{{ currency }} {{ sale.subtotal|floatformat:2 }}</span></div>{% if sale.tax %}<div class="flex justify-between py-1"><span>Tax{% if sale.metadata.tax.enabled and sale.metadata.tax.inclusive %} (included){% endif %}</span><span>{{ currency }} {{ sale.tax|floatformat:2 }}</span></div>{% endif %}<div class="flex justify-between py-1"><span>Discount</span><span>{{ currency }} {{ sale.discount|floatformat:2 }}</span></div><div class="invoice-total flex justify-between mt-2"><span>Total</span><span>{{ currency }} {{ sale.total|floatformat:2 }}</span></div></div></div>
+  <div class="invoice-footer"><span>{{ business.email }}</span><span>{{ business.phone_number }}</span><span>{{ business.city }}</span><span>Powered by SmartBiz AI</span></div>
+</div>
+<script>function shareInvoice(){const text='Invoice {{ invoice_number }} from {{ business.name|escapejs }} - {{ currency }} {{ sale.total|floatformat:2 }}';if(navigator.share){navigator.share({title:'{{ invoice_number }}',text:text,url:window.location.href});}else{navigator.clipboard?.writeText(window.location.href);alert('Invoice link copied.');}}</script>
+{% endblock %}

@@ -12,6 +12,19 @@
     const money = (amount) => `${currency} ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     let activeCategory = "all";
 
+    document.addEventListener("smartbiz:barcode-found", (event) => {
+        const detail = event.detail;
+        if (detail.scanner.dataset.mode !== "pos" || !form.contains(detail.scanner)) return;
+        const product = Array.from(grid.querySelectorAll("[data-hardware-add-product]"))
+            .find((button) => button.dataset.productBarcode === detail.barcode);
+        if (!product || product.disabled) {
+            const status = detail.scanner.querySelector("[data-scanner-status]");
+            status.textContent = product ? "This product is out of stock." : "Product is not available in this POS catalog.";
+            return;
+        }
+        addProduct(product);
+    });
+
     const rows = () => Array.from(cart.querySelectorAll("[data-hardware-cart-line]")).filter((row) => !row.hidden);
     const field = (row, suffix) => row.querySelector(`[name$="-${suffix}"]`);
 

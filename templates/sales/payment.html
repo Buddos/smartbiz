@@ -2,5 +2,6 @@
 {% block page %}
 <h1 class="text-2xl font-bold text-primary-700 mb-4">{{ title }}</h1>
 <p class="mb-3 text-sm">Balance due: KSh {{ sale.balance_due }}</p>
+<p class="mb-3 text-sm text-amber-800">Manual M-Pesa receipts are unverified until a manager approves them. Cash and other non-M-Pesa entries continue to update the sale immediately.</p>
 <form method="post" class="card space-y-3">{% csrf_token %}{{ form.as_p }}<button class="btn-primary">Save payment</button></form>
 {% endblock %}

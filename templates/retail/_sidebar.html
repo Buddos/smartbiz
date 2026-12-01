@@ -20,10 +20,11 @@
         <p class="retail-nav-label">Money</p>
         <a class="retail-nav-link {% if request.resolver_match.app_name == 'retail' and request.resolver_match.url_name == 'cash_drawer' %}active{% endif %}" href="{% url 'retail:cash_drawer' %}"><i class="fas fa-money-bill-transfer" aria-hidden="true"></i><span>Cash Drawer</span></a>
         <a class="retail-nav-link {% if request.resolver_match.app_name == 'retail' and request.resolver_match.url_name == 'credit' %}active{% endif %}" href="{% url 'retail:credit' %}"><i class="fas fa-credit-card" aria-hidden="true"></i><span>Debts &amp; Credit</span></a>
+        <a class="retail-nav-link {% if request.resolver_match.app_name == 'sales' and request.resolver_match.url_name == 'mpesa_unmatched' %}active{% endif %}" href="{% url 'sales:mpesa_unmatched' %}"><i class="fas fa-mobile-screen-button" aria-hidden="true"></i><span>Unmatched M-Pesa</span></a>
 
         <p class="retail-nav-label">SmartBiz AI</p>
-        <a class="retail-nav-link {% if request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name == 'assistant' %}active{% endif %}" href="{% url 'ai_engine:assistant' %}"><i class="fas fa-robot" aria-hidden="true"></i><span>AI Assistant</span></a>
-        <a class="retail-nav-link {% if request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name != 'assistant' %}active{% endif %}" href="{% url 'ai_engine:home' %}#insights"><i class="fas fa-lightbulb" aria-hidden="true"></i><span>AI Insights</span></a>
+        <a class="retail-nav-link {% if request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name == 'assistant' %}active{% endif %}" href="{% url 'ai_engine:assistant' %}"><i class="fas fa-robot" aria-hidden="true"></i><span>SmartBiz AI</span></a>
+        <a class="retail-nav-link {% if request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name != 'assistant' %}active{% endif %}" href="{% url 'ai_engine:home' %}#insights"><i class="fas fa-lightbulb" aria-hidden="true"></i><span>AI Insights &amp; Forecasts</span></a>
     </nav>
     <div class="retail-sidebar-account">
         <span class="retail-user-avatar">{% if user.profile_picture %}<img src="{{ user.profile_picture.url }}" alt="">{% else %}{{ user.first_name|default:user.email|first|upper }}{% endif %}</span>

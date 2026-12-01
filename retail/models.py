@@ -1,6 +1,8 @@
 import uuid
 
 from django.core.validators import MinValueValidator
+from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.utils import timezone
 
@@ -30,6 +32,23 @@ class RetailSupplier(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class DemoRecord(models.Model):
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="demo_records")
+    content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
+    object_id = models.CharField(max_length=100)
+    content_object = GenericForeignKey("content_type", "object_id")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "content_type", "object_id"],
+                name="uniq_demo_record_object_per_business",
+            )
+        ]
+        indexes = [models.Index(fields=["business", "content_type"])]
 
 
 class RetailPurchaseOrder(models.Model):
@@ -74,6 +93,10 @@ class RetailPurchaseOrderItem(models.Model):
     @property
     def line_total(self):
         return self.quantity * self.unit_cost
+
+    @property
+    def remaining_quantity(self):
+        return max(0, self.quantity - self.received_quantity)
 
 
 class RetailCreditDue(models.Model):

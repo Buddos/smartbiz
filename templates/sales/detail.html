@@ -35,10 +35,131 @@
 <div class="invoice-paper">
   <div class="flex items-start justify-between gap-4"><div>{% if business.logo %}<img src="{{ business.logo.url }}" alt="{{ business.name }}" class="h-14 w-14 rounded object-cover mb-2">{% endif %}<p class="invoice-kicker">SmartBiz AI</p><h2 class="invoice-title">INVOICE</h2><p class="text-sm font-semibold text-primary-700">{{ business.get_business_type_display|default:"Business" }}</p></div><div class="text-right text-xs text-gray-500">{{ business.name }}<br>{{ business.address }}{% if business.city %}, {{ business.city }}{% endif %}{% if business.county %}, {{ business.county }}{% endif %}<br>Tel: {{ business.phone_number }}{% if business.email %}<br>{{ business.email }}{% endif %}{% if business.tax_id %}<br>Tax ID: {{ business.tax_id }}{% endif %}</div></div>
   <div class="invoice-meta"><span><strong>#{{ invoice_number }}</strong></span><span>Date: {{ sale.sale_date|date:"d M Y" }} &nbsp; Time: {{ sale.sale_date|date:"g:i A" }}</span></div>
+  {% if sale.metadata.offline_sync %}<p class="mt-3 inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">Offline receipt · synchronized</p>{% endif %}
+  {% if sale.metadata.offline_sync.total_mismatch or sale.metadata.offline_sync.price_mismatches %}<p class="mt-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Review needed: the offline total or one or more charged prices differ from the current server values. The recorded sale keeps the price the customer paid.</p>{% endif %}
   <div class="invoice-info"><div><p class="invoice-label">Bill to</p><strong>{{ sale.customer_name|default:"Walk-in Customer" }}</strong><p class="text-xs text-gray-600">{% if sale.customer_phone %}Phone: {{ sale.customer_phone }}{% else %}Walk-in service{% endif %}</p></div><div><p class="invoice-label">Payment</p><p class="text-xs text-gray-600">Method: {{ sale.get_payment_method_display }}</p><p class="text-xs text-gray-600">{% if transaction_code %}Reference: {{ transaction_code }}{% else %}Reference not provided{% endif %}</p><span class="invoice-status">{{ sale.get_payment_status_display }} {% if sale.payment_status == 'PAID' %}✓{% endif %}</span></div></div>
+  {% if sale.payment_method == 'M-PESA' and sale.payment_status != 'PAID' %}
+    <section class="my-5 rounded-xl border border-green-200 bg-green-50 p-4" data-mpesa-checkout
+             data-start-url="{% url 'sales:mpesa_stk_start' sale.id %}"
+             data-status-url="{% if mpesa_transaction and mpesa_transaction.status == 'pending' %}{% url 'sales:mpesa_stk_status' mpesa_transaction.id %}{% endif %}"
+             data-cancel-url="{% if mpesa_transaction and mpesa_transaction.status == 'pending' %}{% url 'sales:mpesa_stk_cancel' mpesa_transaction.id %}{% endif %}"
+             data-transaction-id="{% if mpesa_transaction %}{{ mpesa_transaction.id }}{% endif %}">
+      <h3 class="font-semibold text-green-900">M-Pesa payment</h3>
+      {% if mpesa_configured %}
+        <p class="mt-1 text-sm text-green-800">Send an STK Push, or use a manual receipt that a manager must approve.</p>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <label class="sr-only" for="mpesaPhone">Customer phone</label>
+          <input class="input-field max-w-xs" type="tel" id="mpesaPhone" value="{{ sale.customer_phone }}" placeholder="07xx, 01xx, or +254…" autocomplete="tel">
+          <button type="button" class="btn-primary" data-mpesa-send>Send payment request</button>
+          <button type="button" class="btn-outline" data-mpesa-cancel hidden>Stop waiting</button>
+          <a class="btn-outline" href="{% url 'sales:payment' sale.id %}">Switch to manual entry</a>
+        </div>
+        <p class="mt-3 text-sm text-green-900" role="status" aria-live="polite" data-mpesa-status>{% if mpesa_transaction %}{{ mpesa_transaction.get_status_display }}. {{ mpesa_transaction.result_description }}{% else %}Ready to send the request.{% endif %}</p>
+        {% if mpesa_transaction.mpesa_receipt %}<p class="mt-2 text-sm font-semibold">Receipt: {{ mpesa_transaction.mpesa_receipt }}</p>{% endif %}
+      {% else %}
+        <p class="mt-1 text-sm text-green-800">Daraja is not configured. Ask the owner to set it up, or enter a manual receipt below.</p>
+        <a class="btn-outline mt-3 inline-flex" href="{% url 'sales:payment' sale.id %}">Enter manual M-Pesa receipt</a>
+      {% endif %}
+      {% if manual_mpesa_unverified %}
+        <div class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          Manual receipt <strong>{{ transaction_code }}</strong> is unverified. It does not mark the sale paid.
+          {% if user.role == 'OWNER' or user.role == 'MANAGER' or user.role == 'ADMIN' %}
+            <button type="button" class="btn-outline ml-2" data-manual-mpesa-approve="{% url 'sales:mpesa_approve_manual_sale' sale.id %}">Approve receipt</button>
+            <span data-manual-mpesa-status role="status"></span>
+          {% else %}<span>A manager must approve it.</span>{% endif %}
+        </div>
+      {% endif %}
+    </section>
+  {% endif %}
   <div class="overflow-x-auto"><table class="invoice-table"><thead><tr><th>Service / Product</th><th>Staff</th><th class="number">Qty</th><th class="number">Unit Price ({{ currency }})</th><th class="number">Amount ({{ currency }})</th></tr></thead><tbody>{% for item in items %}<tr><td>{{ item.product_name }}</td><td>{{ served_by.name|default:'-' }}</td><td class="number">{{ item.quantity }}</td><td class="number">{{ item.unit_price|floatformat:2 }}</td><td class="number">{{ item.total|floatformat:2 }}</td></tr>{% endfor %}</tbody></table></div>
   <div class="invoice-bottom"><div class="invoice-notes"><p class="invoice-label">Thank you</p><p>Thank you for choosing us. We look forward to serving you again.</p>{% if sale.notes %}<p>{{ sale.notes }}</p>{% endif %}{% if settings.invoice_footer %}<p>{{ settings.invoice_footer }}</p>{% endif %}</div><div class="text-sm"><div class="flex justify-between py-1"><span>Subtotal</span><span>{{ currency }} {{ sale.subtotal|floatformat:2 }}</span></div>{% if sale.tax %}<div class="flex justify-between py-1"><span>Tax{% if sale.metadata.tax.enabled and sale.metadata.tax.inclusive %} (included){% endif %}</span><span>{{ currency }} {{ sale.tax|floatformat:2 }}</span></div>{% endif %}<div class="flex justify-between py-1"><span>Discount</span><span>{{ currency }} {{ sale.discount|floatformat:2 }}</span></div><div class="invoice-total flex justify-between mt-2"><span>Total</span><span>{{ currency }} {{ sale.total|floatformat:2 }}</span></div></div></div>
   <div class="invoice-footer"><span>{{ business.email }}</span><span>{{ business.phone_number }}</span><span>{{ business.city }}</span><span>Powered by SmartBiz AI</span></div>
 </div>
 <script>function shareInvoice(){const text='Invoice {{ invoice_number }} from {{ business.name|escapejs }} - {{ currency }} {{ sale.total|floatformat:2 }}';if(navigator.share){navigator.share({title:'{{ invoice_number }}',text:text,url:window.location.href});}else{navigator.clipboard?.writeText(window.location.href);alert('Invoice link copied.');}}</script>
+{% if sale.payment_method == 'M-PESA' and sale.payment_status != 'PAID' %}
+<script>
+(() => {
+  const panel = document.querySelector('[data-mpesa-checkout]');
+  if (!panel) return;
+  const statusText = panel.querySelector('[data-mpesa-status]');
+  const sendButton = panel.querySelector('[data-mpesa-send]');
+  const cancelButton = panel.querySelector('[data-mpesa-cancel]');
+  const csrf = document.querySelector('input[name=csrfmiddlewaretoken]')?.value || document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)?.[1] || '';
+  let statusUrl = panel.dataset.statusUrl;
+  let cancelUrl = panel.dataset.cancelUrl;
+  let transactionId = panel.dataset.transactionId;
+  let timer = null;
+  let socket = null;
+  const showState = (state, message, receipt) => {
+    statusText.textContent = `${state}: ${message || ''}${receipt ? ` Receipt ${receipt}.` : ''}`;
+    const waiting = state === 'pending' || state === 'initiated';
+    cancelButton.hidden = !waiting;
+    sendButton.disabled = waiting;
+    if (!waiting && timer) { window.clearInterval(timer); timer = null; }
+  };
+  const poll = async () => {
+    if (!statusUrl) return;
+    try {
+      const response = await fetch(statusUrl, { credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok) throw new Error(`Status check failed (${response.status}).`);
+      const data = await response.json();
+      showState(data.status, data.message, data.receipt);
+    } catch (error) {
+      statusText.textContent = `Waiting for payment confirmation. ${error.message}`;
+    }
+  };
+  const beginPolling = () => {
+    poll();
+    if (!timer) timer = window.setInterval(poll, 3000);
+    try {
+      const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      socket = new WebSocket(`${scheme}//${location.host}/ws/v1/business/`);
+      socket.addEventListener('message', event => {
+        const message = JSON.parse(event.data);
+        if (message.type === 'business.data.changed' && message.resource === 'mpesa_transaction' && message.object_id === transactionId) poll();
+      });
+    } catch (error) { /* polling remains active if WebSocket is unavailable */ }
+  };
+  if (statusUrl) beginPolling();
+  sendButton?.addEventListener('click', async () => {
+    sendButton.disabled = true;
+    statusText.textContent = 'Sending payment request…';
+    try {
+      const response = await fetch(panel.dataset.startUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-CSRFToken': decodeURIComponent(csrf), 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ phone: panel.querySelector('#mpesaPhone').value })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not start M-Pesa request.');
+      transactionId = data.transaction_id;
+      statusUrl = data.status_url;
+      cancelUrl = data.cancel_url;
+      showState(data.status, data.message);
+      beginPolling();
+    } catch (error) {
+      showState('failed', error.message);
+      sendButton.disabled = false;
+    }
+  });
+  cancelButton?.addEventListener('click', async () => {
+    if (!cancelUrl) return;
+    await fetch(cancelUrl, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': decodeURIComponent(csrf) } });
+    showState('cancelled', 'Stopped waiting. The sale is still unpaid; you can retry or enter a manual receipt.');
+  });
+  panel.querySelector('[data-manual-mpesa-approve]')?.addEventListener('click', async event => {
+    const button = event.currentTarget;
+    const response = await fetch(button.dataset.manualMpesaApprove, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-CSRFToken': decodeURIComponent(csrf) }
+    });
+    const data = await response.json();
+    panel.querySelector('[data-manual-mpesa-status]').textContent = data.message || data.error;
+    if (response.ok) window.location.reload();
+  });
+})();
+</script>
+{% endif %}
 {% endblock %}

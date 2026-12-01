@@ -4,6 +4,7 @@
 {% block title %}{{ title }} - SmartBiz AI{% endblock %}
 
 {% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/barcode-scanner.css' %}">
 <style>
     .formset-item {
         background: #f9fafb;
@@ -27,6 +28,22 @@
     .formset-item .delete-row:hover {
         color: #752121;
     }
+    .offline-sales-panel { display:grid; gap:1rem; border:1px solid #b7dacf; border-radius:1rem; background:#f3faf7; padding:1rem; }
+    .offline-sales-heading,.offline-sales-actions,.offline-cart-total { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }
+    .offline-sales-heading p,.offline-sales-warning,.offline-credit-warning { margin:.25rem 0 0; color:#52645c; font-size:.875rem; }
+    .offline-pending-badge { border-radius:999px; background:#fff1cf; color:#714b00; padding:.35rem .65rem; font-size:.8rem; font-weight:700; white-space:nowrap; }
+    .offline-sales-warning { border-left:4px solid #c48300; padding:.6rem; background:#fff7e2; }
+    .offline-product-results,.offline-cart,.offline-pending-list { display:grid; gap:.5rem; }
+    .offline-product-results { max-height:12rem; overflow:auto; }
+    .offline-product-option,.offline-cart-line,.offline-pending-row { display:flex; align-items:center; justify-content:space-between; gap:.75rem; border:1px solid #d6e5df; border-radius:.6rem; background:white; padding:.65rem; }
+    .offline-product-option button,.offline-cart-line button,.offline-pending-row button { min-height:2.5rem; }
+    .offline-product-option small,.offline-cart-line small,.offline-pending-row small { display:block; color:#607168; }
+    .offline-checkout-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(12rem,1fr)); gap:.75rem; }
+    .offline-checkout-fields label,.offline-catalog-picker { display:grid; gap:.35rem; font-size:.875rem; font-weight:600; }
+    .offline-cart-total { border-top:1px solid #cbd9d3; padding-top:.75rem; font-size:1.05rem; }
+    .offline-empty-cart { color:#607168; font-size:.9rem; }
+    .offline-pending-list[hidden] { display:none; }
+    @media print { .offline-sales-panel { display:none; } }
 </style>
 {% endblock %}
 
@@ -53,6 +70,54 @@
             <form method="POST" id="saleForm" class="space-y-6">
                 {% csrf_token %}
                 {% if invoice_mode %}<input type="hidden" name="mode" value="invoice">{% endif %}
+
+                {% if sale_template.business_type == 'RETAIL' %}
+                    <section class="offline-sales-panel" data-offline-sales-panel aria-label="Offline checkout tools">
+                        <div class="offline-sales-heading">
+                            <div><strong>Retail offline checkout</strong><p data-offline-status role="status">Preparing offline catalog…</p></div>
+                            <span class="offline-pending-badge" data-offline-pending-count>Pending sync (0)</span>
+                        </div>
+                        <div class="offline-sales-actions">
+                            <button type="button" class="btn-outline" data-offline-sync-now>Sync now</button>
+                            <button type="button" class="btn-outline" data-offline-toggle-pending>View pending sales</button>
+                        </div>
+                        <div class="offline-branch-control" data-offline-branch-control hidden>
+                            <label for="offlineBranch">Branch</label>
+                            <select class="input-field" id="offlineBranch" data-offline-branch></select>
+                        </div>
+                        <p class="offline-sales-warning" data-offline-warning hidden></p>
+                        <div class="offline-catalog-picker">
+                            <label for="offlineProductSearch">Find product offline</label>
+                            <input class="input-field" id="offlineProductSearch" data-offline-product-search type="search" autocomplete="off" placeholder="Search name, SKU, or barcode">
+                            <div class="offline-product-results" data-offline-products></div>
+                        </div>
+                        <div class="offline-cart" data-offline-cart aria-live="polite">
+                            <p class="offline-empty-cart">No offline-ready items added yet.</p>
+                        </div>
+                        <div class="offline-checkout-fields">
+                            <label>Customer for credit
+                                <select class="input-field" data-offline-customer><option value="">Walk-in customer</option></select>
+                            </label>
+                            <label>Discount
+                                <input class="input-field" data-offline-discount type="number" min="0" step="0.01" value="0">
+                            </label>
+                            <label>Payment method
+                                <select class="input-field" data-offline-payment>
+                                    <option value="CASH">Cash</option>
+                                    <option value="M-PESA">Manual M-Pesa reference</option>
+                                    <option value="CREDIT">Credit</option>
+                                </select>
+                            </label>
+                            <label data-offline-reference-field hidden>M-Pesa reference
+                                <input class="input-field" data-offline-reference maxlength="100" autocomplete="off">
+                            </label>
+                        </div>
+                        <p class="offline-credit-warning" data-offline-credit-warning hidden>Credit balance is from the last online refresh and may be out of date.</p>
+                        <div class="offline-cart-total"><span>Total <span data-offline-currency>KES</span></span><strong data-offline-total>0.00</strong></div>
+                        <button class="btn-primary" type="button" data-offline-checkout>Save sale safely</button>
+                        <section class="offline-pending-list" data-offline-pending-list hidden aria-live="polite"></section>
+                    </section>
+                {% endif %}
 
                 {% if form.non_field_errors or form.errors or formset.non_form_errors %}
                     <div class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">
@@ -143,6 +208,9 @@
                 <!-- Sale Items -->
                 {% block wholesale_promotion_field %}{% endblock %}
                 <div>
+                    {% if sale_template.business_type == 'RETAIL' or sale_template.business_type == 'WHOLESALE' or sale_template.business_type == 'BOUTIQUE' or sale_template.business_type == 'HARDWARE' or sale_template.business_type == 'ELECTRONICS' %}
+                        {% include "partials/barcode_scanner.html" with scanner_mode="pos" scanner_business_id=user.business_id only %}
+                    {% endif %}
                     <h3 class="text-lg font-semibold text-primary-700 mb-4">
                         <i class="fas fa-list text-primary-500 mr-2"></i>{% if invoice_mode %}Invoice Items{% elif sale_template.business_type == 'RESTAURANT' %}Order items{% else %}{{ sale_template.item_label }}{% endif %}
                     </h3>
@@ -390,6 +458,41 @@
         document.getElementById('summaryTax').textContent = `KSh ${tax.toFixed(2)}`;
         document.getElementById('summaryTotal').textContent = `KSh ${total.toFixed(2)}`;
     }
+
+    function addScannedProduct(product) {
+        const scanner = document.querySelector('#saleForm [data-barcode-scanner][data-mode="pos"]');
+        if (Number(product.current_stock) <= 0) {
+            scanner.querySelector('[data-scanner-status]').textContent = 'This product is out of stock.';
+            return;
+        }
+        const rows = Array.from(document.querySelectorAll('#formsetContainer .formset-item'));
+        let row = rows.find(item => item.querySelector('input[name$="-product"]').value.trim().toLowerCase() === product.name.toLowerCase());
+        if (row) {
+            const quantity = row.querySelector('input[name$="-quantity"]');
+            if ((parseInt(quantity.value, 10) || 0) >= Number(product.current_stock)) {
+                scanner.querySelector('[data-scanner-status]').textContent = `Only ${product.current_stock} unit(s) are available.`;
+                return;
+            }
+            quantity.value = (parseInt(quantity.value, 10) || 0) + 1;
+        } else {
+            row = rows.find(item => !item.querySelector('input[name$="-product"]').value.trim());
+            if (!row) {
+                document.getElementById('addItem').click();
+                row = document.querySelector('#formsetContainer .formset-item:last-child');
+            }
+            row.querySelector('input[name$="-product"]').value = product.name;
+            row.querySelector('input[name$="-quantity"]').value = '1';
+            row.querySelector('input[name$="-unit_price"]').value = product.selling_price;
+        }
+        calculateTotals();
+    }
+
+    document.addEventListener('smartbiz:barcode-found', function(event) {
+        const scanner = event.detail.scanner;
+        if (scanner.dataset.mode !== 'pos' || !document.getElementById('saleForm').contains(scanner)) return;
+        if (window.SmartBizOfflineSales && !navigator.onLine) return;
+        addScannedProduct(event.detail.product);
+    });
     
     // Event listeners for calculation
     document.addEventListener('change', function(e) {
@@ -408,3 +511,5 @@
     calculateTotals();
 </script>
 {% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/barcode-scanner.js' %}" defer></script>{% endblock %}

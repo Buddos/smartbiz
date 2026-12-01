@@ -75,6 +75,10 @@ class PurchaseOrderItem(models.Model):
     def line_total(self):
         return self.quantity * self.unit_cost
 
+    @property
+    def remaining_quantity(self):
+        return max(0, self.quantity - self.received_quantity)
+
 
 class RepairJob(models.Model):
     STATUS_CHOICES = [

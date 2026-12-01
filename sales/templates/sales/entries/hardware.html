@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block title %}{% if invoice_mode %}New invoice{% else %}Hardware POS{% endif %} | {{ user.business.name }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/hardware-pos.css' %}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/hardware-pos.css' %}"><link rel="stylesheet" href="{% static 'css/barcode-scanner.css' %}">{% endblock %}
 
 {% block content %}
 <div class="hardware-pos-page" data-hardware-live="checkout" data-currency="{{ user.business.currency|escape }}">
@@ -38,6 +38,7 @@
                 <a href="{% url 'products:list' %}"><i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i> Manage catalog</a>
             </div>
             <label class="hardware-pos-search"><i class="fas fa-search" aria-hidden="true"></i><input id="hardwareProductSearch" type="search" placeholder="Search product, SKU, barcode…" autocomplete="off" aria-label="Search hardware products"><kbd>/</kbd></label>
+            {% include "partials/barcode_scanner.html" with scanner_mode="pos" scanner_business_id=user.business_id only %}
             <div class="hardware-category-filters" aria-label="Filter by category">
                 <button type="button" class="is-active" data-hardware-category="all">All products</button>
                 {% for category in hardware_categories %}<button type="button" data-hardware-category="{{ category.id }}">{{ category.name }}</button>{% endfor %}
@@ -47,6 +48,7 @@
                 {% for product in hardware_products %}
                     <button class="hardware-product-card {% if product.current_stock <= product.reorder_level and product.current_stock > 0 %}is-low-stock{% elif product.current_stock == 0 %}is-out-of-stock{% endif %}" type="button"
                         data-hardware-add-product
+                        data-product-id="{{ product.id }}"
                         data-product-name="{{ product.name|escape }}"
                         data-product-sku="{{ product.sku|escape }}"
                         data-product-barcode="{{ product.barcode|escape }}"
@@ -164,4 +166,4 @@
 </div>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/hardware-pos.js' %}" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/hardware-pos.js' %}" defer></script><script src="{% static 'js/barcode-scanner.js' %}" defer></script>{% endblock %}

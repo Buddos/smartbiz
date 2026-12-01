@@ -226,6 +226,7 @@ class RestaurantSupplier(models.Model):
 class RestaurantPurchaseOrder(models.Model):
     STATUS_CHOICES = [
         ("ORDERED", "Ordered"),
+        ("PARTIAL", "Partially received"),
         ("RECEIVED", "Received"),
         ("CANCELLED", "Cancelled"),
     ]
@@ -278,6 +279,7 @@ class RestaurantPurchaseOrderLine(models.Model):
         "products.Product", on_delete=models.PROTECT, related_name="restaurant_purchase_order_lines"
     )
     quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    received_quantity = models.PositiveIntegerField(default=0)
     unit_cost = models.DecimalField(
         max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))]
     )
@@ -293,6 +295,10 @@ class RestaurantPurchaseOrderLine(models.Model):
     @property
     def line_total(self):
         return self.unit_cost * self.quantity
+
+    @property
+    def remaining_quantity(self):
+        return max(0, self.quantity - self.received_quantity)
 
 
 class RestaurantCashShift(models.Model):

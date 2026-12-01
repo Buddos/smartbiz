@@ -1,0 +1,3 @@
+# Copy to .env for local development. Never commit real credentials.
+REDIS_URL=
+WEBSOCKET_ALLOWED_ORIGINS=

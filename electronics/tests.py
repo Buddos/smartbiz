@@ -102,18 +102,35 @@ class ElectronicsWorkspaceTests(TestCase):
         })
         order = PurchaseOrder.objects.get(business=self.business)
         self.assertRedirects(response, reverse("electronics:suppliers"))
-        response = self.client.post(reverse("electronics:purchase_order_receive", args=[order.id]))
+        item = order.items.get()
+        receiving_page = self.client.get(reverse("electronics:suppliers"))
+        self.assertContains(receiving_page, 'data-mode="receiving"')
+        self.assertContains(receiving_page, f'name="received_{item.pk}"')
+        response = self.client.post(
+            reverse("electronics:purchase_order_receive", args=[order.id]),
+            {f"received_{item.pk}": "3"},
+        )
 
         self.product.refresh_from_db()
         order.refresh_from_db()
         self.assertRedirects(response, reverse("electronics:suppliers"))
+        self.assertEqual(order.status, "PARTIAL")
+        self.assertEqual(self.product.current_stock, 5)
+        item.refresh_from_db()
+        self.assertEqual(item.received_quantity, 3)
+        response = self.client.post(
+            reverse("electronics:purchase_order_receive", args=[order.id]),
+            {f"received_{item.pk}": "2"},
+        )
+        self.product.refresh_from_db()
+        order.refresh_from_db()
         self.assertEqual(order.status, "RECEIVED")
         self.assertEqual(self.product.current_stock, 7)
         self.assertEqual(
             InventoryTransaction.objects.filter(
                 business=self.business, reference_id=str(order.id)
             ).count(),
-            1,
+            2,
         )
 
     def test_repair_job_creation_and_status_change_are_persisted(self):

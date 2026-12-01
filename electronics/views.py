@@ -109,15 +109,35 @@ def purchase_order_receive_view(request, order_id):
         if order.status in {"RECEIVED", "CANCELLED"}:
             messages.error(request, "This purchase order cannot receive more stock.")
             return redirect("electronics:suppliers")
-        for item in order.items.select_related("product").select_for_update():
-            remaining = item.quantity - item.received_quantity
-            if remaining <= 0:
+        items = list(order.items.select_related("product").select_for_update())
+        received_quantities = {}
+        for item in items:
+            remaining = item.remaining_quantity
+            try:
+                quantity = int(request.POST.get(f"received_{item.pk}", "0") or "0")
+            except (TypeError, ValueError):
+                messages.error(request, "Enter a whole number for each received quantity.")
+                return redirect("electronics:suppliers")
+            if quantity < 0 or quantity > remaining:
+                messages.error(request, f"Received quantity for {item.product.name} must be between 0 and {remaining}.")
+                return redirect("electronics:suppliers")
+            received_quantities[item.pk] = quantity
+        if not any(received_quantities.values()):
+            messages.error(request, "Enter at least one received quantity.")
+            return redirect("electronics:suppliers")
+
+        for item in items:
+            quantity = received_quantities[item.pk]
+            if quantity <= 0:
                 continue
+            product = Product.objects.select_for_update().get(
+                pk=item.product_id, business=business
+            )
             InventoryTransaction.objects.create(
                 business=business,
-                product=item.product,
+                product=product,
                 transaction_type="RECEIVED",
-                quantity=remaining,
+                quantity=quantity,
                 unit_cost=item.unit_cost,
                 reference_type="PURCHASE_ORDER",
                 reference_id=str(order.id),
@@ -126,11 +146,11 @@ def purchase_order_receive_view(request, order_id):
                 status="COMPLETED",
                 created_by=request.user,
             )
-            item.received_quantity = item.quantity
+            item.received_quantity += quantity
             item.save(update_fields=["received_quantity"])
-        order.status = "RECEIVED"
+        order.status = "RECEIVED" if all(item.received_quantity == item.quantity for item in items) else "PARTIAL"
         order.save(update_fields=["status"])
-    messages.success(request, f"Stock for {order.order_number} has been received and inventory updated.")
+    messages.success(request, f"Received quantities for {order.order_number} and updated inventory.")
     return redirect("electronics:suppliers")
 
 

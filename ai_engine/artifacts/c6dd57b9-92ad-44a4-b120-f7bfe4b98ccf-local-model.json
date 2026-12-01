@@ -1,0 +1,11 @@
+{
+  "business_id": "c6dd57b9-92ad-44a4-b120-f7bfe4b98ccf",
+  "business_name": "Local AI Dev Shop",
+  "insight_count": 1,
+  "forecast_horizon_days": 7,
+  "forecast_id": "6de4c8cd-b474-445a-9583-3ffa88a6a84d",
+  "forecast_predicted_value": 34.78,
+  "forecast_model": "SmartBizDemandModel",
+  "forecast_notes": "Trusted demand model trained on synthetic SmartBiz data and applied to this business's completed sales. It forecasts units, not revenue; promotions and public holidays are treated as inactive because those signals are not currently available here.",
+  "generated_at": "2026-11-30T20:37:52.145241+00:00"
+}

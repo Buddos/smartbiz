@@ -1,0 +1,68 @@
+{% extends 'layouts/app.html' %}
+{% load static %}
+{% block title %}AI Assistant | SmartBiz{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/ai-assistant.css' %}">{% endblock %}
+{% block page %}
+<div class="ai-workspace">
+  <header class="ai-page-heading">
+    <div>
+      <p class="ai-eyebrow"><i class="fa-solid fa-sparkles" aria-hidden="true"></i> SMARTBIZ INTELLIGENCE</p>
+      <h1>Make sense of your business.</h1>
+      <p>Ask in your own words. Get a clear report based on {{ business.name }}’s recorded activity.</p>
+    </div>
+  </header>
+
+  <section class="ai-assistant-card" id="assistant" aria-labelledby="assistant-title">
+    <div class="ai-assistant-top">
+      <div class="ai-assistant-identity">
+        <span class="ai-assistant-mark"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span>
+        <div>
+          <div class="ai-assistant-title-line"><h2 id="assistant-title">Your business analyst</h2><span class="ai-live-pill"><i aria-hidden="true"></i> Ready</span></div>
+          <p>Ask a question about sales, stock, expenses, or your business operations.</p>
+        </div>
+      </div>
+      <span class="ai-context-badge"><i class="fa-solid fa-chart-pie" aria-hidden="true"></i> {{ business.name }}</span>
+    </div>
+
+    <div class="ai-chat-body">
+      <div class="ai-welcome" data-ai-welcome>
+        <div class="ai-welcome-orb"><span class="ai-welcome-icon"><i class="fa-solid fa-chart-line" aria-hidden="true"></i></span></div>
+        <p class="ai-welcome-kicker">YOUR BUSINESS, AT A GLANCE</p>
+        <h3>What would you like to understand?</h3>
+        <p>Write naturally. Ask for a quick answer or a complete business report.</p>
+      </div>
+      <div class="ai-conversation" data-ai-conversation aria-live="polite" aria-relevant="additions">
+        <article class="ai-message">
+          <span class="ai-message-avatar ai-assistant-mark" aria-hidden="true"><i class="fa-solid fa-sparkles"></i></span>
+          <div class="ai-message-content">
+            <p class="ai-message-author">SmartBiz <span>·</span> Business analyst</p>
+            <p class="ai-answer-text">I’m ready to help you explore your business. Ask something specific, like “Which products need reordering?” or ask “Give me a full business report” for a wider view.</p>
+          </div>
+        </article>
+      </div>
+      <div class="ai-prompt-area" aria-label="Suggested questions">
+        <p class="ai-prompt-label"><i class="fa-regular fa-lightbulb" aria-hidden="true"></i> Try asking</p>
+        <div class="ai-prompt-list">
+          <button class="ai-prompt-chip" type="button" data-ai-prompt="Give me a full business report"><i class="fa-solid fa-chart-pie" aria-hidden="true"></i> Full business report</button>
+          <button class="ai-prompt-chip" type="button" data-ai-prompt="How much have I sold this month?"><i class="fa-solid fa-arrow-trend-up" aria-hidden="true"></i> Sales this month</button>
+          <button class="ai-prompt-chip" type="button" data-ai-prompt="Which products need reordering?"><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i> Stock to reorder</button>
+          <button class="ai-prompt-chip" type="button" data-ai-prompt="What should I focus on right now?"><i class="fa-solid fa-bullseye" aria-hidden="true"></i> What needs attention?</button>
+        </div>
+      </div>
+      <form class="ai-composer" data-ai-composer method="post" action="{% url 'ai_engine:assistant_question' %}">
+        {% csrf_token %}
+        <label class="sr-only" for="ai-question">Ask a question about your business</label>
+        <div class="ai-composer-input">
+          <span class="ai-composer-icon" aria-hidden="true"><i class="fa-regular fa-message"></i></span>
+          <textarea id="ai-question" name="question" maxlength="1000" placeholder="Ask about sales, stock, expenses, or operations…" required rows="1"></textarea>
+          <button class="ai-send-button" type="submit" aria-label="Send question"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+        </div>
+        <div class="ai-composer-meta"><span><i class="fa-solid fa-turn-down" aria-hidden="true"></i> Enter to send <span class="ai-meta-divider">·</span> Shift + Enter for a new line</span><span class="ai-character-count" data-ai-character-count>0 / 1000</span></div>
+        <p class="ai-thinking-status" data-ai-status aria-live="polite"></p>
+        <p class="ai-form-error" data-ai-error role="alert" hidden></p>
+      </form>
+    </div>
+  </section>
+</div>
+{% endblock %}
+{% block extra_js %}<script src="{% static 'js/ai-assistant.js' %}" defer></script>{% endblock %}

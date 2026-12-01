@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     "wholesale.apps.WholesaleConfig",
     "restaurant.apps.RestaurantConfig",
     "realtime.apps.RealtimeConfig",
+    'django_extensions',
 ]
 
 MIDDLEWARE = [

@@ -179,6 +179,11 @@ class Product(models.Model):
         ordering = ['name']
         constraints = [
             models.UniqueConstraint(fields=["business", "sku"], name="uniq_product_sku_per_business"),
+            models.UniqueConstraint(
+                fields=["business", "barcode"],
+                condition=~models.Q(barcode=""),
+                name="uniq_product_barcode_per_business",
+            ),
         ]
         indexes = [
             models.Index(fields=['business', 'name']),
