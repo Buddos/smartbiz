@@ -203,7 +203,7 @@ DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "we
 AI_ENGINE_EVENT_PIPELINE = True
 AI_ENGINE_MODEL_DIR = Path(os.environ.get(
     "AI_ENGINE_MODEL_DIR",
-    BASE_DIR / "smartbiz_ai_engine" / "data" / "artifacts_1m",
+    BASE_DIR / "ai_engine" / "artifacts",
 ))
 
 LOGIN_URL = "accounts:login"

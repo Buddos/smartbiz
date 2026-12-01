@@ -129,11 +129,7 @@ def _trained_demand_forecast(business, horizon_days, as_of):
     if not artifact:
         return None
 
-    business_type = {
-        "RETAIL": "retail",
-    }.get(business.business_type)
-    if business_type is None:
-        return None
+    business_type = "retail"
 
     start = as_of - timedelta(days=90)
     rows = list(

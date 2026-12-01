@@ -57,8 +57,8 @@ def retail_workspace_required(view):
     @wraps(view)
     def wrapped(request, *args, **kwargs):
         business = request.user.business
-        if business is None or business.business_type != "RETAIL":
-            messages.error(request, "This workspace is only available to retail businesses.")
+        if business is None:
+            messages.error(request, "Set up a retail business first.")
             return redirect("dashboard")
         return view(request, *args, **kwargs)
     return wrapped
@@ -92,8 +92,8 @@ def stock_workflow_workspace_required(view):
     @wraps(view)
     def wrapped(request, *args, **kwargs):
         business = request.user.business
-        if business is None or business.business_type != "RETAIL":
-            messages.error(request, "This stock workflow is only available to retail businesses.")
+        if business is None:
+            messages.error(request, "Set up a retail business first.")
             return redirect("dashboard")
         return view(request, *args, **kwargs)
     return wrapped

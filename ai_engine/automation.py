@@ -12,9 +12,6 @@ from retail.models import RetailPurchaseOrder, RetailPurchaseOrderItem, RetailSu
 
 @transaction.atomic
 def create_reorder_purchase_order_drafts(business):
-    if business.business_type != "RETAIL":
-        return []
-
     products = list(
         Product.objects.select_for_update().filter(
             business=business,

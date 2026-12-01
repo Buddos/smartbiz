@@ -281,7 +281,7 @@
         }
     </style>
     
-    {% if user.is_authenticated and user.business and user.business.business_type == 'RETAIL' and request.GET.from != 'admin' %}
+    {% if user.is_authenticated and user.business and request.GET.from != 'admin' %}
     <link rel="stylesheet" href="{% static 'css/retail.css' %}">
     {% endif %}
     {% if request.GET.from == 'admin' %}
@@ -293,7 +293,7 @@
     <link rel="stylesheet" href="{% static 'css/dashboard-readable.css' %}">
 </head>
 <body>
-    {% if user.is_authenticated and user.business and user.business.business_type == 'RETAIL' and request.GET.from != 'admin' %}
+    {% if user.is_authenticated and user.business and request.GET.from != 'admin' %}
     <div class="retail-app-shell retail-readable dashboard-readable">
         {% include 'retail/_sidebar.html' %}
         <div class="retail-workspace">
@@ -326,7 +326,7 @@
 
         {% block content %}{% endblock %}
     </main>
-    {% if user.is_authenticated and user.business and user.business.business_type == 'RETAIL' and request.GET.from != 'admin' %}
+    {% if user.is_authenticated and user.business and request.GET.from != 'admin' %}
             </div>
         </div>
     </div>
@@ -349,7 +349,7 @@
     {% if user.is_authenticated and user.business and request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name == 'assistant' %}
     <script src="{% static 'js/smartbiz-assistant-bridge.js' %}" defer></script>
     {% endif %}
-    {% if user.is_authenticated and user.business and user.business.business_type == 'RETAIL' %}
+    {% if user.is_authenticated and user.business %}
     <div hidden data-offline-sales-context
          data-business-id="{{ user.business_id }}"
          data-user-id="{{ user.id }}"
@@ -364,7 +364,7 @@
     {% endif %}
     <script src="{% static 'js/dashboard-notifications.js' %}" defer></script>
     <script src="{% static 'js/dashboard-account-menu.js' %}" defer></script>
-    {% if user.is_authenticated and user.business and user.business.business_type == 'RETAIL' and request.GET.from != 'admin' %}
+    {% if user.is_authenticated and user.business and request.GET.from != 'admin' %}
     <script src="{% static 'js/retail.js' %}" defer></script>
     {% endif %}
 </body>

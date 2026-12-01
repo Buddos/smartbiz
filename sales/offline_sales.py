@@ -56,8 +56,6 @@ def _uuid(value, label):
 
 
 def _tax_configuration(business):
-    if business.business_type == "RETAIL":
-        return {"enabled": False, "rate": Decimal("0"), "inclusive": False}
     settings = BusinessSettings.objects.filter(business=business).first()
     if settings:
         return {

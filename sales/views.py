@@ -1156,8 +1156,6 @@ def return_create_view(request, sale_id):
 @require_GET
 def offline_catalog_view(request):
     business = request.user.business
-    if business.business_type != "RETAIL":
-        return JsonResponse({"error": "Offline checkout is available for retail businesses only."}, status=404)
     if not request.user.has_permission("record_sales"):
         return JsonResponse({"error": "You do not have permission to record sales."}, status=403)
 
@@ -1225,8 +1223,6 @@ def offline_catalog_view(request):
 @require_POST
 def offline_sales_sync_view(request):
     business = request.user.business
-    if business.business_type != "RETAIL":
-        return JsonResponse({"error": "Offline checkout is available for retail businesses only."}, status=404)
     if not request.user.has_permission("record_sales"):
         return JsonResponse({"error": "You do not have permission to record sales."}, status=403)
     try:

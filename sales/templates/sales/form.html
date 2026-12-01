@@ -71,7 +71,6 @@
                 {% csrf_token %}
                 {% if invoice_mode %}<input type="hidden" name="mode" value="invoice">{% endif %}
 
-                {% if sale_template.business_type == 'RETAIL' %}
                     <section class="offline-sales-panel" data-offline-sales-panel aria-label="Offline checkout tools">
                         <div class="offline-sales-heading">
                             <div><strong>Retail offline checkout</strong><p data-offline-status role="status">Preparing offline catalog…</p></div>

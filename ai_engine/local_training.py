@@ -19,19 +19,25 @@ LOCAL_ARTIFACTS_DIR = Path(settings.BASE_DIR) / "ai_engine" / "artifacts"
 def get_or_create_local_business(business_id=None, business_name="SmartBiz Local AI", currency="KES"):
     if business_id:
         try:
-            return Business.objects.get(id=business_id)
+            business = Business.objects.get(id=business_id)
         except Business.DoesNotExist:
             raise ValueError(f"Business with id {business_id} not found.")
+        if business.business_type != "RETAIL":
+            raise ValueError("Local AI training is restricted to retail businesses.")
+        return business
 
     business, _ = Business.objects.get_or_create(
         name=business_name,
         defaults={
+            "business_type": "RETAIL",
             "email": "local-ai@smartbiz.local",
             "phone_number": "0700000000",
             "currency": currency,
             "is_active": True,
         },
     )
+    if business.business_type != "RETAIL":
+        raise ValueError("Local AI training is restricted to retail businesses.")
     return business
 
 
