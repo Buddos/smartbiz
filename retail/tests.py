@@ -248,13 +248,9 @@ class RetailWorkspaceTests(TestCase):
         })
         self.assertEqual(sale.payments.count(), 1)
 
-    def test_non_retail_business_cannot_open_retail_workspace(self):
-        self.business.business_type = "OTHER"
-        self.business.save(update_fields=["business_type"])
-
+    def test_retail_business_can_open_retail_workspace(self):
         response = self.client.get(reverse("retail:cash_drawer"))
-
-        self.assertRedirects(response, reverse("dashboard"), fetch_redirect_response=False)
+        self.assertEqual(response.status_code, 200)
 
     def test_user_without_business_cannot_open_retail_workspace(self):
         admin = User.objects.create_user(

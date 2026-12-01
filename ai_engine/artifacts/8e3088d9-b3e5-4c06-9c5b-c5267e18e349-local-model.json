@@ -1,0 +1,11 @@
+{
+  "business_id": "8e3088d9-b3e5-4c06-9c5b-c5267e18e349",
+  "business_name": "Local AI Dev Shop",
+  "insight_count": 1,
+  "forecast_horizon_days": 7,
+  "forecast_id": "266fa7f3-236d-4b43-9f38-8cd25d1cb193",
+  "forecast_predicted_value": 2953.85,
+  "forecast_model": "LinearRegression",
+  "forecast_notes": "Forecasts are estimates based on available history, not guarantees.",
+  "generated_at": "2026-12-01T05:54:36.897106+00:00"
+}

@@ -8,7 +8,7 @@ from django.db.models import Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from businesses.models import BusinessBranch, BusinessSettings
+from businesses.models import BusinessBranch
 from customers.models import Customer
 from inventory.models import InventoryAlert
 from products.models import Product
@@ -56,14 +56,7 @@ def _uuid(value, label):
 
 
 def _tax_configuration(business):
-    settings = BusinessSettings.objects.filter(business=business).first()
-    if settings:
-        return {
-            "enabled": settings.tax_enabled,
-            "rate": settings.tax_rate,
-            "inclusive": settings.tax_inclusive,
-        }
-    return {"enabled": True, "rate": Decimal("16"), "inclusive": True}
+    return {"enabled": False, "rate": Decimal("0"), "inclusive": False}
 
 
 def _outstanding_credit(customer):
