@@ -1,4 +1,4 @@
-{% load static dashboard_notifications business_layout retail_demo %}
+{% load static dashboard_notifications business_layout %}
 {% generic_business_shell_for request as generic_business_shell %}
 {% restaurant_business_shell_for request as restaurant_business_shell %}
 {% wholesale_business_shell_for request as wholesale_business_shell %}
@@ -312,26 +312,10 @@
     {% endif %}
     <link rel="stylesheet" href="{% static 'css/dashboard-notifications.css' %}">
     <link rel="stylesheet" href="{% static 'css/dashboard-account-menu.css' %}">
-    {% if user.is_authenticated and user.business %}
-    <link rel="stylesheet" href="{% static 'css/demo-data.css' %}">
-    {% endif %}
     {% block extra_css %}{% endblock %}
     <link rel="stylesheet" href="{% static 'css/dashboard-readable.css' %}">
 </head>
 <body>
-    {% demo_data_state as demo_data %}
-    {% if demo_data.exists %}
-    <div class="demo-data-banner" role="status">
-        <strong>Demo data</strong>
-        <span>This business contains sample records that can be cleared.</span>
-        {% if demo_data.can_clear %}
-        <form method="post" action="{% url 'retail:clear_demo_data' %}">
-            {% csrf_token %}
-            <button type="submit">Clear demo data</button>
-        </form>
-        {% endif %}
-    </div>
-    {% endif %}
     {% if user.is_authenticated and user.business and user.business.business_type == 'RETAIL' and request.resolver_match.url_name != 'business_admin' and request.GET.from != 'admin' %}
     <div class="retail-app-shell retail-readable dashboard-readable">
         {% include 'retail/_sidebar.html' %}

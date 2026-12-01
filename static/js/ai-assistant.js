@@ -17,18 +17,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     textarea.addEventListener("input", resizeInput);
     textarea.addEventListener("input", () => {
-        if (characterCount) characterCount.textContent = `${textarea.value.length} / 500`;
+        if (characterCount) characterCount.textContent = `${textarea.value.length} / 1000`;
     });
     resizeInput();
-
-    document.querySelectorAll("[data-ai-prompt]").forEach((button) => {
-        button.addEventListener("click", () => {
-            textarea.value = button.dataset.aiPrompt || "";
-            if (characterCount) characterCount.textContent = `${textarea.value.length} / 1000`;
-            textarea.focus();
-            resizeInput();
-        });
-    });
 
     textarea.addEventListener("keydown", (event) => {
         if (event.key === "Enter" && !event.shiftKey) {
@@ -74,7 +65,7 @@ document.addEventListener("DOMContentLoaded", () => {
         article.append(content);
         conversation.append(article);
         if (welcome) welcome.hidden = true;
-        conversation.scrollTop = conversation.scrollHeight;
+        article.scrollIntoView({ block: "nearest", behavior: "smooth" });
     };
 
     form.addEventListener("submit", async (event) => {

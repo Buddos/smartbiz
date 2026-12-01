@@ -64,7 +64,7 @@ def intelligence_home(request):
         "recommendations": recs,
         "forecast": forecast,
         "data_quality_warnings": quality["warnings"],
-        "title": "AI Insights",
+        "title": "Business insights",
     })
 
 
@@ -82,7 +82,7 @@ def generate_view(request):
     else:
         messages.info(
             request,
-            "Your AI insights are up to date. New insights appear when business data changes.",
+            "Your business insights are up to date. New insights appear when business data changes.",
         )
     return redirect("ai_engine:home")
 

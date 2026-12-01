@@ -39,7 +39,7 @@
             <div class="retail-activity-stat"><span>Cash drawer</span><strong>{% if drawer %}Open{% else %}Closed{% endif %}</strong><small>{% if drawer %}Expected {{ user.business.currency }} {{ drawer_expected|floatformat:0 }}{% else %}No open session{% endif %}</small><a href="{% url 'retail:cash_drawer' %}">Open drawer</a></div>
         </section>
     </div>
-    <section class="retail-insight-section"><div class="retail-section-heading"><div><h2>Business insights</h2><p>Saved insights generated from this business's data</p></div><a href="{% url 'ai_engine:home' %}#insights">Open AI insights <i class="fas fa-arrow-right" aria-hidden="true"></i></a></div>
+    <section class="retail-insight-section"><div class="retail-section-heading"><div><h2>Business insights</h2><p>Saved insights generated from this business's data</p></div><a href="{% url 'ai_engine:home' %}#insights">Open business insights <i class="fas fa-arrow-right" aria-hidden="true"></i></a></div>
         <div class="retail-insight-grid">{% for insight in insights %}<article class="retail-insight"><i class="fas fa-lightbulb" aria-hidden="true"></i><div><span>{{ insight.get_severity_display }} · {{ insight.generated_at|timesince }} ago</span><strong>{{ insight.title }}</strong><p>{{ insight.recommendation|default:insight.description }}</p></div></article>{% empty %}<p class="retail-empty">No saved insights yet. Generate insights from your recorded business activity to see them here.</p>{% endfor %}</div>
     </section>
 </div>

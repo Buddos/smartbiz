@@ -3,7 +3,7 @@
     <button class="salon-menu-button" type="button" aria-label="Open navigation" aria-controls="barberSidebar" aria-expanded="false" data-salon-menu><i class="fas fa-bars" aria-hidden="true"></i></button>
     <div class="salon-breadcrumb"><span>Barbershop</span><i class="fas fa-chevron-right" aria-hidden="true"></i><strong>Today</strong></div>
     <div class="salon-topbar-actions">
-        <a class="salon-topbar-link" href="{% url 'ai_engine:home' %}" title="AI insights" aria-label="AI insights"><i class="fas fa-lightbulb" aria-hidden="true"></i></a>
+        <a class="salon-topbar-link" href="{% url 'ai_engine:home' %}" title="Business insights" aria-label="Business insights"><i class="fas fa-lightbulb" aria-hidden="true"></i></a>
         {% dashboard_notifications %}
         <div class="salon-account-menu" data-account-menu>
             <button class="salon-topbar-profile" type="button" aria-label="Open account menu" aria-expanded="false" data-account-menu-button>{% if user.profile_picture %}<img src="{{ user.profile_picture.url }}" alt="">{% else %}{{ user.first_name|default:user.email|first|upper }}{% endif %}</button>

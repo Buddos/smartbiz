@@ -134,11 +134,11 @@ class RolePermissionTests(TestCase):
 			set(User.ROLE_CHOICES),
 		)
 
-	def test_authenticated_pages_include_dashboard_back_link(self):
+	def test_authenticated_pages_do_not_show_dashboard_back_link(self):
 		user = self.make_user("OWNER")
 		self.client.force_login(user)
 		response = self.client.get("/accounts/profile/")
-		self.assertContains(response, 'title="Back to dashboard"')
+		self.assertNotContains(response, "Back to Dashboard")
 
 	def test_accountant_has_financial_permissions_only(self):
 		user = self.make_user("ACCOUNTANT")

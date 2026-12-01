@@ -40,7 +40,7 @@ class GenerateInsightsViewTests(TestCase):
         run_pipeline.assert_called_once_with(self.business)
         self.assertEqual(
             [message.message for message in response.wsgi_request._messages],
-            ["Your AI insights are up to date. New insights appear when business data changes."],
+            ["Your business insights are up to date. New insights appear when business data changes."],
         )
 
     @patch("ai_engine.views.run_intelligence_pipeline", return_value=[])
@@ -153,10 +153,10 @@ class DashboardNotificationsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'data-smartbiz-assistant-frame', count=1)
         self.assertContains(response, 'https://heartful-design-ai.lovable.app/')
-        self.assertContains(response, 'limited set of dashboard totals')
-        self.assertContains(response, 'SmartBiz AI')
-        self.assertNotContains(response, 'data-assistant-widget-toggle')
+        self.assertContains(response, 'Ask SmartBiz AI your everyday questions')
         self.assertNotContains(response, 'data-ai-composer')
+        self.assertNotContains(response, 'Try asking')
+        self.assertNotContains(response, 'data-assistant-widget-toggle')
 
     def test_business_admin_dashboard_is_standalone_for_owner(self):
         self.business.business_type = "BARBER"

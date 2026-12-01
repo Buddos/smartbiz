@@ -52,7 +52,7 @@ class RetailWorkspaceTests(TestCase):
         self.assertContains(response, "dashboard-readable")
         self.assertLess(
             response.content.index(b"SmartBiz AI"),
-            response.content.index(b"AI Insights"),
+            response.content.index(b"Business insights"),
         )
         self.assertContains(response, 'class="retail-app-shell retail-readable dashboard-readable"')
         self.assertContains(response, 'class="retail-account-avatar"')

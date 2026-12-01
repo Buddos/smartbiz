@@ -30,7 +30,7 @@
         <a class="hardware-nav-link {% if request.resolver_match.app_name == 'analytics' %}is-active{% endif %}" href="{% url 'analytics:dashboard' %}"><i class="fas fa-chart-column" aria-hidden="true"></i><span>Analytics</span></a>
 
         <p class="hardware-nav-label">SmartBiz AI</p>
-        <a class="hardware-nav-link {% if request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name != 'assistant' %}is-active{% endif %}" href="{% url 'ai_engine:home' %}#insights"><i class="fas fa-lightbulb" aria-hidden="true"></i><span>AI Insights</span></a>
+        <a class="hardware-nav-link {% if request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name != 'assistant' %}is-active{% endif %}" href="{% url 'ai_engine:home' %}#insights"><i class="fas fa-lightbulb" aria-hidden="true"></i><span>Business insights</span></a>
         <a class="hardware-nav-link {% if request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name == 'assistant' %}is-active{% endif %}" href="{% url 'ai_engine:assistant' %}"><i class="fas fa-comment-dots" aria-hidden="true"></i><span>SmartBiz AI</span></a>
     </nav>
     <div class="hardware-sidebar-account">

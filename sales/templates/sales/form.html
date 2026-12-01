@@ -53,9 +53,9 @@
         <!-- Page Header -->
         <div class="mb-8 {% if invoice_mode %}invoice-create-paper{% endif %}">
             <div class="flex items-center gap-3">
-                <a href="{% if invoice_mode %}{% url 'businesses:settings' %}?section=preferences&amp;from=admin{% else %}{% url 'dashboard' %}{% endif %}" class="text-gray-400 hover:text-gray-600" title="{% if invoice_mode %}Back to Invoice Administration{% else %}Back to Dashboard{% endif %}">
+                {% if invoice_mode %}<a href="{% url 'businesses:settings' %}?section=preferences&amp;from=admin" class="text-gray-400 hover:text-gray-600" title="Back to Invoice Administration">
                     <i class="fas fa-arrow-left text-xl"></i>
-                </a>
+                </a>{% endif %}
                 <div>
                     {% if invoice_mode %}<p class="invoice-create-kicker">Client billing document</p>{% else %}{% block sale_profile_kicker %}<p class="invoice-create-kicker">{% if sale_template.business_type == 'RESTAURANT' %}Restaurant order{% else %}{{ sale_template.label }}{% endif %}</p>{% endblock %}{% endif %}
                     <h1 class="{% if invoice_mode %}invoice-create-title{% else %}text-2xl font-bold text-primary-700{% endif %}">{% if sale_template.business_type == 'RESTAURANT' %}Add new order{% else %}{{ title }}{% endif %}</h1>
@@ -352,7 +352,7 @@
 
                 <!-- Form Actions -->
                 <div class="flex items-center justify-end gap-3 pt-4 border-t border-gray-200">
-                    <a href="{% if invoice_mode %}{% url 'businesses:settings' %}?section=preferences&amp;from=admin{% else %}{% url 'dashboard' %}{% endif %}" class="btn-outline">{% if invoice_mode %}Back to Invoice Administration{% else %}Back to Dashboard{% endif %}</a>
+                    {% if invoice_mode %}<a href="{% url 'businesses:settings' %}?section=preferences&amp;from=admin" class="btn-outline">Back to Invoice Administration</a>{% endif %}
                     <button type="submit" class="btn-primary">
                         <i class="fas fa-save mr-2"></i>
                         {% if sale %}{% if invoice_mode %}Update Invoice{% elif sale_template.business_type == 'RESTAURANT' %}Update Order{% else %}Update Sale{% endif %}{% else %}{% if invoice_mode %}Create Invoice{% elif sale_template.business_type == 'RESTAURANT' %}Save Order{% else %}Create Sale{% endif %}{% endif %}

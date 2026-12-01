@@ -8,8 +8,10 @@ from django.urls import reverse
 
 from accounts.models import User
 from businesses.models import Business
+from expenses.models import ExpenseCategory
+from inventory.models import InventoryTransaction
 from products.models import Product
-from sales.models import Sale
+from sales.models import Payment, Sale, SaleItem
 
 from .models import DemoRecord, RetailCreditDue
 
@@ -45,13 +47,13 @@ class SeedRetailDemoCommandTests(TestCase):
             current_stock=11,
         )
 
-    def seed(self):
+    def seed(self, days=1):
         stdout = StringIO()
         stderr = StringIO()
         call_command(
             "seed_retail_demo",
             business=str(self.business.pk),
-            days=1,
+            days=days,
             stdout=stdout,
             stderr=stderr,
         )
@@ -112,6 +114,37 @@ class SeedRetailDemoCommandTests(TestCase):
             ).values_list("sku", "current_stock")
         )
         self.assertEqual(actual_stock, expected_stock)
+        barcodes = list(
+            Product.objects.filter(
+                business=self.business, sku__in=expected_stock
+            ).values_list("barcode", flat=True)
+        )
+        self.assertEqual(len(set(barcodes)), 25)
+        for barcode in barcodes:
+            self.assertEqual(len(barcode), 13)
+            self.assertTrue(barcode.startswith("2000"))
+            checksum = sum(
+                int(digit) * (1 if index % 2 == 0 else 3)
+                for index, digit in enumerate(barcode[:12])
+            )
+            self.assertEqual(int(barcode[-1]), (-checksum) % 10)
+        self.assertEqual(
+            InventoryTransaction.objects.filter(
+                business=self.business,
+                transaction_type="SALE",
+                reference_type="SALE",
+            ).count(),
+            SaleItem.objects.filter(sale__business=self.business).count(),
+        )
+        self.assertTrue(
+            Payment.objects.filter(
+                business=self.business,
+                payment_method="M-PESA",
+                payment_status="COMPLETED",
+                is_verified=True,
+                mpesa_receipt__startswith="SAMPLE",
+            ).exists()
+        )
 
         expected_balances = {
             "Otieno Odhiambo": Decimal("2300.00"),
@@ -148,6 +181,45 @@ class SeedRetailDemoCommandTests(TestCase):
         with self.assertRaisesMessage(CommandError, "already has tracked demo data"):
             self.seed()
 
+    def test_seed_records_payments_for_multi_day_history(self):
+        self.seed(days=5)
+
+        self.assertTrue(
+            Payment.objects.filter(
+                business=self.business,
+                payment_method="M-PESA",
+                payment_status="COMPLETED",
+                is_verified=True,
+                mpesa_receipt__startswith="SAMPLE",
+            ).exists()
+        )
+        self.assertTrue(
+            Payment.objects.filter(
+                business=self.business,
+                reference_number__startswith="DEMO-CREDIT-SETTLE",
+                payment_status="COMPLETED",
+            ).exists()
+        )
+
+    def test_clear_preserves_preexisting_expense_categories(self):
+        category = ExpenseCategory.objects.create(
+            business=self.business,
+            name="Utilities",
+            description="Existing real category.",
+        )
+        self.seed()
+
+        call_command(
+            "seed_retail_demo",
+            business=str(self.business.pk),
+            clear=True,
+            stdout=StringIO(),
+        )
+
+        category.refresh_from_db()
+        self.assertEqual(category.description, "Existing real category.")
+        self.assertTrue(ExpenseCategory.objects.filter(pk=category.pk).exists())
+
     def test_clear_removes_only_tracked_demo_rows(self):
         self.seed()
         created_demo_ids = set(
@@ -158,8 +230,8 @@ class SeedRetailDemoCommandTests(TestCase):
         owner = User.objects.get(business=self.business, role="OWNER")
         self.client.force_login(owner)
         dashboard = self.client.get(reverse("dashboard"))
-        self.assertContains(dashboard, "Demo data")
-        self.assertContains(dashboard, reverse("retail:clear_demo_data"))
+        self.assertNotContains(dashboard, "Demo data")
+        self.assertNotContains(dashboard, reverse("retail:clear_demo_data"))
 
         call_command(
             "seed_retail_demo",

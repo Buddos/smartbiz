@@ -16,7 +16,6 @@
     <div class="{% if request.GET.from == 'admin' %}business-settings-container-admin{% else %}max-w-7xl mx-auto px-4 sm:px-6 lg:px-8{% endif %}">
         <!-- Page Header -->
         <header class="{% if request.GET.from == 'admin' %}business-settings-heading-admin{% else %}mb-8{% endif %}">
-            {% if request.GET.from != 'admin' %}<a href="{% url 'dashboard' %}" class="inline-flex items-center gap-2 text-sm text-primary-600 hover:text-primary-800 mb-4"><i class="fas fa-arrow-left" aria-hidden="true"></i><span>Back to Dashboard</span></a>{% endif %}
             {% if request.GET.from == 'admin' %}<p class="admin-eyebrow">OWNER WORKSPACE · SETTINGS</p>{% endif %}
             <h1 class="{% if request.GET.from == 'admin' %}business-settings-title-admin{% else %}text-2xl font-bold text-primary-700{% endif %}">Business settings and preferences</h1>
             <p class="{% if request.GET.from == 'admin' %}business-settings-description-admin{% else %}text-gray-600{% endif %}">Manage {{ business.name }}'s profile, branches, capabilities and billing.</p>

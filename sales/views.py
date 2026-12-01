@@ -52,6 +52,7 @@ from .forms import (
 from products.models import Category, Product
 from customers.models import Customer
 from accounts.models import User, UserActivity
+from inventory.models import InventoryTransaction
 from accounts.decorators import business_required, permission_required, role_required
 from businesses.capabilities import sale_template_for_business
 from businesses.models import BusinessSettings
@@ -802,6 +803,20 @@ def sale_create_view(request):
                     if sale.payment_method in {"CASH", "CARD", "BANK"} and sale.amount_paid == 0:
                         sale.amount_paid = sale.total
                         sale.save()
+                        if business.business_type == "RETAIL":
+                            Payment.objects.create(
+                                sale=sale,
+                                business=business,
+                                amount=sale.total,
+                                payment_method=sale.payment_method,
+                                payment_status="COMPLETED",
+                                is_verified=True,
+                                verification_source="CASHIER",
+                                receipt_number=sale.sale_number,
+                                notes="Payment recorded during POS checkout.",
+                                created_by=request.user,
+                                payment_date=sale.sale_date,
+                            )
                     elif sale.payment_method == "M-PESA" and manual_mpesa_reference:
                         try:
                             with transaction.atomic():
@@ -834,7 +849,26 @@ def sale_create_view(request):
                         if item_form.cleaned_data and not item_form.cleaned_data.get("DELETE", False):
                             product = item_form.cleaned_data["product"]
                             quantity = item_form.cleaned_data["quantity"]
-                            if business.business_type not in {"ELECTRONICS", "HARDWARE"} and not (
+                            if business.business_type == "RETAIL":
+                                stock_product = Product.objects.get(
+                                    pk=product.pk,
+                                    business=business,
+                                )
+                                InventoryTransaction.objects.create(
+                                    business=business,
+                                    product=stock_product,
+                                    transaction_type="SALE",
+                                    quantity=quantity,
+                                    unit_cost=stock_product.purchase_price,
+                                    reference_type="SALE",
+                                    reference_id=str(sale.pk),
+                                    reference_number=sale.sale_number,
+                                    notes="Stock issued during POS checkout.",
+                                    status="COMPLETED",
+                                    created_by=request.user,
+                                    transaction_date=sale.sale_date,
+                                )
+                            elif business.business_type not in {"ELECTRONICS", "HARDWARE"} and not (
                                 business.business_type == "SALON"
                                 and product.metadata.get("salon_service")
                             ):

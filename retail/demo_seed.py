@@ -1,6 +1,7 @@
 import hashlib
 import json
 import random
+import secrets
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
@@ -209,18 +210,33 @@ def _seed_users(business):
         user for user in User.objects.filter(business=business, is_active=True)
         if user.has_permission("record_sales")
     ]
-    if users:
-        return users
-    user = User.objects.create_user(
-        email=f"demo-cashier-{business.pk}@example.invalid",
-        password=hashlib.sha256(str(business.pk).encode()).hexdigest(),
-        first_name="Demo",
-        last_name="Cashier",
-        role="OWNER",
+    if not users:
+        user = User.objects.create_user(
+            email=f"demo-cashier-{business.pk}@example.invalid",
+            password=secrets.token_urlsafe(32),
+            first_name="Demo",
+            last_name="Cashier",
+            role="OWNER",
+            business=business,
+            is_active=True,
+        )
+        users = [user]
+
+    if not User.objects.filter(
         business=business,
         is_active=True,
-    )
-    return [user]
+        role__in=["OWNER", "MANAGER", "ADMIN"],
+    ).exists():
+        User.objects.create_user(
+            email=f"demo-approver-{business.pk}@example.invalid",
+            password=secrets.token_urlsafe(32),
+            first_name="Demo",
+            last_name="Approver",
+            role="OWNER",
+            business=business,
+            is_active=True,
+        )
+    return users
 
 
 def _create_catalog(business, user):
@@ -592,6 +608,11 @@ def _create_checkout_sale(plan, business, user, customers, walk_in, products, sa
         payment.save(update_fields=["payment_number", "receipt_number"])
     sale_time = _aware_at(plan["day"], plan["hour"], plan["minute"])
     Sale.objects.filter(pk=sale.pk).update(sale_date=sale_time)
+    InventoryTransaction.objects.filter(
+        business=business,
+        reference_type="SALE",
+        reference_id=str(sale.pk),
+    ).update(transaction_date=sale_time)
     return Sale.objects.get(pk=sale.pk)
 
 
@@ -605,24 +626,40 @@ def _demo_payment_number(sale, sequence=None):
 
 def _record_payments(sales, plans, users, business):
     for sale, plan, user in zip(sales, plans, users):
-        Payment.objects.filter(sale=sale, business=business).update(
-            payment_date=sale.sale_date
-        )
         if plan["payment_method"] == "CASH":
-            Payment.objects.create(
+            if not Payment.objects.filter(
                 sale=sale,
                 business=business,
-                payment_number=_demo_payment_number(sale),
-                amount=sale.total,
                 payment_method="CASH",
                 payment_status="COMPLETED",
-                is_verified=True,
-                verification_source="CASHIER",
-                receipt_number=sale.sale_number,
-                notes="Demo cash tender recorded against the POS sale.",
-                created_by=user,
-                payment_date=sale.sale_date,
+            ).exists():
+                raise CommandError(
+                    "The POS checkout did not record its completed cash payment."
+                )
+        elif plan["payment_method"] == "M-PESA":
+            from sales.views import mpesa_approve_manual_sale_view
+
+            approver = User.objects.filter(
+                business=business,
+                is_active=True,
+                role__in=["OWNER", "MANAGER", "ADMIN"],
+            ).first()
+            if approver is None:
+                raise CommandError(
+                    "An active business owner or manager is required to approve "
+                    "demo M-Pesa receipts."
+                )
+            response = _invoke_view(
+                mpesa_approve_manual_sale_view,
+                reverse("sales:mpesa_approve_manual_sale", args=[sale.pk]),
+                approver,
+                {},
+                sale.pk,
             )
+            if response.status_code != 200:
+                raise CommandError(
+                    "The existing M-Pesa approval workflow rejected a demo receipt."
+                )
         elif plan.get("label") in {"TARGET_OTI", "TARGET_AMINA", "TARGET_MERCY"}:
             due_offsets = {"TARGET_OTI": 3, "TARGET_AMINA": -12, "TARGET_MERCY": -35}
             due_date = timezone.localdate() + timedelta(days=due_offsets[plan["label"]])
@@ -633,25 +670,27 @@ def _record_payments(sales, plans, users, business):
                 notes="Demo customer credit due date.",
             )
         elif plan["payment_method"] == "CREDIT":
-            Payment.objects.create(
-                sale=sale,
-                business=business,
-                payment_number=_demo_payment_number(sale),
-                amount=sale.balance_due,
-                payment_method="CASH",
-                payment_status="COMPLETED",
-                is_verified=True,
-                verification_source="CASHIER",
-                reference_number=f"DEMO-CREDIT-SETTLE-{sale.sale_number}",
-                receipt_number=sale.sale_number,
-                notes="Demo credit sale settled in full.",
-                created_by=user,
-                payment_date=sale.sale_date,
+            from .views import credit_view
+
+            response = _invoke_view(
+                credit_view,
+                reverse("retail:credit"),
+                user,
+                {
+                    "action": "payment",
+                    "sale_id": str(sale.pk),
+                    "amount": str(sale.balance_due),
+                    "payment_method": "CASH",
+                    "reference_number": f"DEMO-CREDIT-SETTLE-{sale.sale_number}",
+                    "notes": "Demo credit sale settled in full.",
+                },
             )
-            sale.amount_paid += sale.balance_due
-            sale.save(update_fields=[
-                "amount_paid", "balance_due", "payment_status", "updated_at",
-            ])
+            _require_redirect(response, "credit payment")
+
+    for sale in sales:
+        Payment.objects.filter(sale=sale, business=business).update(
+            payment_date=sale.sale_date
+        )
 
 
 def _apply_refunds_and_cancellation(plans, sales, users, business):
@@ -748,13 +787,14 @@ def _apply_refunds_and_cancellation(plans, sales, users, business):
 
 def _create_expenses(business, user, today):
     categories = {
-        name: ExpenseCategory.objects.create(
+        name: ExpenseCategory.objects.get_or_create(
             business=business,
             name=name,
-            description=f"Demo {name.lower()} costs.",
+            defaults={"description": f"Demo {name.lower()} costs."},
         )
         for name in ("Utilities", "Transport", "Operations", "Licences")
     }
+    categories = {name: category for name, (category, _) in categories.items()}
     recurring = [
         RecurringExpense.objects.create(
             business=business,

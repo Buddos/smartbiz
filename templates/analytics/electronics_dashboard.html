@@ -78,12 +78,12 @@
     </div>
 
     <section class="electronics-insights-section">
-        <div class="electronics-panel-heading"><div><h2>Business insights</h2><p>Saved insights and recommendations based on your business data</p></div><a href="{% url 'ai_engine:home' %}">Open AI insights <i class="fas fa-arrow-right"></i></a></div>
+        <div class="electronics-panel-heading"><div><h2>Business insights</h2><p>Saved insights and recommendations based on your business data</p></div><a href="{% url 'ai_engine:home' %}">Open business insights <i class="fas fa-arrow-right"></i></a></div>
         <div class="electronics-insight-grid">
             {% for insight in electronics_insights %}
             <article class="electronics-insight"><i class="fas fa-lightbulb"></i><div><span>{{ insight.get_severity_display }} · {{ insight.generated_at|timesince }} ago</span><strong>{{ insight.title }}</strong><p>{{ insight.recommendation|default:insight.description }}</p></div></article>
             {% empty %}
-            {% if top_product %}<article class="electronics-insight"><i class="fas fa-lightbulb"></i><div><span>Stock · last 7 days</span><strong>{{ top_product.product__name }} sold {{ top_product.units_sold }} unit{{ top_product.units_sold|pluralize }} this week</strong><p>Current recorded stock: {{ top_product.product__current_stock }}.</p></div><a href="{% url 'products:detail' top_product.product_id %}">View product</a></article>{% else %}<div class="electronics-empty">Insights appear here once business data is available. <a href="{% url 'ai_engine:home' %}">Open AI Insights</a>.</div>{% endif %}
+            {% if top_product %}<article class="electronics-insight"><i class="fas fa-lightbulb"></i><div><span>Stock · last 7 days</span><strong>{{ top_product.product__name }} sold {{ top_product.units_sold }} unit{{ top_product.units_sold|pluralize }} this week</strong><p>Current recorded stock: {{ top_product.product__current_stock }}.</p></div><a href="{% url 'products:detail' top_product.product_id %}">View product</a></article>{% else %}<div class="electronics-empty">Insights appear here once business data is available. <a href="{% url 'ai_engine:home' %}">Open business insights</a>.</div>{% endif %}
             {% endfor %}
             {% if overdue_credit_amount %}<article class="electronics-insight"><i class="fas fa-credit-card"></i><div><span>Customer credit</span><strong>{{ user.business.currency }} {{ overdue_credit_amount|floatformat:0 }} overdue</strong><p>{{ overdue_credit_customers }} customers have payment plans past their next due date.</p></div><a href="{% url 'electronics:customer_credit' %}">Review balances</a></article>{% endif %}
         </div>

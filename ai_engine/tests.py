@@ -188,13 +188,16 @@ class PrivateAssistantTests(TestCase):
 		self.assertEqual(maximum_length.status_code, 200)
 		self.assertEqual(oversized.status_code, 400)
 
-	def test_assistant_page_renders_natural_language_report_composer(self):
+	def test_assistant_page_renders_external_everyday_chat(self):
 		response = self.client.get("/ai/assistant/")
 
 		self.assertEqual(response.status_code, 200)
-		self.assertContains(response, "Talk with SmartBiz AI")
+		self.assertContains(response, "Ask SmartBiz AI your everyday questions")
 		self.assertContains(response, "data-smartbiz-assistant-frame")
-		self.assertContains(response, "limited set of dashboard totals")
+		self.assertContains(response, "https://heartful-design-ai.lovable.app/")
+		self.assertNotContains(response, "data-ai-composer")
+		self.assertNotContains(response, "Try asking")
+		self.assertNotContains(response, "limited set of dashboard totals")
 
 	def test_full_business_report_combines_business_scoped_platform_records(self):
 		Product.objects.create(

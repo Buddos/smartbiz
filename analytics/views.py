@@ -1000,7 +1000,7 @@ def generate_insights_view(request):
     else:
         messages.info(
             request,
-            'Your AI insights are up to date. New insights appear when business data changes.',
+            'Your business insights are up to date. New insights appear when business data changes.',
         )
     return redirect('analytics:dashboard')
 

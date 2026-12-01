@@ -14,7 +14,7 @@
     {% elif page == 'board' %}
       <main class="barber-board-page" id="barberBoardPage" data-date="{{ board_date }}" data-live-url="{% url 'barber:live_board' %}" data-create-url="{% url 'barber:create_appointment' %}" data-seat-url="{% url 'barber:dashboard' %}" data-sale-url="{% url 'sales:create' %}">
         <section class="salon-page-heading board-heading">
-          <div class="board-heading-title"><a class="board-back" href="{% url 'dashboard' %}" aria-label="Back to dashboard" title="Back to dashboard"><i class="fas fa-arrow-left" aria-hidden="true"></i></a><div><p class="salon-eyebrow">Live shop floor</p><h1>Chair board</h1><p class="salon-subtitle">Appointments and walk-ins, kept up to date automatically.</p></div></div>
+          <div class="board-heading-title"><div><p class="salon-eyebrow">Live shop floor</p><h1>Chair board</h1><p class="salon-subtitle">Appointments and walk-ins, kept up to date automatically.</p></div></div>
           <div class="board-primary-actions"><a class="salon-primary-action" href="{% url 'sales:create' %}"><i class="fas fa-bolt" aria-hidden="true"></i> Quick sale</a><button type="button" class="salon-primary-action" data-open-appointment="walk_in"><i class="fas fa-user-plus" aria-hidden="true"></i> Walk-in</button><button type="button" class="salon-primary-action board-secondary-action" data-open-appointment="booking"><i class="fas fa-calendar-plus" aria-hidden="true"></i> Booking</button></div>
         </section>
         <section class="board-toolbar">
