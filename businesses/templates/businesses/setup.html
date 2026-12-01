@@ -54,17 +54,6 @@
                 </div>
                 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <!-- Business Type -->
-                    <div>
-                        <label for="business_type" class="block text-sm font-medium text-gray-700 mb-1">
-                            <i class="fas fa-tag text-primary-500 mr-2"></i>Business Type
-                        </label>
-                        <select name="business_type" id="business_type" class="input-field">
-                            <option value="RETAIL" {% if form.business_type.value == 'RETAIL' %}selected{% endif %}>Retail Shop</option>
-                            <option value="OTHER" {% if form.business_type.value == 'OTHER' %}selected{% endif %}>Other</option>
-                        </select>
-                    </div>
-                    
                     <!-- Business Size -->
                     <div>
                         <label for="business_size" class="block text-sm font-medium text-gray-700 mb-1">

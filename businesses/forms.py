@@ -8,14 +8,13 @@ class BusinessSetupForm(forms.ModelForm):
     class Meta:
         model = Business
         fields = [
-            'name', 'business_type', 'business_size',
+            'name', 'business_size',
             'email', 'phone_number', 'address', 'city', 'county',
             'description', 'registration_number', 'tax_id',
             'currency', 'timezone'
         ]
         widgets = {
             'name': forms.TextInput(attrs={'class': 'input-field', 'placeholder': 'e.g., Amina\'s Grocery Store'}),
-            'business_type': forms.Select(attrs={'class': 'input-field'}),
             'business_size': forms.Select(attrs={'class': 'input-field'}),
             'email': forms.EmailInput(attrs={'class': 'input-field', 'placeholder': 'business@email.com'}),
             'phone_number': forms.TextInput(attrs={'class': 'input-field', 'placeholder': '+254 700 000 000'}),
@@ -47,14 +46,13 @@ class BusinessUpdateForm(forms.ModelForm):
     class Meta:
         model = Business
         fields = [
-            'name', 'business_type', 'business_size',
+            'name', 'business_size',
             'email', 'phone_number', 'address', 'city', 'county',
             'description', 'registration_number', 'tax_id',
             'logo', 'currency', 'timezone'
         ]
         widgets = {
             'name': forms.TextInput(attrs={'class': 'input-field'}),
-            'business_type': forms.Select(attrs={'class': 'input-field'}),
             'business_size': forms.Select(attrs={'class': 'input-field'}),
             'email': forms.EmailInput(attrs={'class': 'input-field'}),
             'phone_number': forms.TextInput(attrs={'class': 'input-field'}),

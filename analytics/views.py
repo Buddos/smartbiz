@@ -18,61 +18,11 @@ from products.models import Product, Category
 from customers.models import Customer
 from expenses.models import Expense
 from inventory.models import InventoryTransaction, InventoryAlert
-from .models import DashboardWidget, BusinessMetric, BusinessInsight, ExportLog
+from .models import BusinessMetric, BusinessInsight, ExportLog
 
 from accounts.decorators import business_required, role_required
 from accounts.models import UserActivity
 from ai_engine.services import run_intelligence_pipeline
-# === Main Dashboard ===
-
-@login_required
-@business_required
-def dashboard_view(request):
-    """Main business dashboard."""
-    allowed_roles = {"OWNER", "MANAGER", "ADMIN", "SUPER_ADMIN"}
-    if request.user.role not in allowed_roles and not request.user.is_superuser:
-        messages.error(request, "You do not have permission to access this page.")
-        return redirect("accounts:profile")
-
-    from retail.views import retail_dashboard_view
-
-    return retail_dashboard_view(request)
-
-
-@login_required
-@business_required
-@never_cache
-def business_admin_dashboard_view(request):
-    """Standalone business control center for the business owner only."""
-    if request.user.role != "OWNER":
-        return HttpResponse("Only the business owner can access this page.", status=403)
-
-    business = request.user.business
-    period_start = timezone.localdate() - timedelta(days=30)
-    financial_sales = Sale.objects.filter(business=business, sale_date__date__gte=period_start)
-    revenue = financial_sales.aggregate(total=Sum("total"))["total"] or 0
-    expenses_total = Expense.objects.filter(
-        business=business, expense_date__gte=period_start
-    ).aggregate(total=Sum("amount"))["total"] or 0
-    activity = UserActivity.objects.filter(user__business=business).select_related("user")
-    return render(request, "analytics/business_admin.html", {
-        "business": business,
-        "today": timezone.localdate(),
-        "team_count": business.users.filter(is_active=True).count(),
-        "product_count": Product.objects.filter(business=business, is_active=True).count(),
-        "customer_count": Customer.objects.filter(business=business, is_active=True).count(),
-        "sales_count": Sale.objects.filter(business=business).count(),
-        "revenue_30_days": revenue,
-        "expenses_30_days": expenses_total,
-        "profit_30_days": revenue - expenses_total,
-        "open_alert_count": InventoryAlert.objects.filter(business=business, status="ACTIVE").count(),
-        "open_insight_count": BusinessInsight.objects.filter(
-            business=business, is_dismissed=False, is_read=False
-        ).count(),
-        "team_members": business.users.order_by("first_name", "last_name")[:8],
-        "recent_activity": activity.order_by("-timestamp")[:8],
-        "recent_sales": Sale.objects.filter(business=business).order_by("-sale_date")[:6],
-    })
 
 def get_dashboard_data(business, start_date, end_date):
     """Get all dashboard data."""
@@ -676,7 +626,7 @@ def generate_insights_view(request):
             request,
             'Your business insights are up to date. New insights appear when business data changes.',
         )
-    return redirect('analytics:dashboard')
+    return redirect('dashboard')
 
 def generate_sales_insights(business):
     """Generate sales-related insights."""

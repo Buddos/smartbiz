@@ -3,7 +3,7 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
-from analytics.views import business_admin_dashboard_view, dashboard_view
+from retail.views import retail_dashboard_view
 from smartbiz.views import home, onboarding, privacy_policy, terms_conditions
 
 urlpatterns = [
@@ -12,8 +12,7 @@ urlpatterns = [
     path("onboarding/", onboarding, name="onboarding"),
     path("privacy-policy/", privacy_policy, name="privacy_policy"),
     path("terms-and-conditions/", terms_conditions, name="terms_conditions"),
-    path("dashboard/", dashboard_view, name="dashboard"),
-    path("dashboard/admin/", business_admin_dashboard_view, name="business_admin"),
+    path("dashboard/", retail_dashboard_view, name="dashboard"),
     path("accounts/", include("accounts.urls")),
     path("businesses/", include("businesses.urls")),
     path("products/", include("products.urls")),

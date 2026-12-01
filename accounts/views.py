@@ -47,6 +47,8 @@ def registration_view(request):
 def login_view(request):
     """Handle user login."""
     if request.user.is_authenticated:
+        if request.user.is_superuser or request.user.role in {'SUPER_ADMIN', 'ADMIN'}:
+            return redirect('admin:index')
         return redirect('dashboard')
     
     if request.method == 'POST':
@@ -87,6 +89,8 @@ def login_view(request):
                     next_url = request.GET.get('next')
                     if next_url:
                         return redirect(next_url)
+                    if user.is_superuser or user.role in {'SUPER_ADMIN', 'ADMIN'}:
+                        return redirect('admin:index')
                     return redirect('dashboard')
                 else:
                     messages.error(request, 'Your account has been deactivated.')
@@ -221,12 +225,9 @@ def user_list_view(request):
 
 
 def _business_admin_layout_context(request):
-    is_admin_workspace = request.GET.get('from') == 'admin' and request.user.role == 'OWNER'
     return {
-        'business_admin_workspace': is_admin_workspace,
-        'layout_template': (
-            'layouts/business_admin_base.html' if is_admin_workspace else 'base.html'
-        ),
+        'business_admin_workspace': False,
+        'layout_template': 'base.html',
     }
 
 

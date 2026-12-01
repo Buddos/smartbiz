@@ -4,9 +4,6 @@ from . import views
 app_name = 'analytics'
 
 urlpatterns = [
-    # Main Dashboard
-    path('', views.dashboard_view, name='dashboard'),
-    
     # Analytics Pages
     path('sales/', views.sales_analytics_view, name='sales'),
     path('products/', views.product_analytics_view, name='products'),

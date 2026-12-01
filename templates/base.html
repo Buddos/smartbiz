@@ -293,14 +293,14 @@
     <link rel="stylesheet" href="{% static 'css/dashboard-readable.css' %}">
 </head>
 <body>
-    {% if user.is_authenticated and user.business and user.business.business_type == 'RETAIL' and request.resolver_match.url_name != 'business_admin' and request.GET.from != 'admin' %}
+    {% if user.is_authenticated and user.business and user.business.business_type == 'RETAIL' and request.GET.from != 'admin' %}
     <div class="retail-app-shell retail-readable dashboard-readable">
         {% include 'retail/_sidebar.html' %}
         <div class="retail-workspace">
             {% include 'retail/_topbar.html' %}
             <div class="retail-main">
     {% endif %}
-    <main class="{% if user.is_authenticated and user.business and request.resolver_match.url_name != 'business_admin' and request.GET.from != 'admin' %}dashboard-readable{% endif %}">
+    <main class="{% if user.is_authenticated and user.business and request.GET.from != 'admin' %}dashboard-readable{% endif %}">
         <!-- Messages -->
         {% if messages %}
             <div class="fixed top-4 right-4 z-50 space-y-2 max-w-md w-full">
@@ -324,20 +324,9 @@
             </div>
         {% endif %}
 
-        {% if user.is_authenticated and user.business and request.GET.from == 'admin' %}
-        <div class="admin-shell"><div class="admin-layout">
-            <button class="admin-sidebar-toggle" type="button" data-admin-sidebar-toggle aria-controls="adminSidebar" aria-expanded="false"><i class="fas fa-bars" aria-hidden="true"></i><span>Business menu</span></button>
-            <button class="admin-sidebar-scrim" type="button" data-admin-sidebar-scrim aria-label="Close business navigation" hidden></button>
-            {% include 'partials/_business_admin_sidebar.html' %}
-            <div class="admin-content">
-        {% endif %}
         {% block content %}{% endblock %}
-        {% if user.is_authenticated and user.business and request.GET.from == 'admin' %}
-                    </div>
-        </div></div>
-        {% endif %}
     </main>
-    {% if user.is_authenticated and user.business and user.business.business_type == 'RETAIL' and request.resolver_match.url_name != 'business_admin' and request.GET.from != 'admin' %}
+    {% if user.is_authenticated and user.business and user.business.business_type == 'RETAIL' and request.GET.from != 'admin' %}
             </div>
         </div>
     </div>

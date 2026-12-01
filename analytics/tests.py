@@ -70,24 +70,5 @@ class DashboardRoutingTests(TestCase):
     def test_generate_insights_uses_ai_engine(self, run_pipeline):
         response = self.client.post(reverse("analytics:generate_insights"))
 
-        self.assertRedirects(response, reverse("analytics:dashboard"))
+        self.assertRedirects(response, reverse("dashboard"))
         run_pipeline.assert_called_once_with(self.business)
-
-    def test_business_admin_dashboard_is_available_to_owner(self):
-        response = self.client.get(reverse("business_admin"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Business control center")
-
-    def test_business_admin_dashboard_rejects_non_owners(self):
-        manager = User.objects.create_user(
-            email="retail-manager@example.com",
-            password="test-password",
-            role="MANAGER",
-            business=self.business,
-        )
-        self.client.force_login(manager)
-
-        response = self.client.get(reverse("business_admin"))
-
-        self.assertEqual(response.status_code, 403)

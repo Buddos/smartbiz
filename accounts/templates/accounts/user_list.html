@@ -9,7 +9,6 @@
 <div class="team-access-page{% if business_admin_workspace %} team-access-page-admin{% endif %}">
     <div class="team-access-container">
         <!-- Page Header -->
-        {% if request.GET.from != 'admin' %}<a href="{% url 'business_admin' %}" class="team-access-back"><i class="fas fa-arrow-left" aria-hidden="true"></i><span>Back to Administration</span></a>{% endif %}
         <div class="team-access-heading">
             <div>
                 <p class="admin-eyebrow">Team access</p>
