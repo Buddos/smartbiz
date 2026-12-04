@@ -1,6 +1,4 @@
 # SmartBiz
-
-<<<<<<< HEAD
 SmartBiz is a retail business management platform built to help shop owners
 and retail teams manage day-to-day operations from one place. It combines a
 point-of-sale experience with inventory control, customer and credit tracking,
@@ -154,25 +152,7 @@ python manage.py run_intelligence
 ```
 
 
-## Retail-Only Scope
-
-SmartBiz is currently retail-only. The active codebase is not intended to
-contain hospitality, salon, automotive, or other removed vertical-specific
-implementations.
-
-Historical vertical code is preserved outside the active platform:
-
-- Git tag: `pre-retail-only`
-- Archive branch: `archive/multi-vertical`
-=======
-SmartBiz is currently a retail-only business management platform.
-
-Removed vertical-specific code is preserved only in Git:
-
-- Tag: `pre-retail-only`
-- Archive branch: `archive/multi-vertical`
-
 The active platform includes retail sales/POS, inventory, customers and credit,
 expenses, suppliers and purchase orders, cash drawers, reports, notifications,
 realtime retail events, and retail AI insights and assistance.
->>>>>>> f5a1b17242cb63f0b7fdc837146ea5372403baf3
+
