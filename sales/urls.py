@@ -25,6 +25,7 @@ urlpatterns = [
     path('<uuid:sale_id>/send-invoice/', views.send_invoice_view, name='send_invoice'),
     path('<uuid:sale_id>/update/', views.sale_update_view, name='update'),
     path('<uuid:sale_id>/delete/', views.sale_delete_view, name='delete'),
+    path('<uuid:sale_id>/cancel/', views.sale_cancel_view, name='cancel'),
     
     # Payment URLs
     path('<uuid:sale_id>/payment/', views.payment_create_view, name='payment'),
@@ -42,4 +43,6 @@ urlpatterns = [
     path('api/offline-catalog/', views.offline_catalog_view, name='offline_catalog'),
     path('api/offline-sync/', views.offline_sales_sync_view, name='offline_sync'),
     path('api/offline-worker.js', views.offline_service_worker_view, name='offline_worker'),
+    path('api/pos/quick-customer/', views.pos_quick_customer_view, name='pos_quick_customer'),
+    path('api/pos/repeat-last/', views.pos_repeat_last_sale_view, name='pos_repeat_last'),
 ]

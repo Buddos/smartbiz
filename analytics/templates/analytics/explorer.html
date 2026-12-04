@@ -1,0 +1,164 @@
+{% extends 'layouts/app.html' %}
+{% load static %}
+{% block title %}Analytics | {{ user.business.name }}{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/analytics.css' %}">
+{% endblock %}
+{% block page %}
+<main class="analytics-explorer">
+    <header class="analytics-heading">
+        <div>
+            <p class="analytics-eyebrow">Explore your business</p>
+            <h1>Analytics</h1>
+            <p>Explore trends and patterns in your business activity.</p>
+        </div>
+        <p class="analytics-updated">Data up to <strong>{{ data_up_to|date:"j M Y" }}</strong></p>
+    </header>
+
+    <nav class="analytics-tabs" aria-label="Analytics sections">
+        {% for key, label, url in available_tabs %}
+        <a href="{{ url }}?period={{ period }}{% if period == 'custom' %}&amp;date_from={{ date_from }}&amp;date_to={{ date_to }}{% endif %}&amp;compare={% if compare_enabled %}1{% else %}0{% endif %}" class="{% if tab == key %}is-active{% endif %}">{{ label }}</a>
+        {% endfor %}
+    </nav>
+
+    <form method="get" action="{{ selected_url }}" class="analytics-filter">
+        <label>
+            <span>Date range</span>
+            <select name="period" data-analytics-period>
+                {% for value, label in period_choices %}<option value="{{ value }}" {% if period == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+        </label>
+        <div class="analytics-custom-dates" {% if period != "custom" %}hidden{% endif %}>
+            <label><span>From</span><input type="date" name="date_from" value="{{ start_date|date:'Y-m-d' }}"></label>
+            <label><span>To</span><input type="date" name="date_to" value="{{ end_date|date:'Y-m-d' }}"></label>
+        </div>
+        <input type="hidden" name="compare" value="0">
+        <label class="analytics-compare">
+            <input type="checkbox" name="compare" value="1" {% if compare_enabled %}checked{% endif %}>
+            <span>Compare with previous period</span>
+        </label>
+        <button type="submit">Update charts</button>
+    </form>
+
+    {% if tab == "sales" %}
+    <section class="analytics-kpis" aria-label="Sales summary">
+        <a class="analytics-kpi" href="{{ sales_url }}"><span>Revenue</span><strong>{{ currency }} {{ current_revenue|floatformat:0 }}</strong>
+            {% if compare_enabled %}<small>{% if revenue_change is not None %}{% if revenue_change > 0 %}+{% endif %}{{ revenue_change|floatformat:1 }}% vs previous period{% else %}No previous period sales{% endif %}</small>{% endif %}
+        </a>
+        <a class="analytics-kpi" href="{{ sales_url }}"><span>Average sale value</span><strong>{{ currency }} {{ average_sale|floatformat:0 }}</strong><small>Per completed transaction</small></a>
+        <a class="analytics-kpi" href="{{ sales_url }}"><span>Transactions</span><strong>{{ transaction_count }}</strong><small>Completed sales in this period</small></a>
+    </section>
+
+    <section class="analytics-grid analytics-grid-wide">
+        <article class="analytics-card">
+            <header><div><h2>Revenue trend</h2><p>{{ trend_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>Revenue is the total of completed sale totals, excluding cancelled, returned and refunded sales. Bars group by day, week or month based on the selected range.</p></details></header>
+            {% if trend.points %}
+            <div class="analytics-svg-scroll"><svg class="analytics-line-chart" viewBox="0 0 720 220" role="img" aria-label="Revenue trend over the selected period">
+                <line x1="20" y1="190" x2="700" y2="190" class="analytics-axis"></line>
+                <polyline points="{{ trend.path }}" class="analytics-line"></polyline>
+                {% for point in trend.points %}
+                <a href="{{ point.href }}"><circle cx="{{ point.x }}" cy="{{ point.y }}" r="5" class="analytics-point"><title>{{ point.label }}: {{ currency }} {{ point.value|floatformat:2 }}</title></circle></a>
+                {% endfor %}
+            </svg></div>
+            <div class="analytics-chart-labels">{% for point in trend.points %}{% if forloop.first or forloop.last or forloop.counter0|divisibleby:5 %}<a href="{{ point.href }}">{{ point.label }}</a>{% endif %}{% endfor %}</div>
+            {% else %}<p class="analytics-empty">No sales data in this period.</p>{% endif %}
+        </article>
+        <article class="analytics-card">
+            <header><div><h2>Sales by hour</h2><p>{{ hour_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>Completed sales are grouped by their local sale time. Select a bar to see sales from that hour in the filtered sales list.</p></details></header>
+            <div class="analytics-hour-scroll"><div class="analytics-hour-bars">
+                {% for hour in hours %}<a href="{{ hour.href }}" title="{{ hour.label }} · {{ hour.count }} sales · {{ currency }} {{ hour.total|floatformat:2 }}"><span style="height: {{ hour.bar_width }}%"></span><small>{% if forloop.counter0|divisibleby:3 %}{{ hour.hour|stringformat:"02d" }}{% endif %}</small></a>{% endfor %}
+            </div></div>
+        </article>
+        <article class="analytics-card">
+            <header><div><h2>Sales by weekday</h2><p>{{ weekday_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>Revenue is totaled by weekday across the selected range. Darker cells indicate more revenue; choose a day to filter sales.</p></details></header>
+            <div class="analytics-weekday-strip">{% for day in weekday_rows %}<a href="{{ day.href }}" class="analytics-weekday" style="--weekday-heat: {{ day.heat }}%" title="{{ day.label }} · {{ currency }} {{ day.total|floatformat:2 }}"><span>{{ day.label }}</span><strong>{{ day.count }}</strong></a>{% endfor %}</div>
+        </article>
+        <article class="analytics-card">
+            <header><div><h2>Payment method split</h2><p>{{ payment_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>Shows completed payment amounts by method. If individual payment records are not available, completed sale totals are grouped by the sale's recorded method.</p></details></header>
+            <div class="analytics-ranked-list">{% for row in payment_rows %}<a href="{{ row.href }}" class="analytics-ranked-row"><span>{{ row.label }}</span><span class="analytics-bar-track"><i style="width: {{ row.bar_width }}%"></i></span><strong>{{ currency }} {{ row.total|floatformat:0 }}</strong></a>{% empty %}<p class="analytics-empty">No payment data in this period.</p>{% endfor %}</div>
+        </article>
+    </section>
+
+    {% elif tab == "products" %}
+    <section class="analytics-callout"><strong>{{ abc_sentence }}</strong><span>ABC-style sales concentration for the selected period.</span>{% if compare_enabled %}<span>{% if comparison_change is not None %}{% if comparison_change > 0 %}+{% endif %}{{ comparison_change|floatformat:1 }}% product revenue vs previous period{% else %}No prior product revenue for comparison{% endif %}</span>{% endif %}</section>
+    <section class="analytics-grid">
+        <article class="analytics-card">
+            <header><div><h2>Top 10 by revenue</h2><p>{{ top_revenue_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>Products are ranked by sale-line total in completed sales during the selected period. Selecting a product opens the product list search.</p></details></header>
+            <div class="analytics-ranked-list">{% for row in top_by_revenue %}<a href="{{ row.href }}" class="analytics-ranked-row"><span>{{ row.product__name }}<small>{{ row.product__sku }} · {{ row.units }} sold</small></span><span class="analytics-bar-track"><i style="width: {{ row.bar_width }}%"></i></span><strong>{{ currency }} {{ row.total_revenue|floatformat:0 }}</strong></a>{% empty %}<p class="analytics-empty">No product sales in this period.</p>{% endfor %}</div>
+        </article>
+        <article class="analytics-card">
+            <header><div><h2>Top 10 by gross profit</h2><p>{{ top_profit_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>Gross profit per product is sale-line subtotal less line discount and recorded cost of goods. This excludes tax.</p></details></header>
+            <div class="analytics-ranked-list">{% for row in top_by_profit %}<a href="{{ row.href }}" class="analytics-ranked-row"><span>{{ row.product__name }}<small>{{ row.product__sku }}</small></span><span class="analytics-bar-track"><i style="width: {{ row.bar_width }}%"></i></span><strong>{{ currency }} {{ row.total_profit|floatformat:0 }}</strong></a>{% empty %}<p class="analytics-empty">No product profit data in this period.</p>{% endfor %}</div>
+        </article>
+        <article class="analytics-card">
+            <header><div><h2>Slow movers</h2><p>{{ slow_movers_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>Active products with stock on hand and fewer than five units sold in the 90 days ending on the selected end date.</p></details></header>
+            <div class="analytics-simple-list">{% for product in slow_movers %}<a href="{{ product.href }}"><span>{{ product.name }}<small>{{ product.sku }}</small></span><strong>{{ product.current_stock }} on hand · {{ product.units_sold|default:0 }} sold</strong></a>{% empty %}<p class="analytics-empty">No slow-moving stocked products.</p>{% endfor %}</div>
+        </article>
+        <article class="analytics-card">
+            <header><div><h2>Margin by category</h2><p>{{ category_margin_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>Margin is (line subtotal less discount and cost of goods) divided by sales subtotal for each category.</p></details></header>
+            <div class="analytics-ranked-list">{% for category in category_margin %}<a href="{{ category.href }}" class="analytics-ranked-row"><span>{{ category.name }}</span><span class="analytics-bar-track"><i style="width: {{ category.bar_width }}%"></i></span><strong>{{ category.margin_percent|floatformat:1 }}%</strong></a>{% empty %}<p class="analytics-empty">No categorized sales in this period.</p>{% endfor %}</div>
+        </article>
+    </section>
+
+    {% elif tab == "customers" %}
+    {% if compare_enabled %}<section class="analytics-callout"><strong>{{ customer_takeaway }}</strong><span>{% if comparison_change is not None %}{% if comparison_change > 0 %}+{% endif %}{{ comparison_change|floatformat:1 }}% customer buyers vs previous period{% else %}No prior customer buyers for comparison{% endif %}</span></section>{% endif %}
+    <section class="analytics-kpis analytics-kpis-two">
+        <a class="analytics-kpi" href="{{ new_customers_url }}"><span>New customers</span><strong>{{ new_customers }}</strong><small>First observed sale during this period</small></a>
+        <a class="analytics-kpi" href="{{ returning_customers_url }}"><span>Returning customers</span><strong>{{ returning_customers }}</strong><small>{{ buyers_count }} distinct customer buyers</small></a>
+    </section>
+    <section class="analytics-grid">
+        <article class="analytics-card">
+            <header><div><h2>New versus returning</h2><p>{{ customer_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>A returning customer has at least one completed sale before this period. Walk-in sales without a linked customer are not counted.</p></details></header>
+            <div class="analytics-customer-split"><a href="{{ new_customers_url }}"><span>New</span><strong>{{ new_customers }}</strong></a><a href="{{ returning_customers_url }}"><span>Returning</span><strong>{{ returning_customers }}</strong></a></div>
+        </article>
+        <article class="analytics-card">
+            <header><div><h2>Purchase frequency</h2><p>{{ frequency_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>Average days between repeat purchases for customers with at least two completed sales during the selected period.</p></details></header>
+            <p class="analytics-frequency-value">{% if purchase_frequency is not None %}{{ purchase_frequency|floatformat:0 }} <small>days between purchases</small>{% else %}Not enough repeat orders yet{% endif %}</p>
+        </article>
+        <article class="analytics-card">
+            <header><div><h2>Top customers</h2><p>{{ top_customer_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>Customers are ranked by completed sales total in the selected period. Selecting a row opens the customer search.</p></details></header>
+            <div class="analytics-simple-list">{% for customer in top_customers %}<a href="{{ customer.href }}"><span>{{ customer.name }}</span><strong>{{ currency }} {{ customer.total_spent|floatformat:0 }} · {{ customer.order_count }} orders</strong></a>{% empty %}<p class="analytics-empty">No customer-linked sales.</p>{% endfor %}</div>
+        </article>
+        <article class="analytics-card">
+            <header><div><h2>Inactive customers</h2><p>{{ inactive_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>Active customer records with no completed purchase in the 30 days before today, including customers with no recorded sale.</p></details></header>
+            <div class="analytics-simple-list">{% for customer in inactive_customers %}<a href="{{ customer.href }}"><span>{{ customer.name }}</span><strong>{% if customer.last_purchase %}Last purchase {{ customer.last_purchase|date:"j M Y" }}{% else %}No recorded purchase{% endif %}</strong></a>{% empty %}<p class="analytics-empty">No inactive customers.</p>{% endfor %}</div>
+        </article>
+    </section>
+
+    {% else %}
+    <section class="analytics-kpis analytics-kpis-three">
+        <a class="analytics-kpi" href="{{ sales_url }}"><span>Gross profit</span><strong>{{ currency }} {{ gross_profit|floatformat:0 }}</strong><small>Sales less product cost, before expenses</small></a>
+        <a class="analytics-kpi" href="{{ expenses_url }}"><span>Expenses</span><strong>{{ currency }} {{ total_expenses|floatformat:0 }}</strong><small>Recorded expenses in this period</small></a>
+        <a class="analytics-kpi" href="{{ sales_url }}"><span>Net</span><strong>{{ currency }} {{ net_profit|floatformat:0 }}</strong>{% if compare_enabled %}<small>{% if net_change is not None %}{% if net_change > 0 %}+{% endif %}{{ net_change|floatformat:1 }}% vs previous period{% else %}No comparable prior net result{% endif %}</small>{% endif %}</a>
+    </section>
+    <section class="analytics-grid">
+        <article class="analytics-card">
+            <header><div><h2>Gross profit trend</h2><p>{{ profit_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>Gross profit is product-line subtotal less line discounts and cost of goods. Tax is excluded.</p></details></header>
+            <div class="analytics-trend-list">{% for point in financial_trend %}<a href="{{ point.sales_href }}"><span>{{ point.label }}</span><span class="analytics-trend-bar"><i style="width: {{ point.gross_width }}%"></i></span><strong>{{ currency }} {{ point.gross_profit|floatformat:0 }}</strong></a>{% empty %}<p class="analytics-empty">No profit data in this period.</p>{% endfor %}</div>
+        </article>
+        <article class="analytics-card">
+            <header><div><h2>Expenses by category</h2><p>{{ expense_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>Recorded expenses grouped by their category. Selecting a bar filters the Expenses list to the same date range and category.</p></details></header>
+            <div class="analytics-ranked-list">{% for row in expenses_by_category %}<a href="{{ row.href }}" class="analytics-ranked-row"><span>{{ row.label }}<small>{{ row.count }} expense{{ row.count|pluralize }}</small></span><span class="analytics-bar-track"><i class="analytics-bar-expense" style="width: {{ row.bar_width }}%"></i></span><strong>{{ currency }} {{ row.total|floatformat:0 }}</strong></a>{% empty %}<p class="analytics-empty">No expenses in this period.</p>{% endfor %}</div>
+        </article>
+        <article class="analytics-card analytics-card-full">
+            <header><div><h2>Net trend</h2><p>{{ net_takeaway }}</p></div><details class="analytics-about"><summary>About this chart</summary><p>Net is gross profit less recorded expenses for each day, week or month in the selected range. Positive and negative amounts are shown around zero.</p></details></header>
+            <div class="analytics-trend-list analytics-net-list">{% for point in financial_trend %}<div class="analytics-net-row"><span>{{ point.label }}</span><span class="analytics-trend-bar"><i class="{% if point.net < 0 %}is-negative{% endif %}" style="width: {{ point.net_width }}%"></i></span><strong>{{ currency }} {{ point.net|floatformat:0 }}</strong><span><a href="{{ point.sales_href }}">Sales</a> · <a href="{{ point.expenses_href }}">Expenses</a></span></div>{% empty %}<p class="analytics-empty">No net trend data.</p>{% endfor %}</div>
+        </article>
+    </section>
+    {% endif %}
+</main>
+{% endblock %}
+{% block extra_js %}
+{{ block.super }}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    var period = document.querySelector("[data-analytics-period]");
+    var customDates = document.querySelector(".analytics-custom-dates");
+    if (period && customDates) {
+        period.addEventListener("change", function () {
+            customDates.hidden = period.value !== "custom";
+        });
+    }
+});
+</script>
+{% endblock %}

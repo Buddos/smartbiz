@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% block title %}{{ order.order_number }} | {{ user.business.name }}{% endblock %}
+{% block content %}
+<div class="retail-content purchasing-detail-screen">
+    <div class="purchasing-drawer-backdrop"></div>
+    <aside class="purchasing-detail-drawer" aria-label="Purchase order details">
+        <header class="purchasing-detail-header">
+            <a class="purchasing-back-link" href="{% url 'retail:suppliers' %}?tab=orders">← Purchase orders</a>
+            <div class="purchasing-detail-title"><div><p class="retail-eyebrow">Purchase order</p><h1>{{ order.order_number }}</h1></div><span class="purchasing-status-badge status-{{ order.status|lower }}">{{ order.get_status_display }}</span></div>
+            <p class="purchasing-detail-supplier"><a href="{% url 'retail:supplier_detail' order.supplier_id %}">{{ order.supplier.name }}</a> · Created {{ order.created_at|date:"j M Y, g:i A" }}</p>
+        </header>
+        <section class="purchasing-order-facts">
+            <div><span>Expected date</span><strong>{{ order.expected_date|date:"j M Y"|default:"Not set" }}</strong></div>
+            <div><span>Purchase order total</span><strong>{{ user.business.currency }} {{ order.total|floatformat:2 }}</strong></div>
+            <div><span>Payment status</span><strong><span class="purchasing-payment-badge {% if order.payment_status == 'PAID' %}is-paid{% endif %}">{{ order.get_payment_status_display }}</span></strong></div>
+        </section>
+        <section class="purchasing-detail-section">
+            <div class="retail-section-heading"><div><h2>Order lines</h2><p>{{ order.items.count }} product{{ order.items.count|pluralize }}</p></div></div>
+            <div class="retail-table-wrap"><table class="retail-table"><thead><tr><th>Product</th><th>Ordered</th><th>Received</th><th>Unit cost</th><th>Total</th></tr></thead><tbody>
+                {% for item in order.items.all %}<tr><td><strong>{{ item.product.name }}</strong><small>SKU {{ item.product.sku }}</small></td><td>{{ item.quantity }}</td><td>{{ item.received_quantity }} / {{ item.quantity }}</td><td>{{ user.business.currency }} {{ item.unit_cost|floatformat:2 }}</td><td>{{ user.business.currency }} {{ item.line_total|floatformat:2 }}</td></tr>{% endfor %}
+            </tbody></table></div>
+            {% if order.notes %}<p class="purchasing-order-notes"><strong>Notes:</strong> {{ order.notes }}</p>{% endif %}
+        </section>
+        <section class="purchasing-detail-section">
+            <div class="retail-section-heading"><div><h2>Receiving history</h2><p>Quantities and actual costs recorded for each delivery.</p></div></div>
+            {% for receipt in order.receipts.all %}
+                <article class="purchasing-receipt-card"><div class="purchasing-receipt-heading"><strong>{{ receipt.received_at|date:"j M Y, g:i A" }}</strong><span>Received by {{ receipt.received_by.get_full_name|default:receipt.received_by.email|default:"—" }}</span></div>
+                    <ul>{% for received_line in receipt.items.all %}<li>{{ received_line.order_item.product.name }} · {{ received_line.quantity }} at {{ user.business.currency }} {{ received_line.actual_unit_cost|floatformat:2 }} each</li>{% endfor %}</ul>
+                </article>
+            {% empty %}<p class="retail-empty">No stock has been received yet.</p>{% endfor %}
+        </section>
+        <footer class="purchasing-detail-actions">
+            {% if order.status == "DRAFT" and can_manage %}<a class="retail-button retail-button-secondary" href="{% url 'retail:purchase_order_edit' order.pk %}">Edit draft</a>{% endif %}
+            <a class="retail-button retail-button-secondary" href="{{ share_url }}" target="_blank" rel="noopener">Share on WhatsApp</a>
+            <button class="retail-button retail-button-secondary" type="button" onclick="window.print()">Print</button>
+            {% if can_manage and order.status != "RECEIVED" and order.status != "CANCELLED" %}<a class="retail-button retail-button-primary" href="{% url 'retail:purchase_order_receive' order.pk %}">Receive stock</a>{% endif %}
+            {% if can_manage and order.payment_status != "PAID" and order.status != "CANCELLED" %}
+            <form method="post" class="purchasing-action-form" onsubmit="return confirm('Mark {{ order.order_number }} as paid in full?');">{% csrf_token %}<input type="hidden" name="action" value="mark_paid"><button class="retail-button retail-button-secondary" type="submit">Mark paid</button></form>
+            {% endif %}
+            {% if can_manage and order.status != "RECEIVED" and order.status != "CANCELLED" %}
+            <form method="post" class="purchasing-action-form" onsubmit="return confirm('Cancel {{ order.order_number }}? No new stock will be received; any stock already received will remain in inventory.');">{% csrf_token %}<input type="hidden" name="action" value="cancel"><button class="retail-button purchasing-cancel-button" type="submit">Cancel order</button></form>
+            {% endif %}
+        </footer>
+        {% if order.status == "CANCELLED" %}<p class="purchasing-cancelled-note">This order is cancelled. Stock already received remains in inventory.</p>{% endif %}
+    </aside>
+</div>
+{% endblock %}
+{% block extra_css %}<style>@media print { .purchasing-detail-screen { padding: 0 !important; } .purchasing-detail-drawer { position: static !important; width: 100% !important; max-height: none !important; overflow: visible !important; border: 0 !important; box-shadow: none !important; } .purchasing-detail-actions, .purchasing-drawer-backdrop { display: none !important; } }</style>{% endblock %}

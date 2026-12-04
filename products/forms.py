@@ -26,6 +26,8 @@ class CategoryForm(forms.ModelForm):
 
 class ProductForm(forms.ModelForm):
     duplicate_barcode_product = None
+    lead_time_days = forms.IntegerField(required=False, min_value=0, initial=0)
+    variants = forms.CharField(required=False, widget=forms.Textarea(attrs={"class": "input-field", "rows": 2}))
 
     class Meta:
         model = Product
@@ -34,7 +36,7 @@ class ProductForm(forms.ModelForm):
             "discount_price", "unit", "current_stock", "minimum_stock",
             "maximum_stock", "reorder_level", "reorder_quantity", "supplier_name",
             "supplier_contact", "supplier_notes", "description", "image", "is_active",
-            "is_taxable",
+            "is_taxable", "lead_time_days", "variants",
         ]
         widgets = {
             "name": forms.TextInput(attrs={"class": "input-field"}),
@@ -64,6 +66,10 @@ class ProductForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.business = business
         self.fields["sku"].required = False
+        if self.instance and self.instance.pk:
+            metadata = self.instance.metadata or {}
+            self.fields["lead_time_days"].initial = metadata.get("lead_time_days", 0)
+            self.fields["variants"].initial = metadata.get("variants", "")
         if business:
             self.fields["category"].queryset = Category.objects.filter(business=business, is_active=True)
             self.fields["category"].required = False
@@ -83,6 +89,25 @@ class ProductForm(forms.ModelForm):
             )
         return barcode
 
+    def clean(self):
+        cleaned_data = super().clean()
+        purchase_price = cleaned_data.get("purchase_price")
+        selling_price = cleaned_data.get("selling_price")
+        if purchase_price is not None and selling_price is not None and selling_price < purchase_price:
+            self.add_error(
+                "selling_price",
+                "Warning: the selling price is below the buying price.",
+            )
+
+        minimum_stock = cleaned_data.get("minimum_stock")
+        maximum_stock = cleaned_data.get("maximum_stock")
+        if minimum_stock is not None and maximum_stock is not None and maximum_stock < minimum_stock:
+            self.add_error(
+                "maximum_stock",
+                "Maximum stock cannot be lower than minimum stock.",
+            )
+        return cleaned_data
+
 
 class ProductSearchForm(forms.Form):
     search = forms.CharField(
@@ -100,6 +125,25 @@ class ProductSearchForm(forms.Form):
         widget=forms.Select(attrs={"class": "input-field"}),
     )
     low_stock = forms.BooleanField(required=False)
+    stock_status = forms.ChoiceField(
+        required=False,
+        choices=[
+            ("", "All stock"),
+            ("IN_STOCK", "In stock"),
+            ("LOW", "Low stock"),
+            ("OUT", "Out of stock"),
+        ],
+        widget=forms.Select(attrs={"class": "input-field"}),
+    )
+    active = forms.ChoiceField(
+        required=False,
+        choices=[
+            ("", "All active status"),
+            ("ACTIVE", "Active"),
+            ("INACTIVE", "Inactive"),
+        ],
+        widget=forms.Select(attrs={"class": "input-field"}),
+    )
     sort_by = forms.ChoiceField(
         required=False,
         choices=[

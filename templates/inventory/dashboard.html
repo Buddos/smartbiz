@@ -1,0 +1,138 @@
+{% extends 'layouts/app.html' %}
+{% block extra_css %}
+<style>
+  .inventory-summary{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .inventory-tab.active{border-color:#0f6e56;color:#0f6e56;background:#effaf6}
+  @media(max-width:1024px){.inventory-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:640px){.inventory-summary{grid-template-columns:1fr}.inventory-desktop{display:none}}
+  @media(min-width:641px){.inventory-mobile{display:none}}
+</style>
+{% endblock %}
+{% block page %}
+<div class="mb-5 flex items-center justify-between">
+  <div><p class="retail-eyebrow">Inventory</p><h1 class="text-2xl font-bold">Stock control</h1></div>
+  <a class="btn-outline" href="{% url 'inventory:export' %}"><i class="fas fa-file-export mr-2"></i>Export</a>
+</div>
+
+<section class="inventory-summary grid gap-3 mb-5">
+  {% if can_view_values %}
+  <a class="retail-metric compact" href="?tab=levels"><span>Stock value</span><strong>KES {{ stock_value|floatformat:0 }}</strong><small>At purchase cost</small></a>
+  {% endif %}
+  <a class="retail-metric compact" href="?tab=levels&status=LOW"><span>Low stock</span><strong>{{ low_stock_count }}</strong><small>Needs attention</small></a>
+  <a class="retail-metric compact" href="?tab=levels&status=OUT"><span>Out of stock</span><strong>{{ out_of_stock_count }}</strong><small>Available stock is zero</small></a>
+  <a class="retail-metric compact" href="?tab=levels&status=SLOW"><span>Slow-moving</span><strong>{{ slow_moving_count }}</strong><small>One sale or fewer in 30 days</small></a>
+</section>
+
+<nav class="mb-4 flex gap-2 overflow-x-auto">
+  <a class="inventory-tab {% if tab == 'levels' %}active{% endif %} rounded-lg border px-4 py-2 text-sm font-semibold" href="?tab=levels">Stock levels</a>
+  <a class="inventory-tab {% if tab == 'movements' %}active{% endif %} rounded-lg border px-4 py-2 text-sm font-semibold" href="?tab=movements">Movements</a>
+  <a class="inventory-tab {% if tab == 'adjust' %}active{% endif %} rounded-lg border px-4 py-2 text-sm font-semibold" href="?tab=adjust">Adjust stock</a>
+  <a class="inventory-tab {% if tab == 'counts' %}active{% endif %} rounded-lg border px-4 py-2 text-sm font-semibold" href="?tab=counts">Stock counts</a>
+  <a class="inventory-tab {% if tab == 'alerts' %}active{% endif %} rounded-lg border px-4 py-2 text-sm font-semibold" href="?tab=alerts">Alerts</a>
+</nav>
+
+{% if tab == 'levels' %}
+<form method="get" class="retail-panel mb-4 p-3">
+  <input type="hidden" name="tab" value="levels">
+  <div class="grid gap-2 md:grid-cols-[1fr_180px_180px_auto]">
+    <input name="q" value="{{ search }}" class="input-field" placeholder="Search product, SKU or barcode">
+    <select name="category" class="input-field"><option value="">All categories</option>{% for category in categories %}<option value="{{ category.id }}" {% if category_filter == category.id|stringformat:'s' %}selected{% endif %}>{{ category.name }}</option>{% endfor %}</select>
+    <select name="status" class="input-field"><option value="">All status</option><option value="LOW" {% if status_filter == 'LOW' %}selected{% endif %}>Low</option><option value="OUT" {% if status_filter == 'OUT' %}selected{% endif %}>Out</option><option value="SLOW" {% if status_filter == 'SLOW' %}selected{% endif %}>Slow-moving</option></select>
+    <button class="btn-primary">Filter</button>
+  </div>
+</form>
+<section class="retail-panel overflow-hidden inventory-desktop">
+  <table class="w-full text-sm">
+    <thead class="bg-gray-50 text-left text-xs uppercase text-gray-500"><tr><th class="px-4 py-3">Product</th><th class="px-3 py-3">On hand</th><th class="px-3 py-3">Reorder level</th><th class="px-3 py-3">Days of cover</th>{% if can_view_values %}<th class="px-3 py-3">Value</th>{% endif %}<th class="px-3 py-3">Status</th><th class="px-3 py-3 text-right">Actions</th></tr></thead>
+    <tbody class="divide-y">
+      {% for row in stock_rows %}
+      {% with product=row.product %}
+      <tr>
+        <td class="px-4 py-3"><strong>{{ product.name }}</strong><small class="block text-gray-500">{{ product.sku }}</small></td>
+        <td class="px-3 py-3">{{ product.current_stock }} {{ product.unit }}</td>
+        <td class="px-3 py-3">{{ product.reorder_level }}</td>
+        <td class="px-3 py-3">{% if row.days_cover == None %}—{% else %}{{ row.days_cover }} days{% endif %}</td>
+        {% if can_view_values %}<td class="px-3 py-3">KES {{ product.stock_value|floatformat:2 }}</td>{% endif %}
+        <td class="px-3 py-3">{% if product.current_stock == 0 %}<span class="rounded-full bg-danger-100 px-2 py-1 text-xs font-bold text-danger-700">Out</span>{% elif product.current_stock <= product.reorder_level %}<span class="rounded-full bg-warning-100 px-2 py-1 text-xs font-bold text-warning-700">Low</span>{% elif row.slow %}<span class="rounded-full bg-gray-100 px-2 py-1 text-xs font-bold">Slow-moving</span>{% else %}<span class="rounded-full bg-success-100 px-2 py-1 text-xs font-bold text-success-700">Healthy</span>{% endif %}</td>
+        <td class="px-3 py-3 text-right">{% if can_adjust %}<a class="btn-outline mr-1" href="{% url 'inventory:dashboard' %}?tab=adjust&product={{ product.id }}">Add stock</a><a class="btn-outline" href="{% url 'inventory:dashboard' %}?tab=adjust&product={{ product.id }}">Adjust</a>{% endif %}</td>
+      </tr>
+      {% endwith %}
+      {% empty %}
+      <tr><td colspan="7" class="p-10 text-center text-gray-500">No products match this filter.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="inventory-mobile space-y-3">
+  {% for row in stock_rows %}
+  {% with product=row.product %}
+  <div class="retail-panel p-4"><div class="flex justify-between"><strong>{{ product.name }}</strong><strong>{{ product.current_stock }} {{ product.unit }}</strong></div><p class="text-sm text-gray-500">Reorder {{ product.reorder_level }} · {% if row.days_cover == None %}No sales pace{% else %}{{ row.days_cover }} days cover{% endif %}</p>{% if can_adjust %}<div class="mt-3 grid grid-cols-2 gap-2"><a class="btn-primary text-center" href="{% url 'inventory:dashboard' %}?tab=adjust&product={{ product.id }}">Add stock</a><a class="btn-outline text-center" href="{% url 'inventory:dashboard' %}?tab=adjust&product={{ product.id }}">Adjust</a></div>{% endif %}</div>
+  {% endwith %}
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if tab == 'movements' %}
+<div class="retail-panel overflow-hidden">
+  <div class="flex items-center justify-between border-b p-4"><h2 class="font-bold">Inventory movements</h2><a class="btn-outline" href="{% url 'inventory:export' %}?movements=1">CSV export</a></div>
+  <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-gray-50 text-xs uppercase text-gray-500"><tr><th class="px-4 py-3">Date</th><th class="px-3 py-3">Product</th><th class="px-3 py-3">Type</th><th class="px-3 py-3">Change</th><th class="px-3 py-3">Reason</th><th class="px-3 py-3">User</th><th class="px-3 py-3">Reference</th></tr></thead><tbody class="divide-y">{% for movement in movements %}<tr><td class="px-4 py-3">{{ movement.transaction_date|date:"d M Y, g:i A" }}</td><td class="px-3 py-3">{{ movement.product.name }}</td><td class="px-3 py-3">{{ movement.get_transaction_type_display }}</td><td class="px-3 py-3">{% if movement.transaction_type in 'PURCHASE RECEIVED RETURN INITIAL TRANSFER COUNT' %}+{% else %}-{% endif %}{{ movement.quantity }}</td><td class="px-3 py-3">{{ movement.notes|default:"—" }}</td><td class="px-3 py-3">{{ movement.created_by.get_full_name|default:movement.created_by.email|default:"—" }}</td><td class="px-3 py-3">{{ movement.reference_number|default:movement.reference_type|default:"—" }}</td></tr>{% empty %}<tr><td colspan="7" class="p-10 text-center text-gray-500">No inventory movements yet.</td></tr>{% endfor %}</tbody></table></div>
+</div>
+{% endif %}
+
+{% if tab == 'adjust' %}
+<section class="retail-panel max-w-2xl p-5">
+  <h2 class="text-lg font-bold">Adjust stock</h2>
+  <form method="post" action="{% url 'inventory:adjustment' %}" class="mt-4 space-y-4">
+    {% csrf_token %}
+    {{ adjustment_form.as_p }}
+    <div>
+      <label class="mb-1 block text-sm font-semibold">Reason</label>
+      <select name="reason_option" class="input-field w-full" onchange="document.querySelector('[name=reason]').value=this.value">
+        <option value="">Choose reason</option>
+        <option>Damaged</option><option>Lost</option><option>Expired</option><option>Customer return</option><option>Found</option><option>Correction</option>
+      </select>
+    </div>
+    {% if not can_approve %}
+    <p class="rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm">Large adjustments and removals require manager approval and may remain pending.</p>
+    {% endif %}
+    <button class="btn-primary w-full py-3">Apply adjustment</button>
+  </form>
+</section>
+{% endif %}
+
+{% if tab == 'counts' %}
+<section class="retail-panel p-4 mb-4">
+  <div class="flex items-center justify-between"><h2 class="font-bold">Stock Counts</h2>{% if can_approve %}<button type="button" class="btn-primary" onclick="document.getElementById('new-count').classList.toggle('hidden')">New count</button>{% endif %}</div>
+  <form id="new-count" method="post" action="{% url 'inventory:stock_count_create' %}" class="mt-4 hidden grid gap-2 md:grid-cols-5">{% csrf_token %}<input name="count_date" type="date" class="input-field"><input name="location" class="input-field" placeholder="Location"><select name="scope" class="input-field"><option value="all">All products</option><option value="category">One category</option></select><select name="category" class="input-field"><option value="">Category</option>{% for category in categories %}<option value="{{ category.id }}">{{ category.name }}</option>{% endfor %}</select><button class="btn-primary">Create</button></form>
+  {% if active_count %}
+  <div class="mt-5 border-t pt-4">
+    <h3 class="font-bold">{{ active_count.count_number }} · {{ active_count.get_status_display }}</h3>
+    <form method="post" action="{% url 'inventory:stock_count_detail' active_count.id %}" class="mt-3">
+      {% csrf_token %}
+      {% for item in count_items %}
+      <div class="grid grid-cols-[1fr_90px_90px] items-center gap-2 border-b py-3"><div><strong>{{ item.product.name }}</strong><small class="block text-gray-500">Expected {{ item.expected_quantity }}</small></div><input name="counted_{{ item.product_id }}" type="number" min="0" value="{{ item.counted_quantity }}" class="input-field"><strong class="{% if item.difference > 0 %}text-success-700{% elif item.difference < 0 %}text-danger-700{% endif %}">{{ item.difference|default:"0" }}</strong></div>
+      {% endfor %}
+      <button class="btn-primary mt-4">Save counts</button>
+      {% if can_approve %}<button type="submit" formaction="{% url 'inventory:stock_count_complete' active_count.id %}" formmethod="post" class="btn-outline ml-2" onclick="return confirm('Apply these stock count adjustments?\n\nProduct quantities will change exactly by the counted variance.')">Apply adjustments</button>{% endif %}
+    </form>
+  </div>
+  {% endif %}
+  <div class="mt-4 space-y-2">{% for count in stock_counts %}<a class="flex justify-between border-b py-3" href="?tab=counts&count={{ count.id }}"><strong>{{ count.count_number }}</strong><span>{{ count.get_status_display }} · {{ count.count_date|date:'d M Y' }}</span></a>{% empty %}<p class="py-8 text-center text-gray-500">No stock counts yet.</p>{% endfor %}</div>
+</section>
+{% endif %}
+
+{% if tab == 'alerts' %}
+<section class="grid gap-3 md:grid-cols-2">
+  {% for row in alert_rows %}
+  <article class="retail-panel p-4">
+    <div class="flex justify-between gap-3"><div><strong>{{ row.alert.product.name }}</strong><p class="text-sm text-gray-500">{{ row.alert.get_alert_type_display }} · {{ row.alert.message }}</p></div><span class="text-xs font-bold text-danger-600">{% if row.days_left == 0 %}Out of stock{% elif row.days_left %}{{ row.days_left }} days left{% endif %}</span></div>
+    <p class="mt-3 text-sm">Average daily sales: {{ row.daily }} · Suggested order: {{ row.suggested }}</p>
+    <div class="mt-3 flex gap-2">
+      <a class="btn-primary" href="{% url 'retail:suppliers' %}?create_po=1&product={{ row.alert.product.id }}&quantity={{ row.suggested }}">Create purchase order</a>
+      {% if can_approve %}<form method="post" action="{% url 'inventory:alert_resolve' row.alert.id %}">{% csrf_token %}<button class="btn-outline">Resolve</button></form><form method="post" action="{% url 'inventory:alert_snooze' row.alert.id %}">{% csrf_token %}<button class="btn-outline">Snooze</button></form>{% endif %}
+    </div>
+  </article>
+  {% empty %}<div class="retail-panel p-10 text-center md:col-span-2 text-gray-500">No active inventory alerts.</div>{% endfor %}
+</section>
+{% endif %}
+{% endblock %}

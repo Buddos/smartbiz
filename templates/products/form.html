@@ -1,0 +1,180 @@
+{% extends 'layouts/app.html' %}
+{% block page %}
+<style>
+  .product-drawer-backdrop { background: rgba(15,23,42,.28); }
+  .product-drawer { width: min(620px, 92vw); }
+  @media (max-width: 767px) {
+    .product-drawer { width: 100%; height: 100%; max-height: none; border-radius: 0; }
+  }
+</style>
+
+<div class="fixed inset-0 z-30 product-drawer-backdrop"></div>
+<aside class="product-drawer fixed right-0 top-0 z-40 h-[calc(100vh-16px)] mt-2 mr-2 max-h-[calc(100vh-16px)] overflow-y-auto rounded-xl bg-white shadow-2xl">
+  <div class="sticky top-0 z-10 flex items-center justify-between border-b bg-white px-5 py-4">
+    <h1 class="text-xl font-bold text-gray-900">{{ title }}</h1>
+    <a href="{% url 'products:list' %}" class="w-9 h-9 rounded-lg flex items-center justify-center text-gray-500 hover:bg-gray-100" aria-label="Close">
+      <i class="fa-solid fa-xmark"></i>
+    </a>
+  </div>
+
+  <form method="post" enctype="multipart/form-data" class="p-5">
+    {% csrf_token %}
+
+    {% if form.non_field_errors %}
+    <div class="mb-4 rounded-lg border border-danger-200 bg-danger-50 p-3 text-danger-700">
+      {{ form.non_field_errors }}
+    </div>
+    {% endif %}
+
+    <div class="space-y-4">
+      <div>
+        <label for="{{ form.name.id_for_label }}" class="block text-sm font-semibold mb-1">Name</label>
+        {{ form.name }}
+        {% for error in form.name.errors %}<p class="mt-1 text-sm text-danger-600">{{ error }}</p>{% endfor %}
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label for="{{ form.category.id_for_label }}" class="block text-sm font-semibold">Category</label>
+        </div>
+        <div class="flex gap-2">
+          {{ form.category }}
+          <button type="button" id="new-category-button" class="btn-outline whitespace-nowrap">Create new</button>
+        </div>
+        <div id="new-category-row" class="hidden mt-2 flex gap-2">
+          <input id="new-category-name" class="input-field flex-1" placeholder="Category name">
+          <button type="button" id="save-category-button" class="btn-primary">Save</button>
+        </div>
+        {% for error in form.category.errors %}<p class="mt-1 text-sm text-danger-600">{{ error }}</p>{% endfor %}
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label for="{{ form.purchase_price.id_for_label }}" class="block text-sm font-semibold mb-1">Buying price</label>
+          {{ form.purchase_price }}
+          {% for error in form.purchase_price.errors %}<p class="mt-1 text-sm text-danger-600">{{ error }}</p>{% endfor %}
+        </div>
+        <div>
+          <label for="{{ form.selling_price.id_for_label }}" class="block text-sm font-semibold mb-1">Selling price</label>
+          {{ form.selling_price }}
+          {% for error in form.selling_price.errors %}<p class="mt-1 text-sm text-danger-600">{{ error }}</p>{% endfor %}
+        </div>
+      </div>
+
+      <div id="margin-live" class="rounded-lg bg-primary-50 px-3 py-2 text-sm font-semibold text-primary-700">Margin 0%</div>
+
+      <div>
+        <label for="{{ form.current_stock.id_for_label }}" class="block text-sm font-semibold mb-1">Opening stock</label>
+        {{ form.current_stock }}
+        {% for error in form.current_stock.errors %}<p class="mt-1 text-sm text-danger-600">{{ error }}</p>{% endfor %}
+      </div>
+    </div>
+
+    <details class="mt-5 rounded-lg border">
+      <summary class="cursor-pointer px-4 py-3 font-semibold">More options</summary>
+      <div class="border-t p-4 space-y-4">
+        <div>
+          <label for="{{ form.barcode.id_for_label }}" class="block text-sm font-semibold mb-1">Barcode</label>
+          <div class="flex gap-2">
+            {{ form.barcode }}
+            <button type="button" id="scan-barcode" class="btn-outline px-3" title="Scan barcode"><i class="fa-solid fa-barcode"></i></button>
+          </div>
+          {% if duplicate_barcode_product %}
+          <p class="mt-1 text-sm text-danger-600">This barcode is already assigned to "{{ duplicate_barcode_product.name }}".</p>
+          {% endif %}
+          {% for error in form.barcode.errors %}<p class="mt-1 text-sm text-danger-600">{{ error }}</p>{% endfor %}
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label class="block text-sm font-semibold mb-1">SKU</label>{{ form.sku }}{{ form.sku.errors }}</div>
+          <div><label class="block text-sm font-semibold mb-1">Unit</label>{{ form.unit }}{{ form.unit.errors }}</div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label class="block text-sm font-semibold mb-1">Reorder level</label>{{ form.reorder_level }}{{ form.reorder_level.errors }}</div>
+          <div><label class="block text-sm font-semibold mb-1">Reorder quantity</label>{{ form.reorder_quantity }}{{ form.reorder_quantity.errors }}</div>
+          <div><label class="block text-sm font-semibold mb-1">Minimum stock</label>{{ form.minimum_stock }}{{ form.minimum_stock.errors }}</div>
+          <div><label class="block text-sm font-semibold mb-1">Maximum stock</label>{{ form.maximum_stock }}{{ form.maximum_stock.errors }}</div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label class="block text-sm font-semibold mb-1">Supplier</label>{{ form.supplier_name }}{{ form.supplier_name.errors }}</div>
+          <div><label class="block text-sm font-semibold mb-1">Lead time (days)</label>{{ form.lead_time_days }}{{ form.lead_time_days.errors }}</div>
+        </div>
+
+        <div>
+          <label class="block text-sm font-semibold mb-1">Photo</label>{{ form.image }}{{ form.image.errors }}
+          {% if product and product.image %}
+          <img src="{{ product.image.url }}" alt="{{ product.name }}" class="mt-2 h-20 w-20 rounded-lg object-cover">
+          {% endif %}
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label class="flex items-center gap-2">{{ form.is_taxable }} <span>Taxable</span></label>
+          <label class="flex items-center gap-2">{{ form.is_active }} <span>Active</span></label>
+        </div>
+
+        <div>
+          <label class="block text-sm font-semibold mb-1">Variants</label>
+          {{ form.variants }}
+          <p class="mt-1 text-xs text-gray-500">Enter variant names or sizes, one per line.</p>
+        </div>
+      </div>
+    </details>
+
+    <div class="sticky bottom-0 mt-6 flex gap-2 border-t bg-white pt-4">
+      <button type="submit" name="save" class="btn-primary flex-1">Save</button>
+      <button type="submit" name="save_and_add_another" value="1" class="btn-outline flex-1">Save and add another</button>
+    </div>
+  </form>
+</aside>
+
+<script>
+(() => {
+  const buy = document.querySelector('[name="purchase_price"]');
+  const sell = document.querySelector('[name="selling_price"]');
+  const margin = document.getElementById('margin-live');
+  function updateMargin() {
+    const buying = parseFloat(buy?.value || 0);
+    const selling = parseFloat(sell?.value || 0);
+    const value = selling > 0 ? ((selling - buying) / selling) * 100 : 0;
+    margin.textContent = `Margin ${value.toFixed(1)}%`;
+    margin.className = value < 0
+      ? 'rounded-lg bg-danger-50 px-3 py-2 text-sm font-semibold text-danger-700'
+      : 'rounded-lg bg-primary-50 px-3 py-2 text-sm font-semibold text-primary-700';
+  }
+  buy?.addEventListener('input', updateMargin);
+  sell?.addEventListener('input', updateMargin);
+  updateMargin();
+
+  document.getElementById('scan-barcode')?.addEventListener('click', () => {
+    const barcode = prompt('Scan or enter barcode');
+    if (barcode) document.querySelector('[name="barcode"]').value = barcode;
+  });
+
+  const row = document.getElementById('new-category-row');
+  document.getElementById('new-category-button')?.addEventListener('click', () => row?.classList.toggle('hidden'));
+  document.getElementById('save-category-button')?.addEventListener('click', async () => {
+    const name = document.getElementById('new-category-name').value.trim();
+    if (!name) return;
+    const body = new URLSearchParams();
+    body.set('name', name);
+    const response = await fetch("{% url 'products:category_quick_create' %}", {
+      method: 'POST',
+      headers: {'X-CSRFToken': '{{ csrf_token }}'},
+      body
+    });
+    if (!response.ok) return;
+    const data = await response.json();
+    const select = document.querySelector('[name="category"]');
+    let option = [...select.options].find(item => item.value === data.id);
+    if (!option) {
+      option = new Option(data.name, data.id);
+      select.add(option);
+    }
+    select.value = data.id;
+    row.classList.add('hidden');
+  });
+})();
+</script>
+{% endblock %}

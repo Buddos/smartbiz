@@ -25,6 +25,7 @@ urlpatterns = [
     # Alerts
     path('alerts/', views.alert_list_view, name='alerts'),
     path('alerts/<uuid:alert_id>/resolve/', views.alert_resolve_view, name='alert_resolve'),
+    path('alerts/<uuid:alert_id>/snooze/', views.alert_snooze_view, name='alert_snooze'),
     
     # API Endpoints
     path('api/stats/', views.get_inventory_stats, name='api_stats'),

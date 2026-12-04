@@ -1,24 +1,154 @@
 {% extends 'base.html' %}
 {% block title %}Cash Drawer | {{ user.business.name }}{% endblock %}
 {% block content %}
-<div class="retail-content">
-    <section class="retail-page-heading"><div><p class="retail-eyebrow">Money · till control</p><h1>Cash drawer</h1><p>Reconcile cash sales and record cash paid out during each drawer session.</p></div></section>
-    {% if active_session %}
-    <section class="retail-drawer-card"><div class="retail-drawer-status is-open"><span></span>Drawer open <small>Opened {{ active_session.opened_at|date:"j M · g:i A" }} by {{ active_session.opened_by.get_full_name|default:active_session.opened_by.email }}</small></div>
-        <div class="retail-drawer-metrics"><div><span>Opening balance</span><strong>{{ user.business.currency }} {{ active_session.opening_balance|floatformat:2 }}</strong></div><div><span>Cash sales</span><strong>+ {{ user.business.currency }} {{ cash_sales|floatformat:2 }}</strong></div><div><span>Cash paid out</span><strong>− {{ user.business.currency }} {{ cash_out|floatformat:2 }}</strong></div><div class="expected"><span>Expected in drawer</span><strong>{{ user.business.currency }} {{ drawer_expected|floatformat:2 }}</strong></div></div>
-        <div class="retail-drawer-actions">
-            <form method="post" class="retail-inline-form">{% csrf_token %}<input type="hidden" name="action" value="close"><h2>Close and reconcile</h2><label>Actual cash counted{{ close_form.counted_balance }}{% for error in close_form.counted_balance.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}</label><label>Variance reason (required if amounts differ){{ close_form.variance_reason }}{% for error in close_form.variance_reason.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}</label><button class="retail-button retail-button-primary" type="submit">Close drawer</button></form>
-            <form method="post" class="retail-inline-form">{% csrf_token %}<input type="hidden" name="action" value="payout"><h2>Record cash payout</h2>{% for field in payout_form %}<label>{{ field.label }}{{ field }}{% for error in field.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}</label>{% endfor %}<button class="retail-button retail-button-secondary" type="submit">Record payout</button></form>
+<div class="retail-content cash-drawer-page">
+    <section class="retail-page-heading">
+        <div><p class="retail-eyebrow">Till control · End of day</p><h1>Cash Drawer</h1><p>Keep cash separate from digital payments and close with confidence.</p></div>
+        {% if active_session and can_operate %}
+        <div class="retail-heading-actions">
+            <button class="retail-button retail-button-secondary" type="button" data-open-dialog="add-cash-dialog">Add cash</button>
+            <button class="retail-button retail-button-secondary" type="button" data-open-dialog="payout-dialog">Pay out</button>
+            <button class="retail-button retail-button-primary" type="button" data-open-dialog="close-drawer-dialog">Close drawer</button>
         </div>
-        <section class="retail-subsection"><h2>Cash payouts this session</h2><div class="retail-table-wrap"><table class="retail-table"><thead><tr><th>Date</th><th>Type</th><th>Description</th><th>Recipient</th><th>Amount</th></tr></thead><tbody>{% for payout in payouts %}<tr><td>{{ payout.created_at|date:"j M · g:i A" }}</td><td>{{ payout.get_payout_type_display }}</td><td>{{ payout.description }}</td><td>{{ payout.recipient|default:"—" }}</td><td>{{ user.business.currency }} {{ payout.amount|floatformat:2 }}</td></tr>{% empty %}<tr><td colspan="5" class="retail-empty">No cash payouts in this session.</td></tr>{% endfor %}</tbody></table></div></section>
+        {% endif %}
+    </section>
+
+    {% if active_session %}
+    <section class="retail-drawer-card">
+        <div class="retail-drawer-status is-open"><span></span><strong>Drawer open</strong><small>Opened {{ active_session.opened_at|date:"j M · g:i A" }} by {{ active_session.opened_by.get_full_name|default:active_session.opened_by.email }}{% if active_session.branch %} · {{ active_session.branch.name }}{% endif %}</small></div>
+        <div class="retail-drawer-metrics cash-drawer-breakdown">
+            <div><span>Opening float</span><strong>{{ user.business.currency }} {{ active_session.opening_balance|floatformat:2 }}</strong></div>
+            <div><span>Cash sales &amp; cash credit payments</span><strong>+ {{ user.business.currency }} {{ totals.cash_sales|floatformat:2 }}</strong></div>
+            <div><span>M-Pesa (not in drawer)</span><strong>{{ user.business.currency }} {{ totals.mpesa_sales|floatformat:2 }}</strong></div>
+            <div><span>Card / bank (not in drawer)</span><strong>{{ user.business.currency }} {{ totals.card_sales|floatformat:2 }}</strong></div>
+            <div><span>Cash added</span><strong>+ {{ user.business.currency }} {{ totals.cash_added|floatformat:2 }}</strong></div>
+            <div><span>Cash paid out</span><strong>− {{ user.business.currency }} {{ totals.cash_out|floatformat:2 }}</strong></div>
+            <div class="expected"><span>Expected cash in drawer</span><strong>{{ user.business.currency }} {{ totals.expected|floatformat:2 }}</strong></div>
+        </div>
+        {% if read_only %}<p class="retail-muted">You have view-only access. Ask an owner or manager to make drawer changes.</p>{% endif %}
+        {% if can_manage and open_sessions.count > 1 %}
+        <div class="cash-drawer-open-sessions"><strong>Other open drawers</strong>{% for other in open_sessions %}{% if other.pk != active_session.pk %}<a href="{% url 'retail:cash_drawer' %}?session={{ other.pk }}">{{ other.opened_by.get_full_name|default:other.opened_by.email }} · {{ other.opened_at|date:"g:i A" }}</a>{% endif %}{% endfor %}</div>
+        {% endif %}
     </section>
     {% else %}
-    <section class="retail-drawer-card"><div class="retail-drawer-status is-closed"><span></span>Drawer closed</div>{% if last_closed %}<p class="retail-muted">Last closed {{ last_closed.closed_at|date:"j M Y · g:i A" }} · counted {{ user.business.currency }} {{ last_closed.counted_balance|floatformat:2 }} · variance {{ user.business.currency }} {{ last_closed.variance|floatformat:2 }}</p>{% endif %}
-        <form method="post" class="retail-form-grid">{% csrf_token %}<input type="hidden" name="action" value="open">{% for field in open_form %}<label>{{ field.label }}{{ field }}{% for error in field.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}</label>{% endfor %}<button class="retail-button retail-button-primary" type="submit">Open drawer</button></form>
+    <section class="retail-drawer-card cash-drawer-open-card">
+        <div class="cash-drawer-open-icon" aria-hidden="true"><i class="fas fa-cash-register"></i></div>
+        <div><p class="retail-eyebrow">Ready when you are</p><h2>Open your drawer</h2><p>Enter the cash float you are starting with. Digital payments will stay separate.</p></div>
+        {% if not read_only %}
+        <form method="post" class="cash-drawer-open-form">{% csrf_token %}<input type="hidden" name="action" value="open"><label for="{{ open_form.opening_balance.id_for_label }}">Opening float ({{ user.business.currency }})</label>{{ open_form.opening_balance }}{% for error in open_form.opening_balance.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}<button class="retail-button retail-button-primary" type="submit">Open drawer</button></form>
+        {% else %}<p class="retail-muted">There is no open drawer to review.</p>{% endif %}
     </section>
     {% endif %}
-    <section class="retail-panel retail-panel-spaced"><div class="retail-section-heading"><div><h2>Drawer session history</h2><p>Opening and closing totals, count variances, and responsible staff.</p></div></div><div class="retail-table-wrap"><table class="retail-table"><thead><tr><th>Opened</th><th>Opened by</th><th>Closed</th><th>Expected</th><th>Counted</th><th>Variance</th></tr></thead><tbody>
-        {% for session in history %}<tr><td>{{ session.opened_at|date:"j M Y · g:i A" }}</td><td>{{ session.opened_by.get_full_name|default:session.opened_by.email|default:"—" }}</td><td>{{ session.closed_at|date:"j M Y · g:i A"|default:"Open" }}</td><td>{{ user.business.currency }} {{ session.expected_balance|floatformat:2 }}</td><td>{% if session.counted_balance is not None %}{{ user.business.currency }} {{ session.counted_balance|floatformat:2 }}{% else %}—{% endif %}</td><td>{% if session.variance is not None %}{{ user.business.currency }} {{ session.variance|floatformat:2 }}{% else %}—{% endif %}</td></tr>{% empty %}<tr><td colspan="6" class="retail-empty">No drawer sessions have been recorded.</td></tr>{% endfor %}
-    </tbody></table></div></section>
+
+    {% if active_session and can_operate %}
+    <dialog class="cash-drawer-dialog" id="add-cash-dialog">
+        <form method="post" class="retail-inline-form">{% csrf_token %}<input type="hidden" name="action" value="addition"><input type="hidden" name="session_id" value="{{ active_session.pk }}"><h2>Add cash</h2><p class="retail-muted">Record cash added to the till; it increases expected drawer cash.</p>{% for field in addition_form %}<label>{{ field.label }}{{ field }}{% for error in field.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}</label>{% endfor %}<div class="cash-drawer-dialog-actions"><button class="retail-button retail-button-secondary" type="button" data-close-dialog>Cancel</button><button class="retail-button retail-button-primary" type="submit">Add cash</button></div></form>
+    </dialog>
+    <dialog class="cash-drawer-dialog" id="payout-dialog">
+        <form method="post" class="retail-inline-form">{% csrf_token %}<input type="hidden" name="action" value="payout"><input type="hidden" name="session_id" value="{{ active_session.pk }}"><h2>Pay out</h2><p class="retail-muted">Cash payouts reduce expected cash in the drawer.</p>{% for field in payout_form %}<label>{{ field.label }}{{ field }}{% for error in field.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}</label>{% endfor %}<div class="cash-drawer-dialog-actions"><button class="retail-button retail-button-secondary" type="button" data-close-dialog>Cancel</button><button class="retail-button retail-button-primary" type="submit">Record payout</button></div></form>
+    </dialog>
+    <dialog class="cash-drawer-dialog cash-drawer-close-dialog" id="close-drawer-dialog">
+        <form method="post" class="retail-inline-form" id="close-drawer-form">{% csrf_token %}<input type="hidden" name="action" value="close"><input type="hidden" name="session_id" value="{{ active_session.pk }}"><h2>Close drawer</h2><p class="retail-muted">Count cash only. M-Pesa, card and bank takings are not in the drawer.</p>
+            <label for="{{ close_form.counted_balance.id_for_label }}">Counted cash total ({{ user.business.currency }})</label>{{ close_form.counted_balance }}{% for error in close_form.counted_balance.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}
+            <details class="cash-denomination-details"><summary>Count by denomination instead</summary><p>Enter how many notes or coins you counted. This fills the total above.</p>            <div class="cash-denomination-grid">
+                <label>KES 1,000<input class="cash-denomination" type="number" min="0" step="1" data-value="1000" value="0"></label>
+                <label>KES 500<input class="cash-denomination" type="number" min="0" step="1" data-value="500" value="0"></label>
+                <label>KES 200<input class="cash-denomination" type="number" min="0" step="1" data-value="200" value="0"></label>
+                <label>KES 100<input class="cash-denomination" type="number" min="0" step="1" data-value="100" value="0"></label>
+                <label>KES 50<input class="cash-denomination" type="number" min="0" step="1" data-value="50" value="0"></label>
+                <label>KES 40<input class="cash-denomination" type="number" min="0" step="1" data-value="40" value="0"></label>
+                <label>KES 20<input class="cash-denomination" type="number" min="0" step="1" data-value="20" value="0"></label>
+                <label>KES 10<input class="cash-denomination" type="number" min="0" step="1" data-value="10" value="0"></label>
+                <label>KES 5<input class="cash-denomination" type="number" min="0" step="1" data-value="5" value="0"></label>
+                <label>KES 1<input class="cash-denomination" type="number" min="0" step="1" data-value="1" value="0"></label>
+            </div></details>
+            <div class="cash-count-variance" id="cash-count-variance" data-expected="{{ totals.expected }}" data-currency="{{ user.business.currency }}"><span>Expected {{ user.business.currency }} {{ totals.expected|floatformat:2 }}</span><strong id="cash-variance-value">Enter your count to see the variance</strong></div>
+            <label>Variance note <span class="cash-variance-note-hint">Required over {{ user.business.currency }} {{ variance_limit|floatformat:2 }}</span>{{ close_form.variance_reason }}{% for error in close_form.variance_reason.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}</label>
+            <div class="cash-drawer-dialog-actions"><button class="retail-button retail-button-secondary" type="button" data-close-dialog>Cancel</button><button class="retail-button retail-button-primary" type="submit">Review and close drawer</button></div>
+        </form>
+    </dialog>
+    {% endif %}
+
+    {% if can_manage and open_sessions.count > 1 and not active_session %}
+    <section class="retail-panel retail-panel-spaced"><h2>Open drawers</h2>{% for session in open_sessions %}<p><a href="{% url 'retail:cash_drawer' %}?session={{ session.pk }}">{{ session.opened_by.get_full_name|default:session.opened_by.email }} · opened {{ session.opened_at|date:"j M, g:i A" }}</a></p>{% endfor %}</section>
+    {% endif %}
+
+    <section class="retail-panel retail-panel-spaced">
+        <div class="retail-section-heading"><div><h2>Drawer history</h2><p>Review closed sessions and investigate larger variances.</p></div></div>
+        <div class="retail-table-wrap"><table class="retail-table cash-drawer-history"><thead><tr><th>Date</th><th>Cashier</th><th>Expected</th><th>Counted</th><th>Variance</th><th>Status</th><th></th></tr></thead><tbody>
+            {% for session in history %}<tr>
+                <td>{{ session.opened_at|date:"j M Y · g:i A" }}</td>
+                <td>{{ session.opened_by.get_full_name|default:session.opened_by.email|default:"—" }}</td>
+                <td>{{ user.business.currency }} {{ session.display_expected_balance|floatformat:2 }}</td>
+                <td>{% if session.counted_balance is not None %}{{ user.business.currency }} {{ session.counted_balance|floatformat:2 }}{% else %}—{% endif %}</td>
+                <td>{% if session.variance is not None %}<span class="cash-variance-badge {{ session.variance_class }}">{{ user.business.currency }} {{ session.variance|floatformat:2 }}</span>{% else %}—{% endif %}</td>
+                <td><span class="retail-status {% if session.closed_at %}is-closed{% endif %}">{% if session.closed_at %}Closed{% else %}Open{% endif %}</span></td>
+                <td><a class="retail-table-action" href="{% url 'retail:cash_drawer_detail' session.pk %}">View summary</a>{% if session.closed_at and can_manage and session.variance_class == "is-alert" %}<small>Review variance</small>{% endif %}</td>
+            </tr>{% empty %}<tr><td colspan="7" class="retail-empty">No drawer sessions yet. Open your drawer to start tracking cash.</td></tr>{% endfor %}
+        </tbody></table></div>
+    </section>
 </div>
+{% endblock %}
+{% block extra_js %}
+{{ block.super }}
+<script>
+(() => {
+    document.querySelectorAll("[data-open-dialog]").forEach((button) => {
+        button.addEventListener("click", () => document.getElementById(button.dataset.openDialog).showModal());
+    });
+    document.querySelectorAll("[data-close-dialog]").forEach((button) => {
+        button.addEventListener("click", () => button.closest("dialog").close());
+    });
+    document.querySelectorAll(".cash-drawer-dialog").forEach((dialog) => {
+        if (dialog.querySelector(".retail-form-error")) dialog.showModal();
+    });
+    const total = document.getElementById("id_counted_balance");
+    const varianceBox = document.getElementById("cash-count-variance");
+    const varianceValue = document.getElementById("cash-variance-value");
+    const note = document.getElementById("id_variance_reason");
+    const denominations = Array.from(document.querySelectorAll(".cash-denomination"));
+    if (!total || !varianceBox || !varianceValue) return;
+    let denominationMode = false;
+    const updateVariance = () => {
+        const expected = Number(varianceBox.dataset.expected);
+        const counted = Number(total.value);
+        if (total.value === "" || !Number.isFinite(counted)) {
+            varianceValue.textContent = "Enter your count to see the variance";
+            varianceBox.className = "cash-count-variance";
+            return;
+        }
+        const difference = counted - expected;
+        const absolute = Math.abs(difference);
+        const limit = Number("{{ variance_limit|floatformat:2 }}");
+        const status = absolute > limit ? "is-alert" : absolute > 0 ? "is-warning" : "is-ok";
+        varianceBox.className = "cash-count-variance " + status;
+        varianceValue.textContent = "Variance: " + (difference > 0 ? "+" : "") + varianceBox.dataset.currency + " " + difference.toFixed(2);
+        if (note) note.required = absolute > limit;
+    };
+    denominations.forEach((input) => input.addEventListener("input", () => {
+        denominationMode = true;
+        total.value = denominations.reduce((sum, item) => sum + Number(item.value || 0) * Number(item.dataset.value), 0).toFixed(2);
+        updateVariance();
+    }));
+    total.addEventListener("input", () => {
+        if (!denominationMode) updateVariance();
+        else {
+            denominationMode = false;
+            updateVariance();
+        }
+    });
+    const closeForm = document.getElementById("close-drawer-form");
+    if (closeForm) closeForm.addEventListener("submit", (event) => {
+        const expected = Number(varianceBox.dataset.expected);
+        const counted = Number(total.value);
+        const difference = counted - expected;
+        if (!Number.isFinite(counted) || !window.confirm(
+            "Close this drawer with counted cash of " + varianceBox.dataset.currency + " " +
+            counted.toFixed(2) + " and variance " + (difference > 0 ? "+" : "") +
+            varianceBox.dataset.currency + " " + difference.toFixed(2) + "?"
+        )) event.preventDefault();
+    });
+    updateVariance();
+})();
+</script>
 {% endblock %}

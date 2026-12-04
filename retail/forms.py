@@ -3,7 +3,7 @@ from django.forms import BaseFormSet, formset_factory
 
 from products.models import Product
 
-from .models import CashDrawerPayout, RetailPurchaseOrder, RetailSupplier
+from .models import CashDrawerAddition, CashDrawerPayout, RetailPurchaseOrder, RetailSupplier
 
 
 INPUT_CLASS = "input-field"
@@ -98,12 +98,6 @@ class DrawerOpenForm(forms.Form):
         decimal_places=2,
         widget=forms.NumberInput(attrs={"class": INPUT_CLASS, "min": 0, "step": "0.01"}),
     )
-    notes = forms.CharField(
-        required=False,
-        widget=forms.Textarea(attrs={"class": INPUT_CLASS, "rows": 2}),
-    )
-
-
 class DrawerCloseForm(forms.Form):
     counted_balance = forms.DecimalField(
         min_value=0,
@@ -118,12 +112,25 @@ class DrawerCloseForm(forms.Form):
 
 
 class CashDrawerPayoutForm(forms.ModelForm):
+    description = forms.CharField(
+        required=False,
+        widget=forms.TextInput(attrs={"class": INPUT_CLASS, "placeholder": "Optional note"}),
+    )
+
     class Meta:
         model = CashDrawerPayout
-        fields = ["payout_type", "description", "recipient", "amount"]
+        fields = ["payout_type", "amount", "description"]
         widgets = {
             "payout_type": forms.Select(attrs={"class": INPUT_CLASS}),
-            "description": forms.TextInput(attrs={"class": INPUT_CLASS}),
-            "recipient": forms.TextInput(attrs={"class": INPUT_CLASS}),
             "amount": forms.NumberInput(attrs={"class": INPUT_CLASS, "min": 0.01, "step": "0.01"}),
+        }
+
+
+class CashDrawerAdditionForm(forms.ModelForm):
+    class Meta:
+        model = CashDrawerAddition
+        fields = ["amount", "note"]
+        widgets = {
+            "amount": forms.NumberInput(attrs={"class": INPUT_CLASS, "min": 0.01, "step": "0.01"}),
+            "note": forms.TextInput(attrs={"class": INPUT_CLASS, "placeholder": "Why is cash being added?"}),
         }

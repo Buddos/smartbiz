@@ -7,10 +7,12 @@ from django.db import models
 from django.db.models import F, Q, Sum
 from django.views.decorators.http import require_POST
 from django.utils import timezone
+from django.db import transaction
 import csv
 import io
 import json
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 
 from .models import Product, Category
 from .forms import ProductForm, CategoryForm, ProductSearchForm, ProductBulkUploadForm
@@ -18,20 +20,48 @@ from accounts.models import UserActivity
 from accounts.decorators import business_required, permission_required
 from sales.models import SaleItem
 
+
+FINANCIAL_ROLES = {"OWNER", "MANAGER", "ACCOUNTANT"}
+
+
+def can_view_financials(user):
+    return user.is_superuser or user.role in FINANCIAL_ROLES
+
 # === Category Views ===
 
 @login_required
 @business_required
-@permission_required('manage_products')
 def category_list_view(request):
     """List all product categories."""
+    can_manage = request.user.is_superuser or request.user.role in {"OWNER", "MANAGER"}
     categories = Category.objects.filter(
         business=request.user.business,
-        parent__isnull=True
-    ).prefetch_related('subcategories')
+        is_active=True,
+    ).select_related("parent").order_by("display_order", "name")
+    categories = list(categories)
+    for category in categories:
+        category.product_count_cached = Product.objects.filter(
+            business=request.user.business,
+            category=category,
+            is_active=True,
+        ).count()
+        category.stock_value_cached = Product.objects.filter(
+            business=request.user.business,
+            category=category,
+            is_active=True,
+        ).aggregate(total=Sum(F("current_stock") * F("purchase_price")))["total"] or Decimal("0")
     
     return render(request, 'products/categories.html', {
         'categories': categories,
+        'can_manage': can_manage,
+        'can_view_stock_value': can_view_financials(request.user),
+        'retail_template': [
+            "Food & Staples",
+            "Beverages",
+            "Household & Cleaning",
+            "Personal Care",
+            "Snacks & Confectionery",
+        ],
         'title': 'Categories'
     })
 
@@ -98,8 +128,14 @@ def category_delete_view(request, category_id):
     """Delete a category."""
     category = get_object_or_404(Category, id=category_id, business=request.user.business)
     
-    if category.products.exists():
-        messages.error(request, f'Cannot delete "{category.name}" because it has products. Move or delete the products first.')
+    if category.products.filter(business=request.user.business).exists():
+        message = (
+            f'Cannot delete "{category.name}" because it has products. '
+            "Merge or move the products to another category first."
+        )
+        if request.headers.get("Accept") == "application/json":
+            return JsonResponse({"error": message}, status=409)
+        messages.error(request, message)
         return redirect('products:categories')
     
     category_name = category.name
@@ -107,14 +143,104 @@ def category_delete_view(request, category_id):
     messages.success(request, f'Category "{category_name}" deleted successfully!')
     return redirect('products:categories')
 
+
+@login_required
+@business_required
+@require_POST
+@permission_required('manage_products')
+def category_quick_create_view(request):
+    name = request.POST.get("name", "").strip()
+    color = request.POST.get("color", "").strip()
+    icon = request.POST.get("icon", "").strip()
+    if not name:
+        return JsonResponse({"error": "Category name is required."}, status=400)
+    category, created = Category.objects.get_or_create(
+        business=request.user.business,
+        name=name,
+        defaults={"is_active": True, "color": color, "icon": icon},
+    )
+    if not created:
+        return JsonResponse({"id": str(category.id), "name": category.name, "created": False})
+    return JsonResponse({"id": str(category.id), "name": category.name, "created": True})
+
+
+@login_required
+@business_required
+@require_POST
+@permission_required('manage_products')
+def category_merge_view(request):
+    source_id = request.POST.get("source")
+    target_id = request.POST.get("target")
+    source = get_object_or_404(Category, id=source_id, business=request.user.business)
+    target = get_object_or_404(Category, id=target_id, business=request.user.business)
+    if source == target:
+        return JsonResponse({"error": "Choose two different categories."}, status=400)
+    with transaction.atomic():
+        Product.objects.filter(business=request.user.business, category=source).update(category=target)
+        source.delete()
+    return JsonResponse({"success": True, "target": target.name})
+
+
+@login_required
+@business_required
+@require_POST
+@permission_required('manage_products')
+def category_reorder_view(request):
+    ids = request.POST.getlist("category_ids")
+    for display_order, category_id in enumerate(ids):
+        Category.objects.filter(
+            business=request.user.business,
+            id=category_id,
+        ).update(display_order=display_order)
+    return JsonResponse({"success": True})
+
+
+@login_required
+@business_required
+@require_POST
+@permission_required('manage_products')
+def category_quick_update_view(request, category_id):
+    category = get_object_or_404(Category, id=category_id, business=request.user.business)
+    name = request.POST.get("name", "").strip()
+    if not name:
+        return JsonResponse({"error": "Category name is required."}, status=400)
+    if Category.objects.filter(business=request.user.business, name=name).exclude(pk=category.pk).exists():
+        return JsonResponse({"error": "A category with this name already exists."}, status=409)
+    category.name = name
+    category.save(update_fields=["name", "updated_at"])
+    return JsonResponse({"success": True, "name": category.name})
+
+
+@login_required
+@business_required
+@require_POST
+@permission_required('manage_products')
+def category_template_view(request):
+    names = [
+        "Food & Staples",
+        "Beverages",
+        "Household & Cleaning",
+        "Personal Care",
+        "Snacks & Confectionery",
+    ]
+    created = 0
+    with transaction.atomic():
+        for display_order, name in enumerate(names):
+            _, was_created = Category.objects.get_or_create(
+                business=request.user.business,
+                name=name,
+                defaults={"display_order": display_order, "is_active": True},
+            )
+            created += 1 if was_created else 0
+    return JsonResponse({"success": True, "created": created})
+
 # === Product Views ===
 
 @login_required
 @business_required
-@permission_required('manage_products')
 def product_list_view(request):
     """List all products with search and filters."""
-    products = Product.objects.filter(business=request.user.business)
+    products = Product.objects.filter(business=request.user.business).select_related("category")
     form = ProductSearchForm(request.GET or None, business=request.user.business)
 
     if form.is_valid():
@@ -134,23 +260,45 @@ def product_list_view(request):
             products = products.filter(status=status)
         if form.cleaned_data.get('low_stock'):
             products = products.filter(current_stock__lte=F('reorder_level'))
+        stock_status = form.cleaned_data.get("stock_status")
+        if stock_status == "OUT":
+            products = products.filter(current_stock=0)
+        elif stock_status == "LOW":
+            products = products.filter(current_stock__gt=0, current_stock__lte=F("reorder_level"))
+        elif stock_status == "IN_STOCK":
+            products = products.filter(current_stock__gt=F("reorder_level"))
+        active = form.cleaned_data.get("active")
+        if active == "ACTIVE":
+            products = products.filter(is_active=True)
+        elif active == "INACTIVE":
+            products = products.filter(is_active=False)
         products = products.order_by(form.cleaned_data.get('sort_by') or 'name')
 
     page_obj = Paginator(products, 20).get_page(request.GET.get('page'))
-    total_products = products.count()
-    low_stock_count = products.filter(current_stock__lte=F('reorder_level')).count()
-    out_of_stock_count = products.filter(current_stock=0).count()
-    total_stock_value = products.aggregate(
+    all_products = Product.objects.filter(business=request.user.business)
+    total_products = all_products.count()
+    low_stock_count = all_products.filter(current_stock__gt=0, current_stock__lte=F('reorder_level')).count()
+    out_of_stock_count = all_products.filter(current_stock=0).count()
+    total_stock_value = all_products.aggregate(
         total=Sum(F('current_stock') * F('purchase_price'))
     )['total'] or 0
+    categories = Category.objects.filter(
+        business=request.user.business,
+        is_active=True,
+    ).order_by("display_order", "name")
+    can_manage = request.user.has_permission("manage_products")
+    financial_visible = can_view_financials(request.user)
 
     return render(request, 'products/list.html', {
         'page_obj': page_obj,
         'form': form,
+        'categories': categories,
         'total_products': total_products,
         'low_stock_count': low_stock_count,
         'out_of_stock_count': out_of_stock_count,
         'total_stock_value': total_stock_value,
+        'can_manage': can_manage,
+        'can_view_financials': financial_visible,
         'title': 'Products',
     })
 
@@ -171,6 +319,13 @@ def product_create_view(request):
             product = form.save(commit=False)
             product.business = request.user.business
             product.created_by = request.user
+            lead_time_days = form.cleaned_data.get("lead_time_days")
+            variants = form.cleaned_data.get("variants", "").strip()
+            product.metadata = {
+                **(product.metadata or {}),
+                "lead_time_days": lead_time_days or 0,
+                "variants": variants,
+            }
             product.save()
             
             # Handle additional images if any
@@ -188,6 +343,8 @@ def product_create_view(request):
             )
             
             messages.success(request, f'Product "{product.name}" created successfully!')
+            if request.POST.get("save_and_add_another"):
+                return redirect("products:create")
             return redirect('products:detail', product_id=product.id)
     else:
         form = ProductForm(
@@ -203,7 +360,6 @@ def product_create_view(request):
 
 @login_required
 @business_required
-@permission_required('manage_products')
 def product_detail_view(request, product_id):
     """View product details."""
     product = get_object_or_404(Product, id=product_id, business=request.user.business)
@@ -236,6 +392,7 @@ def product_detail_view(request, product_id):
             (product.selling_price - product.purchase_price) / product.selling_price * 100
             if product.selling_price else 0
         ),
+        "can_view_financials": can_view_financials(request.user),
         'title': product.name
     })
 
@@ -249,7 +406,15 @@ def product_update_view(request, product_id):
     if request.method == 'POST':
         form = ProductForm(request.POST, request.FILES, instance=product, business=request.user.business)
         if form.is_valid():
-            form.save()
+            product = form.save()
+            lead_time_days = form.cleaned_data.get("lead_time_days")
+            variants = form.cleaned_data.get("variants", "").strip()
+            product.metadata = {
+                **(product.metadata or {}),
+                "lead_time_days": lead_time_days or 0,
+                "variants": variants,
+            }
+            product.save(update_fields=["metadata", "updated_at"])
             
             UserActivity.objects.create(
                 user=request.user,
@@ -295,6 +460,92 @@ def product_delete_view(request, product_id):
     product.delete()
     messages.success(request, f'Product "{product_name}" deleted successfully!')
     return redirect('products:list')
+
+
+@login_required
+@business_required
+@require_POST
+@permission_required('manage_products')
+def product_duplicate_view(request, product_id):
+    product = get_object_or_404(Product, id=product_id, business=request.user.business)
+    duplicate = Product(
+        business=request.user.business,
+        name=f"{product.name} (Copy)",
+        barcode="",
+        category=product.category,
+        purchase_price=product.purchase_price,
+        selling_price=product.selling_price,
+        discount_price=product.discount_price,
+        unit=product.unit,
+        current_stock=0,
+        minimum_stock=product.minimum_stock,
+        maximum_stock=product.maximum_stock,
+        reorder_level=product.reorder_level,
+        reorder_quantity=product.reorder_quantity,
+        supplier_name=product.supplier_name,
+        supplier_contact=product.supplier_contact,
+        supplier_notes=product.supplier_notes,
+        description=product.description,
+        is_active=False,
+        is_taxable=product.is_taxable,
+        created_by=request.user,
+    )
+    duplicate.save()
+    messages.success(request, f'Duplicated "{product.name}" as "{duplicate.name}".')
+    return redirect("products:update", product_id=duplicate.id)
+
+
+@login_required
+@business_required
+@require_POST
+@permission_required('manage_products')
+def product_bulk_action_view(request):
+    action = request.POST.get("action", "")
+    ids = request.POST.getlist("product_ids")
+    products = Product.objects.filter(business=request.user.business, id__in=ids)
+
+    if action == "category":
+        category_id = request.POST.get("category")
+        category = get_object_or_404(Category, id=category_id, business=request.user.business)
+        updated = products.update(category=category)
+        messages.success(request, f"Updated category for {updated} selected products.")
+    elif action == "price":
+        mode = request.POST.get("price_mode")
+        try:
+            amount = Decimal(request.POST.get("price_amount", "0") or "0")
+        except (TypeError, ValueError, InvalidOperation):
+            amount = Decimal("0")
+        updated = 0
+        for product in products:
+            if mode == "percent":
+                product.selling_price = product.selling_price * (Decimal("1") + amount / Decimal("100"))
+            else:
+                product.selling_price = product.selling_price + amount
+            if product.selling_price < 0:
+                product.selling_price = 0
+            product.save(update_fields=["selling_price", "updated_at"])
+            updated += 1
+        messages.success(request, f"Updated selling prices for {updated} selected products.")
+    elif action == "deactivate":
+        updated = products.update(is_active=False, status="INACTIVE")
+        messages.success(request, f"Deactivated {updated} selected products.")
+    elif action == "export":
+        return product_export_view(request)
+    else:
+        messages.error(request, "Please choose a valid bulk action.")
+    return redirect("products:list")
+
+
+@login_required
+@business_required
+@require_POST
+@permission_required('manage_products')
+def product_load_demo_view(request):
+    from retail.demo_seed import seed_retail_demo
+
+    seed_retail_demo(request.user.business.id, force=False)
+    messages.success(request, "Retail demo data loaded.")
+    return redirect("products:list")
 
 @login_required
 @business_required
@@ -380,31 +631,41 @@ def product_bulk_upload_view(request):
 def product_export_view(request):
     """Export products to CSV."""
     products = Product.objects.filter(business=request.user.business)
+    selected_ids = request.GET.getlist("ids")
+    if not selected_ids:
+        selected_ids = request.POST.getlist("product_ids")
+    if selected_ids:
+        products = products.filter(id__in=selected_ids)
+
+    include_cost = can_view_financials(request.user)
     
     # Create CSV response
     response = HttpResponse(content_type='text/csv')
     response['Content-Disposition'] = f'attachment; filename="products_{timezone.now().strftime("%Y%m%d")}.csv"'
     
     writer = csv.writer(response)
-    writer.writerow([
-        'name', 'sku', 'barcode', 'category', 'purchase_price', 'selling_price',
-        'current_stock', 'unit', 'reorder_level', 'supplier_name', 'description'
-    ])
+    header = ['name', 'sku', 'barcode', 'category', 'selling_price',
+              'current_stock', 'unit', 'reorder_level', 'supplier_name', 'description']
+    if include_cost:
+        header.insert(4, 'purchase_price')
+    writer.writerow(header)
     
     for product in products:
-        writer.writerow([
+        row = [
             product.name,
             product.sku,
             product.barcode or '',
             product.category.name if product.category else '',
-            product.purchase_price,
             product.selling_price,
             product.current_stock,
             product.unit,
             product.reorder_level,
             product.supplier_name,
             product.description
-        ])
+        ]
+        if include_cost:
+            row.insert(4, product.purchase_price)
+        writer.writerow(row)
     
     return response
 
@@ -424,12 +685,18 @@ def get_product_by_barcode(request):
             barcode=barcode,
             is_active=True
         )
-        return JsonResponse({
+        data = {
             'id': str(product.id),
             'name': product.name,
             'selling_price': float(product.selling_price),
             'current_stock': product.current_stock,
-        })
+        }
+        if can_view_financials(request.user):
+            data.update({
+                'purchase_price': float(product.purchase_price),
+                'margin_percent': round(float(product.profit_margin), 2),
+            })
+        return JsonResponse(data)
     except Product.DoesNotExist:
         return JsonResponse({'error': 'Product not found'}, status=404)
 

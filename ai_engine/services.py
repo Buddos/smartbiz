@@ -64,6 +64,10 @@ def get_data_quality_flags(business, as_of=None):
         warnings.append(
             _("Cost prices are missing for %(count)s products or sale items.") % {"count": missing_costs}
         )
+    if sales_days < 14:
+        warnings.append(
+            _("Sales history covers only %(count)s of the last 14 days.") % {"count": sales_days}
+        )
     if days_without_sales:
         warnings.append(
             _("No completed sales were recorded on %(count)s days in the last 30 days.") % {

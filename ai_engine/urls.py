@@ -14,4 +14,7 @@ urlpatterns = [
     path("insights/<uuid:insight_id>/data/", views.insight_data_view, name="insight_data"),
     path("recommendations/<uuid:rec_id>/<str:status>/", views.recommendation_status, name="rec_status"),
     path("insights/<uuid:insight_id>/feedback/<str:action>/", views.insight_feedback_view, name="insight_feedback"),
+    path("insights/<uuid:insight_id>/remind/", views.insight_remind_view, name="insight_remind"),
+    path("insights/<uuid:insight_id>/undo-dismiss/", views.insight_undo_dismiss_view, name="insight_undo_dismiss"),
+    path("recommendations/<uuid:rec_id>/outcome/", views.recommendation_outcome_view, name="rec_outcome"),
 ]

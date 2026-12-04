@@ -540,6 +540,7 @@ def _receive_purchase_order(received_order, user, products, today):
         received_order.pk,
     )
     _require_redirect(response, "purchase-order receiving")
+    RetailPurchaseOrder.objects.filter(pk=received_order.pk).update(payment_status="PAID")
     received_at = _aware_at(today - timedelta(days=10), 12)
     RetailPurchaseOrder.objects.filter(pk=received_order.pk).update(
         created_at=received_at,
@@ -661,11 +662,13 @@ def _record_payments(sales, plans, users, business):
         elif plan.get("label") in {"TARGET_OTI", "TARGET_AMINA", "TARGET_MERCY"}:
             due_offsets = {"TARGET_OTI": 3, "TARGET_AMINA": -12, "TARGET_MERCY": -35}
             due_date = timezone.localdate() + timedelta(days=due_offsets[plan["label"]])
-            RetailCreditDue.objects.create(
+            RetailCreditDue.objects.update_or_create(
                 business=business,
                 sale=sale,
-                due_date=due_date,
-                notes="Demo customer credit due date.",
+                defaults={
+                    "due_date": due_date,
+                    "notes": "Demo customer credit due date.",
+                },
             )
         elif plan["payment_method"] == "CREDIT":
             from .views import credit_view
@@ -790,13 +793,13 @@ def _create_expenses(business, user, today):
             name=name,
             defaults={"description": f"Demo {name.lower()} costs."},
         )
-        for name in ("Utilities", "Transport", "Operations", "Licences")
+        for name in ("Utilities", "Transport", "Operations", "Licences", "Rent", "Salary")
     }
     categories = {name: category for name, (category, _) in categories.items()}
     recurring = [
         RecurringExpense.objects.create(
             business=business,
-            category=categories["Operations"],
+            category=categories["Rent"],
             title="Rent",
             amount=Decimal("15000"),
             frequency="MONTHLY",
@@ -808,7 +811,7 @@ def _create_expenses(business, user, today):
         ),
         RecurringExpense.objects.create(
             business=business,
-            category=categories["Operations"],
+            category=categories["Salary"],
             title="Salary",
             amount=Decimal("12000"),
             frequency="MONTHLY",
@@ -822,6 +825,8 @@ def _create_expenses(business, user, today):
     rows = [
         ("Electricity bill - previous period", Decimal("2600"), today - timedelta(days=35), "Utilities"),
         ("Electricity bill - current period", Decimal("3500"), today - timedelta(days=1), "Utilities"),
+        ("Shop rent", Decimal("15000"), today, "Rent"),
+        ("Staff salary", Decimal("12000"), today, "Salary"),
         ("Transport", Decimal("400"), today - timedelta(days=40), "Transport"),
         ("Transport", Decimal("500"), today - timedelta(days=32), "Transport"),
         ("Transport", Decimal("600"), today - timedelta(days=20), "Transport"),

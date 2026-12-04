@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ title }} | {{ user.business.name }}{% endblock %}
+{% block content %}
+<div class="retail-content purchasing-page">
+    <section class="retail-page-heading">
+        <div><p class="retail-eyebrow">Purchasing · {% if order %}Draft {{ order.order_number }}{% else %}New order{% endif %}</p><h1>{{ title }}</h1><p>Add supplier, expected delivery and the products and quantities you need.</p></div>
+        <a class="retail-button retail-button-secondary" href="{% if order %}{% url 'retail:purchase_order_detail' order.pk %}{% else %}{% url 'retail:suppliers' %}{% endif %}">Cancel</a>
+    </section>
+    {% if not suppliers %}
+    <section class="retail-panel"><h2>Add a supplier first</h2><p class="retail-muted">Purchase orders need an active supplier.</p><a class="retail-button retail-button-primary" href="{% url 'retail:suppliers' %}?tab=suppliers">Manage suppliers</a></section>
+    {% else %}
+    <form method="post" class="purchasing-create-form" data-retail-order-form data-suggestions-url="{% url 'retail:purchase_order_suggestions' %}">{% csrf_token %}
+        {% if order_form.non_field_errors %}<div class="purchasing-form-errors">{{ order_form.non_field_errors }}</div>{% endif %}
+        <section class="retail-panel">
+            <div class="retail-section-heading"><div><h2>Order details</h2><p>Choose who is supplying the stock and when you expect it.</p></div></div>
+            <div class="retail-form-grid">
+                {% for field in order_form %}<label>{{ field.label }}{{ field }}{% for error in field.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}</label>{% endfor %}
+            </div>
+        </section>
+        <section class="retail-panel retail-panel-spaced">
+            <div class="retail-section-heading"><div><h2>Products</h2><p>Search by product, SKU or scan a barcode. Unit cost is prefilled from the last supplier price.</p></div><button class="retail-button retail-button-secondary" type="button" data-suggest-low-stock>Suggest from low stock</button></div>
+            <p class="purchasing-suggestion-status" data-suggestion-status aria-live="polite"></p>
+            <label class="purchasing-product-search">Find a product<input type="search" data-product-search placeholder="Search products or SKU" autocomplete="off"></label>
+            {% include "partials/barcode_scanner.html" with scanner_mode="purchase-order" scanner_business_id=user.business_id only %}
+            <div class="retail-order-lines purchasing-order-lines"><h3>Order lines</h3>
+                {{ item_formset.management_form }}
+                {% if item_formset.non_form_errors %}<p class="retail-form-error">{{ item_formset.non_form_errors }}</p>{% endif %}
+                <div data-retail-order-lines>
+                    {% for form in item_formset %}<div class="retail-order-line" data-order-line>
+                        {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+                        {% for field in form.visible_fields %}<label>{{ field.label }}{{ field }}{% for error in field.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}</label>{% endfor %}
+                        {% if form.DELETE %}<label class="retail-delete-line">{{ form.DELETE }} Remove</label>{% endif %}
+                    </div>{% endfor %}
+                </div>
+                <template data-order-empty-form><div class="retail-order-line" data-order-line>{% for field in item_formset.empty_form.visible_fields %}<label>{{ field.label }}{{ field }}{% for error in field.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}</label>{% endfor %}<label class="retail-delete-line"><input type="checkbox" name="items-__prefix__-DELETE" id="id_items-__prefix__-DELETE"> Remove</label></div></template>
+                <button class="retail-button retail-button-secondary" type="button" data-add-order-line>Add another product</button>
+            </div>
+        </section>
+        <div class="purchasing-save-actions">
+            {% if order %}<button class="retail-button retail-button-primary" type="submit" name="submit_status" value="DRAFT">Save draft</button>{% else %}<button class="retail-button retail-button-secondary" type="submit" name="submit_status" value="DRAFT">Save as draft</button><button class="retail-button retail-button-primary" type="submit" name="submit_status" value="SENT">Create and mark sent</button>{% endif %}
+        </div>
+    </form>
+    {{ supplier_prices|json_script:"supplier-price-map" }}
+    {{ default_prices|json_script:"default-price-map" }}
+    {% endif %}
+</div>
+{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/barcode-scanner.css' %}">{% endblock %}
+{% block extra_js %}<script src="{% static 'js/barcode-scanner.js' %}" defer></script><script src="{% static 'js/barcode-workflows.js' %}" defer></script>{% endblock %}

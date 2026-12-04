@@ -8,6 +8,7 @@ from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
+from django.core.cache import cache
 from datetime import datetime, timedelta, date
 import json
 import calendar
@@ -883,23 +884,119 @@ def generate_inventory_insights(business):
 def get_dashboard_data_api(request):
     """Get dashboard data as JSON."""
     business = request.user.business
-    end_date = timezone.now().date()
-    start_date = end_date - timedelta(days=30)
-    
-    data = get_dashboard_data(business, start_date, end_date)
-    
-    # Convert Decimal to float for JSON
-    for key in ['total_revenue', 'average_order_value', 'revenue_growth', 
-                'total_expenses', 'total_profit']:
-        if key in data:
-            data[key] = float(data[key])
-    
-    # Convert querysets to lists
-    data['daily_sales'] = list(data['daily_sales'])
-    data['sales_by_category'] = list(data['sales_by_category'])
-    data['top_products'] = list(data['top_products'])
-    data['payment_methods'] = list(data['payment_methods'])
-    
+    period = request.GET.get("period", "today").lower()
+    if period not in {"today", "week", "month"}:
+        period = "today"
+    end_date = timezone.localdate()
+    if period == "today":
+        start_date = end_date
+    elif period == "week":
+        start_date = end_date - timedelta(days=6)
+    else:
+        start_date = end_date.replace(day=1)
+    cache_key = f"dashboard-api-v2:{business.pk}:{request.user.pk}:{period}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return JsonResponse(cached)
+
+    sales = Sale.objects.filter(
+        business=business,
+        sale_date__date__gte=start_date,
+        sale_date__date__lte=end_date,
+        order_status="COMPLETED",
+    ).exclude(payment_status="REFUNDED")
+    if request.user.role == "STAFF":
+        sales = sales.filter(created_by=request.user)
+
+    revenue = sales.aggregate(total=Sum("total"))["total"] or 0
+    cogs = SaleItem.objects.filter(sale__in=sales).aggregate(
+        total=Sum(F("quantity") * F("cost_price"))
+    )["total"] or 0
+    missing_costs = (
+        Product.objects.filter(business=business, is_active=True, purchase_price__lte=0).exists()
+        or SaleItem.objects.filter(sale__in=sales, cost_price__lte=0).exists()
+    )
+    expenses = Expense.objects.filter(
+        business=business,
+        expense_date__gte=start_date,
+        expense_date__lte=end_date,
+    ).aggregate(total=Sum("amount"))["total"] or 0
+    stock_value = Product.objects.filter(
+        business=business,
+        is_active=True,
+    ).aggregate(total=Sum(F("current_stock") * F("purchase_price")))["total"] or 0
+    owed = Sale.objects.filter(
+        business=business,
+        payment_method="CREDIT",
+        balance_due__gt=0,
+        order_status="COMPLETED",
+    ).exclude(payment_status="REFUNDED").aggregate(total=Sum("balance_due"))["total"] or 0
+    if period == "today":
+        previous_start = start_date - timedelta(days=1)
+        previous_end = start_date - timedelta(days=1)
+    elif period == "week":
+        previous_start = start_date - timedelta(days=7)
+        previous_end = start_date - timedelta(days=1)
+    else:
+        previous_start = (start_date - timedelta(days=1)).replace(day=1)
+        previous_end = start_date - timedelta(days=1)
+    previous_sales = Sale.objects.filter(
+        business=business,
+        sale_date__date__gte=previous_start,
+        sale_date__date__lte=previous_end,
+        order_status="COMPLETED",
+    ).exclude(payment_status="REFUNDED")
+    if request.user.role == "STAFF":
+        previous_sales = previous_sales.filter(created_by=request.user)
+    previous_revenue = previous_sales.aggregate(total=Sum("total"))["total"] or 0
+    revenue_change = (
+        float((revenue - previous_revenue) * 100 / previous_revenue)
+        if previous_revenue else (100.0 if revenue else 0.0)
+    )
+
+    all_period_sales = Sale.objects.filter(
+        business=business,
+        sale_date__date__gte=start_date,
+        sale_date__date__lte=end_date,
+    )
+    if request.user.role == "STAFF":
+        all_period_sales = all_period_sales.filter(created_by=request.user)
+
+    top_products = list(
+        SaleItem.objects.filter(
+            sale__business=business,
+            sale__sale_date__date__gte=start_date,
+            sale__sale_date__date__lte=end_date,
+            sale__order_status="COMPLETED",
+        ).exclude(sale__payment_status="REFUNDED")
+        .values("product__name", "product__sku")
+        .annotate(total_sold=Sum("quantity"), total_revenue=Sum("total"))
+        .order_by("-total_sold", "-total_revenue")[:5]
+    )
+    data = {
+        "period": period,
+        "start_date": str(start_date),
+        "end_date": str(end_date),
+        "total_revenue": float(revenue),
+        "revenue_change": revenue_change,
+        "gross_profit": None if missing_costs else float(revenue - cogs),
+        "missing_costs": missing_costs,
+        "total_expenses": float(expenses),
+        "net": None if missing_costs else float(revenue - cogs - expenses),
+        "stock_value": float(stock_value),
+        "money_owed": float(owed),
+        "sales_breakdown": {
+            "completed": all_period_sales.filter(order_status="COMPLETED").exclude(payment_status="REFUNDED").count(),
+            "credit": all_period_sales.filter(order_status="COMPLETED", payment_method="CREDIT").exclude(payment_status="REFUNDED").count(),
+            "refunds": all_period_sales.filter(Q(payment_status="REFUNDED") | Q(order_status="RETURNED")).count(),
+            "cancelled": all_period_sales.filter(order_status="CANCELLED").count(),
+        },
+        "payment_methods": list(
+            sales.values("payment_method").annotate(total=Sum("total"), count=Count("id")).order_by("-total")
+        ),
+        "top_products": top_products,
+    }
+    cache.set(cache_key, data, 60)
     return JsonResponse(data)
 
 @login_required

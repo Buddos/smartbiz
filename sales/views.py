@@ -41,7 +41,7 @@ from .forms import (
     ReturnForm,
     SaleSearchForm,
 )
-from products.models import Product
+from products.models import Product, Category
 from customers.models import Customer
 from accounts.models import User, UserActivity
 from inventory.models import InventoryTransaction
@@ -57,6 +57,7 @@ from .mpesa import (
 )
 from .mpesa_services import process_c2b_confirmation, process_stk_callback
 from realtime.events import queue_business_event
+from retail.models import RetailCreditDue
 
 
 def _sale_metadata_from_form(form, existing=None):
@@ -70,11 +71,28 @@ def _sale_metadata_from_form(form, existing=None):
 
 @login_required
 @business_required
-@permission_required('record_sales')
 def sale_list_view(request):
     """List sales for the current business with search and filters."""
     business = request.user.business
+    if not (request.user.has_permission("record_sales") or request.user.role == "ACCOUNTANT"):
+        return redirect("dashboard")
     sales = Sale.objects.filter(business=business)
+    if request.user.role == "STAFF":
+        sales = sales.filter(created_by=request.user)
+
+    period = request.GET.get("period", "month")
+    today = timezone.localdate()
+    date_from = request.GET.get("date_from", "")
+    date_to = request.GET.get("date_to", "")
+    if period == "today" and not date_from:
+        date_from = str(today)
+    elif period == "week" and not date_from:
+        date_from = str(today - timedelta(days=6))
+    elif period == "month" and not date_from:
+        date_from = str(today.replace(day=1))
+    if date_to == "" and date_from:
+        date_to = str(today)
+
     form = SaleSearchForm(request.GET or None)
 
     if form.is_valid():
@@ -108,20 +126,67 @@ def sale_list_view(request):
     cashier_id = request.GET.get('cashier', '')
     if cashier_id:
         sales = sales.filter(created_by_id=cashier_id)
+    customer_id = request.GET.get("customer", "")
+    if customer_id:
+        sales = sales.filter(customer_id=customer_id)
     order_status = request.GET.get('order_status', '')
     if order_status:
         sales = sales.filter(order_status=order_status)
+    hour = request.GET.get("hour", "")
+    if hour:
+        try:
+            hour_value = int(hour)
+        except ValueError:
+            messages.error(request, "Choose a valid sale hour.")
+        else:
+            if 0 <= hour_value <= 23:
+                sales = sales.filter(sale_date__hour=hour_value)
+            else:
+                messages.error(request, "Choose a valid sale hour.")
+    weekday = request.GET.get("weekday", "")
+    if weekday:
+        try:
+            weekday_value = int(weekday)
+        except ValueError:
+            messages.error(request, "Choose a valid weekday.")
+        else:
+            if 1 <= weekday_value <= 7:
+                sales = sales.filter(sale_date__week_day=weekday_value)
+            else:
+                messages.error(request, "Choose a valid weekday.")
+
+    tab = request.GET.get("tab", "all")
+    if tab == "unpaid":
+        sales = sales.filter(
+            Q(payment_method="CREDIT", balance_due__gt=0)
+            | Q(payment_status__in=["PENDING", "PARTIAL"])
+        ).exclude(payment_status="REFUNDED")
+    elif tab == "refunds":
+        sales = sales.filter(
+            Q(payment_status="REFUNDED") | Q(order_status="RETURNED") | Q(returns__status="PROCESSED")
+        ).distinct()
+    elif tab == "cancelled":
+        sales = sales.filter(order_status="CANCELLED")
 
     sales = sales.select_related('customer', 'created_by').prefetch_related(
         'sale_items'
     ).order_by('-sale_date')
     page_obj = Paginator(sales, 20).get_page(request.GET.get('page'))
     today_sales = sales.filter(sale_date__date=timezone.localdate())
+    revenue_sales = sales.exclude(
+        Q(payment_status="REFUNDED") | Q(order_status__in=["CANCELLED", "RETURNED"])
+    )
     stats = {
         'total_sales': sales.count(),
         'today_sales': today_sales.count(),
-        'today_revenue': today_sales.aggregate(total=Sum('total'))['total'] or 0,
-        'total_revenue': sales.aggregate(total=Sum('total'))['total'] or 0,
+        'today_revenue': revenue_sales.filter(sale_date__date=timezone.localdate()).aggregate(total=Sum('total'))['total'] or 0,
+        'total_revenue': revenue_sales.aggregate(total=Sum('total'))['total'] or 0,
+        'collected': revenue_sales.aggregate(total=Sum('amount_paid'))['total'] or 0,
+        'outstanding': revenue_sales.filter(payment_method="CREDIT").aggregate(total=Sum('balance_due'))['total'] or 0,
+        'refunds': Payment.objects.filter(
+            sale__in=sales,
+            payment_status="REFUNDED",
+        ).aggregate(total=Sum("amount"))["total"] or 0,
         'average_sale': sales.aggregate(avg=Avg('total'))['avg'] or 0,
         'pending_payments': sales.filter(payment_status='PENDING').count(),
     }
@@ -136,6 +201,14 @@ def sale_list_view(request):
         'cashier_filter': cashier_id,
         'order_status_filter': order_status,
         'order_status_choices': Sale.ORDER_STATUS_CHOICES,
+        'tab': tab,
+        'period': period,
+        'date_from': date_from,
+        'date_to': date_to,
+        'customer_filter': customer_id,
+        'customers': Customer.objects.filter(business=business, is_active=True).order_by("name"),
+        'can_manage': request.user.has_permission("manage_products") or request.user.has_permission("record_sales"),
+        'accountant_readonly': request.user.role == "ACCOUNTANT",
         'title': 'Sales',
     })
 
@@ -150,6 +223,20 @@ def sale_create_view(request):
     if request.method == 'POST':
         form = SaleForm(request.POST, business=business)
         formset = SaleItemFormSet(request.POST, business=business)
+        quick_customer_name = request.POST.get('quick_customer_name', '').strip()
+        quick_customer_phone = request.POST.get('quick_customer_phone', '').strip()
+        if not form.data.get('customer') and quick_customer_name:
+            customer, _ = Customer.objects.get_or_create(
+                business=business,
+                name=quick_customer_name,
+                phone=quick_customer_phone,
+                defaults={'is_active': True},
+            )
+            mutable = request.POST.copy()
+            mutable['customer'] = str(customer.pk)
+            mutable['customer_name'] = customer.name
+            mutable['customer_phone'] = customer.phone
+            form = SaleForm(mutable, business=business)
         manual_mpesa_reference = request.POST.get('transaction_code', '').strip().upper()
         manual_mpesa_duplicate = (
             request.POST.get('payment_method') == 'M-PESA'
@@ -170,6 +257,28 @@ def sale_create_view(request):
             )
 
         if form.is_valid() and formset.is_valid() and not manual_mpesa_duplicate:
+            credit_customer = form.cleaned_data.get('customer')
+            if form.cleaned_data.get('payment_method') == 'CREDIT' and credit_customer:
+                credit_total = sum(
+                    (
+                        item.cleaned_data['quantity'] * item.cleaned_data['unit_price']
+                        for item in formset.forms
+                        if item.cleaned_data and not item.cleaned_data.get('DELETE', False)
+                    ),
+                    Decimal('0'),
+                ) - form.cleaned_data.get('discount', Decimal('0'))
+                outstanding = Sale.objects.filter(
+                    business=business,
+                    customer=credit_customer,
+                    payment_method='CREDIT',
+                    balance_due__gt=0,
+                ).aggregate(total=Sum('balance_due'))['total'] or Decimal('0')
+                if outstanding + credit_total > credit_customer.credit_limit:
+                    form.add_error(
+                        'customer',
+                        f'Credit limit exceeded. Available credit is '
+                        f'{max(Decimal("0"), credit_customer.credit_limit - outstanding):,.2f}.',
+                    )
             with transaction.atomic():
                 requested_quantities = {}
                 for item_form in formset.forms:
@@ -225,11 +334,64 @@ def sale_create_view(request):
                     sale.created_by = request.user
                     sale.metadata = _sale_metadata_from_form(form, sale.metadata)
                     sale.save()
+                    if sale.payment_method == 'CREDIT' and sale.customer_id:
+                        try:
+                            due_days = int(request.POST.get('credit_due_days', '7'))
+                        except (TypeError, ValueError):
+                            due_days = 7
+                        due_days = due_days if due_days in {7, 14, 30} else 7
+                        RetailCreditDue.objects.update_or_create(
+                            sale=sale,
+                            defaults={
+                                'business': business,
+                                'due_date': timezone.localdate() + timedelta(days=due_days),
+                            },
+                        )
                     formset.instance = sale
                     formset.save()
                     sale.recalculate()
 
-                    if sale.payment_method in {'CASH', 'CARD', 'BANK'} and sale.amount_paid == 0:
+                    split_payments_raw = request.POST.get('split_payments', '').strip()
+                    split_payments = []
+                    if split_payments_raw:
+                        try:
+                            split_payments = json.loads(split_payments_raw)
+                        except json.JSONDecodeError:
+                            split_payments = []
+
+                    split_total = Decimal('0')
+                    if isinstance(split_payments, list) and split_payments:
+                        for payment_entry in split_payments:
+                            try:
+                                split_amount = Decimal(str(payment_entry.get('amount', '0')))
+                            except Exception:
+                                split_amount = Decimal('0')
+                            split_method = str(payment_entry.get('method', '')).upper()
+                            if split_amount <= 0 or split_method not in {'CASH', 'M-PESA', 'CARD', 'BANK', 'CREDIT'}:
+                                continue
+                            split_total += split_amount
+                            Payment.objects.create(
+                                sale=sale,
+                                business=business,
+                                amount=split_amount,
+                                payment_method=split_method,
+                                payment_status='PENDING' if split_method in {'M-PESA', 'CREDIT'} else 'COMPLETED',
+                                is_verified=split_method != 'M-PESA',
+                                verification_source='CASHIER',
+                                mpesa_phone=str(payment_entry.get('phone', '')),
+                                mpesa_receipt=str(payment_entry.get('reference', '')),
+                                reference_number=str(payment_entry.get('reference', '')),
+                                receipt_number=sale.sale_number,
+                                notes='Payment recorded during POS checkout.',
+                                created_by=request.user,
+                                payment_date=sale.sale_date,
+                            )
+
+                    if split_total > 0:
+                        sale.amount_paid = split_total
+                        sale.save()
+                        sale.recalculate()
+                    elif sale.payment_method in {'CASH', 'CARD', 'BANK'} and sale.amount_paid == 0:
                         sale.amount_paid = sale.total
                         sale.save()
                         Payment.objects.create(
@@ -307,6 +469,7 @@ def sale_create_view(request):
                         if invoice_mode else f'Sale #{sale.sale_number} created successfully!'
                     )
                     messages.success(request, message)
+                    request.session["pos_success_sale_id"] = str(sale.id)
                     return redirect('sales:detail', sale_id=sale.id)
     else:
         initial = {}
@@ -325,9 +488,52 @@ def sale_create_view(request):
         formset = SaleItemFormSet(business=business)
 
     sale_template = sale_template_for_business(business)
-    quick_products = Product.objects.filter(
-        business=business, is_active=True
-    ).order_by('name')[:24]
+    top_product_ids = (
+        SaleItem.objects.filter(sale__business=business)
+        .values('product_id')
+        .annotate(units=Sum('quantity'))
+        .order_by('-units', 'product_id')[:12]
+    )
+    top_ids = [row['product_id'] for row in top_product_ids]
+    quick_products = list(
+        Product.objects.filter(
+            business=business,
+            is_active=True,
+            pk__in=top_ids,
+        )
+    )
+    quick_products.sort(key=lambda product: top_ids.index(product.pk) if product.pk in top_ids else len(top_ids))
+    if len(quick_products) < 12:
+        existing_ids = {product.pk for product in quick_products}
+        for product in Product.objects.filter(
+            business=business,
+            is_active=True,
+        ).exclude(pk__in=existing_ids).order_by('-created_at')[:12 - len(quick_products)]:
+            quick_products.append(product)
+
+    pos_customers = list(
+        Customer.objects.filter(business=business, is_active=True)
+        .annotate(
+            credit_balance=Sum(
+                'sales__balance_due',
+                filter=Q(
+                    sales__business=business,
+                    sales__payment_method='CREDIT',
+                    sales__balance_due__gt=0,
+                ),
+            ),
+            overdue_balance=Sum(
+                'sales__balance_due',
+                filter=Q(
+                    sales__business=business,
+                    sales__payment_method='CREDIT',
+                    sales__balance_due__gt=0,
+                    sales__retail_credit_due__due_date__lt=timezone.localdate(),
+                ),
+            ),
+        )
+        .order_by('name')
+    )
     return render(request, sale_template['entry_template'], {
         'form': form,
         'formset': formset,
@@ -335,14 +541,32 @@ def sale_create_view(request):
         'invoice_mode': invoice_mode,
         'sale_template': sale_template,
         'quick_products': quick_products,
+        'pos_categories': Category.objects.filter(
+            business=business,
+            is_active=True,
+        ).order_by('display_order', 'name'),
+        'pos_customers': pos_customers,
+        'pos_products': Product.objects.filter(
+            business=business,
+            is_active=True,
+        ).select_related('category').order_by('name'),
+        'can_view_financials': request.user.role in {'OWNER', 'MANAGER', 'ACCOUNTANT'} or request.user.is_superuser,
+        'scanner_mode': 'pos',
+        'scanner_business_id': str(business.pk),
+        'scanner_user_id': str(request.user.pk),
     })
 
 @login_required
 @business_required
-@permission_required('record_sales')
 def sale_detail_view(request, sale_id):
     """View sale details."""
-    sale = get_object_or_404(Sale, id=sale_id, business=request.user.business)
+    sale_queryset = Sale.objects.filter(business=request.user.business)
+    if request.user.role == "STAFF":
+        sale_queryset = sale_queryset.filter(created_by=request.user)
+    if not (request.user.has_permission("record_sales") or request.user.role == "ACCOUNTANT"):
+        return redirect("dashboard")
+    sale = get_object_or_404(sale_queryset, id=sale_id)
+    pos_success = request.session.pop("pos_success_sale_id", None) == str(sale.id)
     items = sale.sale_items.all()
     payments = sale.payments.all()
     business = sale.business
@@ -381,6 +605,12 @@ def sale_detail_view(request, sale_id):
         ).exists(),
         'mpesa_transaction': latest_mpesa_transaction,
         'manual_mpesa_unverified': sale.metadata.get("manual_mpesa_status") == "unverified",
+        'pos_success': pos_success,
+        'drawer_mode': request.GET.get("drawer") == "1",
+        'accountant_readonly': request.user.role == "ACCOUNTANT",
+        'can_manage_sale': request.user.has_permission("record_sales") and request.user.role != "ACCOUNTANT",
+        'can_cancel_sale': request.user.is_superuser or request.user.role in {"OWNER", "MANAGER", "ADMIN"},
+        'can_view_profit': request.user.role in {"OWNER", "MANAGER", "ACCOUNTANT"},
         'title': f'Sale #{sale.sale_number}',
     })
 
@@ -584,6 +814,79 @@ def sale_delete_view(request, sale_id):
         
         messages.success(request, f'Sale #{sale_number} deleted successfully!')
         return redirect('sales:list')
+
+
+@login_required
+@business_required
+@require_POST
+def sale_cancel_view(request, sale_id):
+    """Cancel a sale with manager approval and restore stock."""
+    if not (request.user.is_superuser or request.user.role in {"OWNER", "MANAGER", "ADMIN"}):
+        return JsonResponse({"error": "A manager or owner must approve cancellation."}, status=403)
+    sale = get_object_or_404(Sale.objects.select_for_update(), id=sale_id, business=request.user.business)
+    reason = request.POST.get("reason", "").strip()
+    if not reason:
+        return JsonResponse({"error": "Cancellation reason is required."}, status=400)
+    if sale.order_status == "CANCELLED":
+        return JsonResponse({"error": "This sale is already cancelled."}, status=409)
+
+    with transaction.atomic():
+        restock = request.POST.get("restock", "yes") == "yes"
+        if restock:
+            for item in sale.sale_items.select_related("product"):
+                product = Product.objects.select_for_update().get(
+                    id=item.product_id,
+                    business=request.user.business,
+                )
+                InventoryTransaction.objects.create(
+                    business=request.user.business,
+                    product=product,
+                    transaction_type="RETURN",
+                    quantity=item.quantity,
+                    unit_cost=item.cost_price,
+                    reference_type="SALE_CANCEL",
+                    reference_id=str(sale.pk),
+                    reference_number=sale.sale_number,
+                    notes=f"Stock restored by sale cancellation: {reason}",
+                    status="COMPLETED",
+                    created_by=request.user,
+                )
+        sale.order_status = "CANCELLED"
+        sale.payment_status = "REFUNDED"
+        sale.amount_paid = Decimal("0")
+        sale.balance_due = Decimal("0")
+        metadata = dict(sale.metadata or {})
+        metadata["cancellation"] = {
+            "reason": reason,
+            "approved_by": str(request.user.pk),
+            "restock": restock,
+            "cancelled_at": timezone.now().isoformat(),
+        }
+        sale.metadata = metadata
+        sale.save(update_fields=[
+            "order_status", "payment_status", "amount_paid", "balance_due",
+            "metadata", "updated_at",
+        ])
+        Payment.objects.filter(sale=sale, business=request.user.business).update(
+            payment_status="REFUNDED",
+            notes=f"Refunded due to manager-approved cancellation: {reason}",
+        )
+        UserActivity.objects.create(
+            user=request.user,
+            action="UPDATE",
+            model_name="Sale",
+            object_id=str(sale.id),
+            changes={
+                "action": "cancel",
+                "reason": reason,
+                "restock": restock,
+                "approved_by": request.user.email,
+            },
+            business=request.user.business,
+            ip_address=request.META.get("REMOTE_ADDR"),
+            user_agent=request.META.get("HTTP_USER_AGENT", ""),
+        )
+    return JsonResponse({"success": True, "message": "Sale cancelled and stock handled."})
 
 # === Payment Views ===
 
@@ -1109,6 +1412,8 @@ def payment_receipt_view(request, payment_id):
 def return_create_view(request, sale_id):
     """Process a return for a sale."""
     sale = get_object_or_404(Sale, id=sale_id, business=request.user.business)
+    if request.user.role == "ACCOUNTANT":
+        return redirect("sales:detail", sale_id=sale.id)
     
     if request.method == 'POST':
         form = ReturnForm(request.POST)
@@ -1118,21 +1423,74 @@ def return_create_view(request, sale_id):
                 return_obj.sale = sale
                 return_obj.business = request.user.business
                 return_obj.created_by = request.user
+                return_obj.status = "PROCESSED"
                 return_obj.save()
                 
                 # Update stock
-                items_data = return_obj.items
+                restock = request.POST.get("restock", "yes") == "yes"
+                items_data = return_obj.items if isinstance(return_obj.items, dict) else {}
                 for product_id, quantity in items_data.items():
                     try:
-                        product = Product.objects.get(id=product_id, business=request.user.business)
-                        product.current_stock += quantity
-                        product.save()
-                    except Product.DoesNotExist:
+                        quantity = int(quantity)
+                        item = sale.sale_items.select_related("product").get(product_id=product_id)
+                        quantity = min(max(quantity, 0), item.quantity)
+                        if quantity and restock:
+                            product = Product.objects.select_for_update().get(
+                                id=product_id,
+                                business=request.user.business,
+                            )
+                            InventoryTransaction.objects.create(
+                                business=request.user.business,
+                                product=product,
+                                transaction_type="RETURN",
+                                quantity=quantity,
+                                unit_cost=item.cost_price,
+                                reference_type="SALE_RETURN",
+                                reference_id=str(sale.pk),
+                                reference_number=sale.sale_number,
+                                notes=f"Returned by sale return: {return_obj.reason}",
+                                status="COMPLETED",
+                                created_by=request.user,
+                            )
+                    except (Product.DoesNotExist, SaleItem.DoesNotExist, TypeError, ValueError):
                         pass
                 
                 # Update sale total
-                sale.total -= return_obj.refund_amount
+                refund_amount = min(return_obj.refund_amount, sale.total)
+                sale.total = max(Decimal("0"), sale.total - refund_amount)
+                sale.amount_paid = min(sale.amount_paid, sale.total)
+                sale.balance_due = max(Decimal("0"), sale.total - sale.amount_paid)
+                sale.payment_status = "REFUNDED" if sale.total == 0 else ("PARTIAL" if sale.amount_paid else "PENDING")
+                if refund_amount == return_obj.refund_amount:
+                    sale.order_status = "RETURNED" if sale.total == 0 else sale.order_status
                 sale.save()
+                Payment.objects.create(
+                    sale=sale,
+                    business=request.user.business,
+                    amount=refund_amount,
+                    payment_method=sale.payment_method,
+                    payment_status="REFUNDED",
+                    is_verified=True,
+                    verification_source="CASHIER",
+                    receipt_number=sale.sale_number,
+                    notes=f"Refund processed: {return_obj.reason}",
+                    created_by=request.user,
+                )
+                UserActivity.objects.create(
+                    user=request.user,
+                    action="UPDATE",
+                    model_name="Sale",
+                    object_id=str(sale.id),
+                    changes={
+                        "action": "refund_or_return",
+                        "refund_amount": float(refund_amount),
+                        "restock": restock,
+                        "reason": return_obj.reason,
+                    },
+                    business=request.user.business,
+                    ip_address=request.META.get("REMOTE_ADDR"),
+                    user_agent=request.META.get("HTTP_USER_AGENT", ""),
+                )
                 
                 messages.success(request, f'Return #{return_obj.return_number} processed successfully!')
                 return redirect('sales:detail', sale_id=sale.id)
@@ -1150,6 +1508,62 @@ def return_create_view(request, sale_id):
     })
 
 # === API Views ===
+
+@login_required
+@business_required
+@require_POST
+@permission_required('record_sales')
+def pos_quick_customer_view(request):
+    name = request.POST.get('name', '').strip()
+    phone = request.POST.get('phone', '').strip()
+    if not name:
+        return JsonResponse({'error': 'Customer name is required.'}, status=400)
+    customer, _ = Customer.objects.get_or_create(
+        business=request.user.business,
+        name=name,
+        phone=phone,
+        defaults={'is_active': True},
+    )
+    return JsonResponse({
+        'id': str(customer.pk),
+        'name': customer.name,
+        'phone': customer.phone,
+        'credit_limit': str(customer.credit_limit),
+    })
+
+
+@login_required
+@business_required
+@require_GET
+@permission_required('record_sales')
+def pos_repeat_last_sale_view(request):
+    customer_id = request.GET.get('customer')
+    sales = Sale.objects.filter(
+        business=request.user.business,
+        customer_id=customer_id,
+    ) if customer_id else Sale.objects.filter(
+        business=request.user.business,
+        customer__isnull=True,
+    )
+    sale = sales.order_by('-sale_date').first()
+    if not sale:
+        return JsonResponse({'error': 'No previous sale found.'}, status=404)
+    return JsonResponse({
+        'customer_id': str(sale.customer_id) if sale.customer_id else '',
+        'customer_name': sale.customer_name,
+        'customer_phone': sale.customer_phone,
+        'discount': str(sale.discount),
+        'lines': [
+            {
+                'product_id': str(item.product_id),
+                'name': item.product_name,
+                'quantity': item.quantity,
+                'unit_price': str(item.unit_price),
+            }
+            for item in sale.sale_items.select_related('product')
+        ],
+    })
+
 
 @login_required
 @business_required
@@ -1348,14 +1762,17 @@ def get_sale_by_invoice(request):
 
 @login_required
 @business_required
-@permission_required('record_sales')
 def export_sales_csv(request):
     """Export sales to CSV."""
     business = request.user.business
+    if not (request.user.has_permission("record_sales") or request.user.role == "ACCOUNTANT"):
+        return HttpResponse("Forbidden", status=403)
     date_from = request.GET.get('date_from')
     date_to = request.GET.get('date_to')
     
     sales = Sale.objects.filter(business=business)
+    if request.user.role == "STAFF":
+        sales = sales.filter(created_by=request.user)
     
     if date_from:
         sales = sales.filter(sale_date__date__gte=date_from)

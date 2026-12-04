@@ -1,14 +1,355 @@
 {% extends 'layouts/app.html' %}
 {% block page %}
-<div class="flex justify-between mb-4">
-  <h1 class="text-2xl font-bold text-primary-700">{{ title }}</h1>
-  <a class="btn-primary" href="{% url 'products:create' %}{% if request.GET.from == 'admin' %}?from=admin{% endif %}">Add product</a>
+<style>
+  .products-scroll { scrollbar-width: thin; }
+  .category-panel { transform: translateX(105%); transition: transform .2s ease; }
+  .category-panel.open { transform: translateX(0); }
+  .product-menu { opacity: 0; pointer-events: none; transform: translateY(-4px); transition: .15s ease; }
+  .product-menu-wrap:focus-within .product-menu,
+  .product-menu-wrap:hover .product-menu { opacity: 1; pointer-events: auto; transform: translateY(0); }
+  @media (max-width: 767px) {
+    .desktop-products { display: none; }
+  }
+  @media (min-width: 768px) {
+    .mobile-products { display: none; }
+  }
+</style>
+
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+  <h1 class="text-2xl font-bold text-gray-900">Products</h1>
+  {% if can_manage %}
+  <div class="flex flex-wrap gap-2">
+    <a class="btn-primary inline-flex items-center" href="{% url 'products:create' %}">
+      <i class="fa-solid fa-plus mr-2"></i>Add product
+    </a>
+    <a class="btn-outline" href="{% url 'products:bulk_upload' %}">
+      <i class="fa-solid fa-file-arrow-up mr-2"></i>Import
+    </a>
+    <a class="btn-outline" href="{% url 'products:export' %}">
+      <i class="fa-solid fa-file-arrow-down mr-2"></i>Export
+    </a>
+  </div>
+  {% endif %}
 </div>
-<form method="get" class="card mb-4 grid md:grid-cols-4 gap-3">{{ form.as_p }}<button class="btn-outline">Filter</button></form>
-<p class="text-sm text-gray-600 mb-3">{{ total_products }} products · {{ low_stock_count }} low stock · value KSh {{ total_stock_value }}</p>
-<div class="card">
+
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+  <div class="card p-4">
+    <div class="text-sm text-gray-500">Total products</div>
+    <div class="text-2xl font-bold">{{ total_products }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-sm text-gray-500">Low stock</div>
+    <div class="text-2xl font-bold text-warning-700">{{ low_stock_count }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-sm text-gray-500">Out of stock</div>
+    <div class="text-2xl font-bold text-danger-600">{{ out_of_stock_count }}</div>
+  </div>
+  {% if can_view_financials %}
+  <div class="card p-4">
+    <div class="text-sm text-gray-500">Stock value</div>
+    <div class="text-2xl font-bold">KSh {{ total_stock_value|floatformat:2 }}</div>
+  </div>
+  {% endif %}
+</div>
+
+<form method="get" class="card p-3 mb-4">
+  <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+    <div class="md:col-span-4">
+      <label class="text-xs font-semibold text-gray-600">Search</label>
+      <div class="flex gap-2 mt-1">
+        {{ form.search }}
+        <button type="button" id="scan-search" class="btn-outline px-3" title="Scan barcode">
+          <i class="fa-solid fa-barcode"></i>
+        </button>
+      </div>
+    </div>
+    <div class="md:col-span-2">
+      <label class="text-xs font-semibold text-gray-600">Category</label>
+      <div class="mt-1">{{ form.category }}</div>
+    </div>
+    <div class="md:col-span-2">
+      <label class="text-xs font-semibold text-gray-600">Stock status</label>
+      <div class="mt-1">{{ form.stock_status }}</div>
+    </div>
+    <div class="md:col-span-2">
+      <label class="text-xs font-semibold text-gray-600">Status</label>
+      <div class="mt-1">{{ form.active }}</div>
+    </div>
+    <div class="md:col-span-1">
+      <label class="text-xs font-semibold text-gray-600">Sort</label>
+      <div class="mt-1">{{ form.sort_by }}</div>
+    </div>
+    <button class="btn-outline md:col-span-1 h-10">Filter</button>
+  </div>
+</form>
+
+{% if can_manage %}
+<form id="bulk-form" method="post" action="{% url 'products:bulk_action' %}">
+  {% csrf_token %}
+  <input type="hidden" name="action" id="bulk-action">
+  <div id="bulk-bar" class="hidden card p-3 mb-3 flex flex-wrap items-center gap-2">
+    <strong class="mr-2"><span id="selected-count">0</span> selected</strong>
+    <select name="category" class="input-field max-w-[180px]" id="bulk-category">
+      <option value="">Category</option>
+      {% for category in categories %}<option value="{{ category.id }}">{{ category.name }}</option>{% endfor %}
+    </select>
+    <select name="price_mode" class="input-field max-w-[130px]">
+      <option value="amount">Amount</option>
+      <option value="percent">Percent</option>
+    </select>
+    <input name="price_amount" type="number" step="0.01" class="input-field max-w-[130px]" placeholder="Change">
+    <button type="submit" class="btn-outline" data-bulk="category">Change category</button>
+    <button type="submit" class="btn-outline" data-bulk="price">Change price</button>
+    <button type="submit" class="btn-outline text-danger-600" data-bulk="deactivate">Deactivate</button>
+    <button type="submit" class="btn-outline" data-bulk="export">Export selected</button>
+  </div>
+{% endif %}
+
+<div class="card overflow-hidden desktop-products">
+  {% if page_obj.object_list %}
+  <div class="overflow-x-auto">
+    <table class="w-full">
+      <thead class="bg-gray-50 text-left text-xs uppercase text-gray-500">
+        <tr>
+          {% if can_manage %}<th class="px-4 py-3"><input type="checkbox" id="select-all"></th>{% endif %}
+          <th class="px-3 py-3">Product</th>
+          <th class="px-3 py-3">Category</th>
+          <th class="px-3 py-3">Selling price</th>
+          <th class="px-3 py-3">Stock</th>
+          {% if can_view_financials %}<th class="px-3 py-3">Margin</th>{% endif %}
+          <th class="px-3 py-3 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y">
+        {% for p in page_obj %}
+        <tr class="{% if not p.is_active %}opacity-60{% endif %}">
+          {% if can_manage %}<td class="px-4 py-3"><input type="checkbox" name="product_ids" value="{{ p.id }}" class="product-check"></td>{% endif %}
+          <td class="px-3 py-3">
+            <div class="flex items-center gap-3">
+              {% if p.image %}
+              <img src="{{ p.image.url }}" alt="{{ p.name }}" class="w-12 h-12 rounded-lg object-cover border">
+              {% else %}
+              <div class="w-12 h-12 rounded-lg bg-gray-100 border flex items-center justify-center text-gray-400">
+                <i class="fa-solid fa-box"></i>
+              </div>
+              {% endif %}
+              <div>
+                <a class="font-semibold text-primary-700" href="{% url 'products:detail' p.id %}">{{ p.name }}</a>
+                <div class="text-xs text-gray-500 font-mono">{{ p.sku }}</div>
+              </div>
+            </div>
+          </td>
+          <td class="px-3 py-3 text-sm">{{ p.category.name|default:"Uncategorized" }}</td>
+          <td class="px-3 py-3 font-semibold">KSh {{ p.selling_price|floatformat:2 }}</td>
+          <td class="px-3 py-3">
+            <div class="text-sm">{{ p.current_stock }} {{ p.unit }}</div>
+            {% if p.is_out_of_stock %}
+            <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-danger-100 text-danger-700">Out</span>
+            {% elif p.is_low_stock %}
+            <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-warning-100 text-warning-700">Low</span>
+            {% else %}
+            <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-success-100 text-success-700">In stock</span>
+            {% endif %}
+          </td>
+          {% if can_view_financials %}
+          <td class="px-3 py-3">{{ p.profit_margin|floatformat:1 }}%</td>
+          {% endif %}
+          <td class="px-3 py-3 text-right">
+            {% if can_manage %}
+            <div class="product-menu-wrap relative inline-block">
+              <button type="button" class="px-3 py-2 text-gray-500" aria-label="Product actions">
+                <i class="fa-solid fa-ellipsis"></i>
+              </button>
+              <div class="product-menu absolute right-0 top-full z-20 w-44 rounded-lg border bg-white py-1 text-left shadow-lg">
+                <a class="block px-3 py-2 hover:bg-gray-50" href="{% url 'products:update' p.id %}">Edit</a>
+                <form method="post" action="{% url 'products:duplicate' p.id %}">{% csrf_token %}
+                  <button class="w-full px-3 py-2 text-left hover:bg-gray-50">Duplicate</button>
+                </form>
+                <button type="button" class="w-full px-3 py-2 text-left hover:bg-gray-50 adjust-stock" data-product="{{ p.id }}">Adjust stock</button>
+                <form method="post" action="{% url 'products:bulk_action' %}">{% csrf_token %}
+                  <input type="hidden" name="action" value="deactivate">
+                  <input type="hidden" name="product_ids" value="{{ p.id }}">
+                  <button class="w-full px-3 py-2 text-left text-danger-600 hover:bg-gray-50">
+                    {% if p.is_active %}Deactivate{% else %}Activate{% endif %}
+                  </button>
+                </form>
+              </div>
+            </div>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="py-14 text-center">
+    <div class="w-14 h-14 mx-auto rounded-full bg-primary-50 text-primary-700 flex items-center justify-center mb-3">
+      <i class="fa-solid fa-box-open text-xl"></i>
+    </div>
+    <h2 class="text-lg font-bold">No products yet</h2>
+    <p class="text-gray-500 mt-1">Add your first product or start with sample retail data.</p>
+    {% if can_manage %}
+    <div class="mt-4 flex justify-center gap-2 flex-wrap">
+      <a class="btn-primary" href="{% url 'products:create' %}">Add</a>
+      <a class="btn-outline" href="{% url 'products:bulk_upload' %}">Import</a>
+      <form method="post" action="{% url 'products:load_demo' %}">
+        {% csrf_token %}<button class="btn-outline">Load demo data</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+<div class="mobile-products space-y-3">
   {% for p in page_obj %}
-  <p class="py-2 border-b text-sm"><a class="text-primary-700" href="{% url 'products:detail' p.id %}{% if request.GET.from == 'admin' %}?from=admin{% endif %}">{{ p.name }}</a> · {{ p.current_stock }} {{ p.unit }} · KSh {{ p.selling_price }}</p>
-  {% empty %}<p class="text-gray-500">No products yet.</p>{% endfor %}
+  <div class="card p-4">
+    <div class="flex items-start gap-3">
+      {% if p.image %}
+      <img src="{{ p.image.url }}" alt="{{ p.name }}" class="w-14 h-14 rounded-lg object-cover border">
+      {% else %}
+      <div class="w-14 h-14 rounded-lg bg-gray-100 border flex items-center justify-center text-gray-400"><i class="fa-solid fa-box"></i></div>
+      {% endif %}
+      <div class="flex-1 min-w-0">
+        <a class="font-semibold text-primary-700" href="{% url 'products:detail' p.id %}">{{ p.name }}</a>
+        <div class="text-xs text-gray-500 font-mono">{{ p.sku }}</div>
+        <div class="mt-1 font-bold">KSh {{ p.selling_price|floatformat:2 }}</div>
+        {% if p.is_out_of_stock %}
+        <span class="text-xs px-2 py-0.5 rounded-full bg-danger-100 text-danger-700">Out</span>
+        {% elif p.is_low_stock %}
+        <span class="text-xs px-2 py-0.5 rounded-full bg-warning-100 text-warning-700">Low · {{ p.current_stock }}</span>
+        {% else %}
+        <span class="text-xs px-2 py-0.5 rounded-full bg-success-100 text-success-700">In stock · {{ p.current_stock }}</span>
+        {% endif %}
+      </div>
+    </div>
+    {% if can_manage %}
+    <div class="grid grid-cols-2 gap-2 mt-3">
+      <a class="btn-outline text-center" href="{% url 'products:update' p.id %}">Edit price</a>
+      <button type="button" class="btn-outline adjust-stock" data-product="{{ p.id }}">Add stock</button>
+    </div>
+    {% endif %}
+  </div>
+  {% empty %}
+  {% endfor %}
 </div>
+
+{% if can_manage %}</form>{% endif %}
+
+{% if page_obj.paginator.num_pages > 1 %}
+<div class="flex justify-center gap-2 mt-4">
+  {% if page_obj.has_previous %}<a class="btn-outline" href="?page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+  <span class="px-3 py-2 text-sm">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+  {% if page_obj.has_next %}<a class="btn-outline" href="?page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+  {% endif %}
+</div>
+
+{% if can_manage %}
+<button id="open-categories" type="button" class="fixed right-4 bottom-4 rounded-full bg-primary-700 text-white w-12 h-12 shadow-lg" title="Manage categories">
+  <i class="fa-solid fa-tags"></i>
+</button>
+<aside id="category-panel" class="category-panel fixed right-0 top-0 z-40 h-full w-[340px] max-w-[92vw] bg-white shadow-2xl p-5">
+  <div class="flex items-center justify-between mb-4">
+    <h2 class="text-lg font-bold">Manage categories</h2>
+    <button id="close-categories" type="button" class="text-gray-500"><i class="fa-solid fa-xmark"></i></button>
+  </div>
+  <form id="quick-category-form" class="flex gap-2">
+    {% csrf_token %}
+    <input name="name" class="input-field flex-1" placeholder="New category" required>
+    <button class="btn-primary">Add</button>
+  </form>
+  <div id="category-list" class="mt-4 space-y-2">
+    {% for category in categories %}
+    <div draggable="true" class="flex items-center justify-between rounded-lg border px-3 py-2" data-category="{{ category.id }}">
+      <span>{{ category.name }}</span>
+      <a class="text-sm text-primary-700" href="{% url 'products:category_update' category.id %}">Rename</a>
+    </div>
+    {% endfor %}
+  </div>
+  <form id="merge-category-form" class="mt-5 border-t pt-4">
+    <div class="text-sm font-semibold mb-2">Merge categories</div>
+    <select name="source" class="input-field w-full mb-2" required>
+      <option value="">Move from</option>{% for category in categories %}<option value="{{ category.id }}">{{ category.name }}</option>{% endfor %}
+    </select>
+    <select name="target" class="input-field w-full" required>
+      <option value="">Into</option>{% for category in categories %}<option value="{{ category.id }}">{{ category.name }}</option>{% endfor %}
+    </select>
+    <button class="btn-outline w-full mt-2">Merge</button>
+  </form>
+</aside>
+{% endif %}
+
+<script>
+(() => {
+  const bulkBar = document.getElementById('bulk-bar');
+  const checks = [...document.querySelectorAll('.product-check')];
+  const selectAll = document.getElementById('select-all');
+  function refreshBulk() {
+    const count = checks.filter(c => c.checked).length;
+    if (bulkBar) bulkBar.classList.toggle('hidden', count === 0);
+    const countEl = document.getElementById('selected-count');
+    if (countEl) countEl.textContent = count;
+  }
+  checks.forEach(c => c.addEventListener('change', refreshBulk));
+  if (selectAll) selectAll.addEventListener('change', () => {
+    checks.forEach(c => c.checked = selectAll.checked);
+    refreshBulk();
+  });
+  document.querySelectorAll('[data-bulk]').forEach(button => button.addEventListener('click', () => {
+    document.getElementById('bulk-action').value = button.dataset.bulk;
+  }));
+
+  document.querySelectorAll('.adjust-stock').forEach(button => button.addEventListener('click', async () => {
+    const quantity = prompt('Enter stock quantity to add:');
+    if (!quantity) return;
+    const body = new URLSearchParams();
+    body.set('product_id', button.dataset.product);
+    body.set('quantity', quantity);
+    body.set('action', 'add');
+    const response = await fetch("{% url 'products:api_update_stock' %}", {method:'POST', headers:{'X-CSRFToken':'{{ csrf_token }}'}, body});
+    if (response.ok) location.reload();
+  }));
+
+  document.getElementById('scan-search')?.addEventListener('click', () => {
+    const barcode = prompt('Scan or enter barcode');
+    if (barcode) {
+      document.querySelector('[name="search"]').value = barcode;
+      document.querySelector('form.card.mb-4')?.requestSubmit();
+    }
+  });
+
+  const panel = document.getElementById('category-panel');
+  document.getElementById('open-categories')?.addEventListener('click', () => panel?.classList.add('open'));
+  document.getElementById('close-categories')?.addEventListener('click', () => panel?.classList.remove('open'));
+
+  document.getElementById('quick-category-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const response = await fetch("{% url 'products:category_quick_create' %}", {
+      method:'POST', headers:{'X-CSRFToken':'{{ csrf_token }}'}, body:new URLSearchParams(new FormData(form))
+    });
+    if (response.ok) location.reload();
+  });
+  document.getElementById('merge-category-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const response = await fetch("{% url 'products:category_merge' %}", {
+      method:'POST', headers:{'X-CSRFToken':'{{ csrf_token }}'}, body:new URLSearchParams(new FormData(event.currentTarget))
+    });
+    if (response.ok) location.reload();
+  });
+
+  const categoryList = document.getElementById('category-list');
+  categoryList?.addEventListener('dragend', async () => {
+    const body = new URLSearchParams();
+    [...categoryList.querySelectorAll('[data-category]')].forEach(item => body.append('category_ids', item.dataset.category));
+    await fetch("{% url 'products:category_reorder' %}", {
+      method:'POST',
+      headers:{'X-CSRFToken':'{{ csrf_token }}'},
+      body
+    });
+  });
+})();
+</script>
 {% endblock %}

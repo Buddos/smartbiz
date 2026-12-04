@@ -27,6 +27,8 @@ from .models import (
     RetailCreditDue,
     RetailPurchaseOrder,
     RetailPurchaseOrderItem,
+    RetailPurchaseOrderReceipt,
+    RetailPurchaseOrderReceiptItem,
     RetailSupplier,
 )
 
@@ -40,6 +42,8 @@ def tracked_model_queries(business):
         (RetailSupplier, {"business": business}),
         (RetailPurchaseOrder, {"business": business}),
         (RetailPurchaseOrderItem, {"order__business": business}),
+        (RetailPurchaseOrderReceipt, {"order__business": business}),
+        (RetailPurchaseOrderReceiptItem, {"receipt__order__business": business}),
         (RetailCreditDue, {"business": business}),
         (CashDrawerSession, {"business": business}),
         (CashDrawerPayout, {"session__business": business}),
@@ -233,6 +237,8 @@ def clear_demo_data(business):
     _assert_demo_objects_are_not_used_by_real_records(business, records)
 
     delete_order = {
+        "retailpurchaseorderreceiptitem": 5,
+        "retailpurchaseorderreceipt": 6,
         "retailpurchaseorderitem": 10,
         "return": 10,
         "payment": 10,

@@ -11,4 +11,5 @@ urlpatterns = [
     path("<uuid:customer_id>/", views.customer_detail_view, name="detail"),
     path("<uuid:customer_id>/update/", views.customer_update_view, name="update"),
     path("<uuid:customer_id>/delete/", views.customer_delete_view, name="delete"),
+    path("<uuid:customer_id>/payment/", views.customer_record_payment_view, name="record_payment"),
 ]

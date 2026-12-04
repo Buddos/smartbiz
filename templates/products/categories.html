@@ -1,5 +1,252 @@
 {% extends 'layouts/app.html' %}
+{% block extra_css %}
+<style>
+  .category-card.dragging { opacity:.55; }
+  .category-card { transition:.15s ease; }
+  .category-card:hover { border-color:#80d4be; transform:translateY(-1px); }
+  @media (max-width:640px) {
+    .category-grid { grid-template-columns:1fr; }
+  }
+</style>
+{% endblock %}
 {% block page %}
-<div class="flex justify-between mb-4"><h1 class="text-2xl font-bold text-primary-700">{{ title }}</h1><a class="btn-primary" href="{% url 'products:category_create' %}">Add category</a></div>
-<div class="card">{% for c in categories %}<p class="py-2 border-b">{{ c.name }}</p>{% empty %}<p class="text-gray-500">No categories.</p>{% endfor %}</div>
+<div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+  <h1 class="text-2xl font-bold text-gray-900">Categories</h1>
+  {% if can_manage %}
+  <button type="button" id="open-category-add" class="btn-primary">
+    <i class="fas fa-plus mr-2"></i>Add category
+  </button>
+  {% endif %}
+</div>
+
+{% if can_manage %}
+<form id="category-quick-add" class="retail-panel mb-5 hidden p-4">
+  {% csrf_token %}
+  <div class="grid gap-3 md:grid-cols-[1fr_150px_150px_auto]">
+    <div>
+      <label class="mb-1 block text-xs font-semibold text-gray-600">Name</label>
+      <input name="name" class="input-field w-full" placeholder="Category name" required>
+    </div>
+    <div>
+      <label class="mb-1 block text-xs font-semibold text-gray-600">Colour</label>
+      <input name="color" type="color" value="#0f6e56" class="input-field h-[42px] w-full p-1">
+    </div>
+    <div>
+      <label class="mb-1 block text-xs font-semibold text-gray-600">Icon</label>
+      <select name="icon" class="input-field w-full">
+        <option value="fa-box">Box</option>
+        <option value="fa-bottle-water">Bottle</option>
+        <option value="fa-broom">Cleaning</option>
+        <option value="fa-burger">Food</option>
+        <option value="fa-cubes">General</option>
+        <option value="fa-soap">Personal care</option>
+      </select>
+    </div>
+    <div class="flex items-end gap-2">
+      <button class="btn-primary">Add</button>
+      <button type="button" id="close-category-add" class="btn-outline">Cancel</button>
+    </div>
+  </div>
+</form>
+{% endif %}
+
+{% if categories %}
+<div id="category-grid" class="category-grid grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+  {% for category in categories %}
+  <article class="category-card retail-panel p-4" draggable="{% if can_manage %}true{% else %}false{% endif %}" data-category-id="{{ category.id }}">
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex min-w-0 items-center gap-3">
+        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white" style="background:{% if category.color %}{{ category.color }}{% else %}#0f6e56{% endif %}">
+          <i class="fas {% if category.icon %}{{ category.icon }}{% else %}fa-box{% endif %}"></i>
+        </span>
+        <div class="min-w-0">
+          <h2 class="category-name truncate font-bold">{{ category.name }}</h2>
+          <p class="text-sm text-gray-500">{{ category.product_count_cached }} product{{ category.product_count_cached|pluralize }}</p>
+        </div>
+      </div>
+      {% if can_manage %}
+      <button type="button" class="category-menu-button px-2 text-gray-500" aria-label="Category actions">
+        <i class="fas fa-ellipsis"></i>
+      </button>
+      {% endif %}
+    </div>
+
+    {% if can_view_stock_value %}
+    <div class="mt-4 border-t pt-3">
+      <span class="text-xs text-gray-500">Stock value</span>
+      <strong class="block">KES {{ category.stock_value_cached|floatformat:2 }}</strong>
+    </div>
+    {% endif %}
+
+    <div class="mt-4 flex items-center justify-between gap-2">
+      <a class="text-sm font-bold text-primary-700" href="{% url 'products:list' %}?category={{ category.id }}">View products <i class="fas fa-arrow-right ml-1"></i></a>
+      {% if can_manage %}
+      <div class="flex gap-1">
+        <button type="button" class="category-up btn-outline px-2" title="Move up" aria-label="Move up"><i class="fas fa-arrow-up"></i></button>
+        <button type="button" class="category-down btn-outline px-2" title="Move down" aria-label="Move down"><i class="fas fa-arrow-down"></i></button>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if can_manage %}
+    <div class="category-actions mt-3 hidden border-t pt-3">
+      <button type="button" class="category-rename text-sm font-semibold text-primary-700" data-name="{{ category.name }}">Rename</button>
+      <button type="button" class="category-merge ml-3 text-sm font-semibold text-primary-700">Merge</button>
+      <button type="button" class="category-delete ml-3 text-sm font-semibold text-danger-600">Delete</button>
+    </div>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<section class="retail-panel py-14 text-center">
+  <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary-50 text-primary-700">
+    <i class="fas fa-tags text-xl"></i>
+  </div>
+  <h2 class="mt-4 text-xl font-bold">Group your products so they are easy to find</h2>
+  {% if can_manage %}
+  <p class="mt-1 text-sm text-gray-500">Create categories now or start with the retail template.</p>
+  <div class="mt-5 flex justify-center gap-2">
+    <button type="button" id="empty-add-category" class="btn-primary">Create category</button>
+    <button type="button" id="create-retail-template" class="btn-outline">Use retail template</button>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+<div id="merge-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/30 p-4">
+  <div class="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl">
+    <h2 class="text-lg font-bold">Merge category</h2>
+    <p class="mt-1 text-sm text-gray-500">Move all products and delete the source category.</p>
+    <select id="merge-target" class="input-field mt-3 w-full">
+      <option value="">Choose target category</option>
+      {% for category in categories %}<option value="{{ category.id }}">{{ category.name }}</option>{% endfor %}
+    </select>
+    <div class="mt-4 flex gap-2">
+      <button type="button" id="confirm-merge" class="btn-primary flex-1">Merge</button>
+      <button type="button" id="close-merge" class="btn-outline flex-1">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const csrf = '{{ csrf_token }}';
+  const grid = document.getElementById('category-grid');
+  const addForm = document.getElementById('category-quick-add');
+
+  document.getElementById('open-category-add')?.addEventListener('click', () => addForm?.classList.remove('hidden'));
+  document.getElementById('empty-add-category')?.addEventListener('click', () => addForm?.classList.remove('hidden'));
+  document.getElementById('close-category-add')?.addEventListener('click', () => addForm?.classList.add('hidden'));
+
+  addForm?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const response = await fetch("{% url 'products:category_quick_create' %}", {
+      method:'POST',
+      headers:{'X-CSRFToken':csrf},
+      body:new URLSearchParams(new FormData(addForm)),
+    });
+    if (response.ok) location.reload();
+  });
+
+  document.getElementById('create-retail-template')?.addEventListener('click', async () => {
+    const response = await fetch("{% url 'products:category_template' %}", {
+      method:'POST',
+      headers:{'X-CSRFToken':csrf},
+    });
+    if (response.ok) location.reload();
+  });
+
+  async function saveOrder() {
+    const body = new URLSearchParams();
+    [...document.querySelectorAll('.category-card')].forEach(card => body.append('category_ids', card.dataset.categoryId));
+    await fetch("{% url 'products:category_reorder' %}", {
+      method:'POST',
+      headers:{'X-CSRFToken':csrf},
+      body,
+    });
+  }
+
+  document.querySelectorAll('.category-menu-button').forEach(button => button.addEventListener('click', () => {
+    const actions = button.closest('.category-card').querySelector('.category-actions');
+    actions.classList.toggle('hidden');
+  }));
+
+  document.querySelectorAll('.category-rename').forEach(button => button.addEventListener('click', async () => {
+    const card = button.closest('.category-card');
+    const name = prompt('Rename category', button.dataset.name);
+    if (!name || name.trim() === button.dataset.name) return;
+    const response = await fetch("{% url 'products:categories' %}" + card.dataset.categoryId + "/rename/", {
+      method:'POST',
+      headers:{'X-CSRFToken':csrf},
+      body:new URLSearchParams({name:name.trim()}),
+    });
+    if (response.ok) location.reload();
+    else alert((await response.json()).error || 'Could not rename category.');
+  }));
+
+  let mergeSource = null;
+  const mergeModal = document.getElementById('merge-modal');
+  document.querySelectorAll('.category-merge').forEach(button => button.addEventListener('click', () => {
+    mergeSource = button.closest('.category-card').dataset.categoryId;
+    mergeModal.classList.remove('hidden');
+    mergeModal.classList.add('flex');
+  }));
+  document.getElementById('close-merge')?.addEventListener('click', () => {
+    mergeModal.classList.add('hidden');
+    mergeModal.classList.remove('flex');
+  });
+  document.getElementById('confirm-merge')?.addEventListener('click', async () => {
+    const target = document.getElementById('merge-target').value;
+    if (!target) return alert('Choose a target category.');
+    const response = await fetch("{% url 'products:category_merge' %}", {
+      method:'POST',
+      headers:{'X-CSRFToken':csrf},
+      body:new URLSearchParams({source:mergeSource,target}),
+    });
+    const data = await response.json();
+    if (response.ok) location.reload();
+    else alert(data.error || 'Could not merge categories.');
+  });
+
+  document.querySelectorAll('.category-delete').forEach(button => button.addEventListener('click', async () => {
+    const card = button.closest('.category-card');
+    const name = card.querySelector('.category-name').textContent.trim();
+    if (!confirm(`Delete "${name}"?\n\nThis category can only be deleted if it has no products. Otherwise, merge or move products first.`)) return;
+    const response = await fetch("{% url 'products:categories' %}" + card.dataset.categoryId + "/delete/", {
+      method:'POST',
+      headers:{'X-CSRFToken':csrf,'Accept':'application/json'},
+    });
+    if (response.ok) location.reload();
+    else {
+      const data = await response.json();
+      alert(data.error || 'Could not delete category.');
+    }
+  }));
+
+  function moveCard(card, offset) {
+    const sibling = offset < 0 ? card.previousElementSibling : card.nextElementSibling;
+    if (!sibling) return;
+    if (offset < 0) grid.insertBefore(card, sibling);
+    else grid.insertBefore(sibling, card);
+    saveOrder();
+  }
+  document.querySelectorAll('.category-up').forEach(button => button.addEventListener('click', () => moveCard(button.closest('.category-card'), -1)));
+  document.querySelectorAll('.category-down').forEach(button => button.addEventListener('click', () => moveCard(button.closest('.category-card'), 1)));
+
+  let dragged = null;
+  document.querySelectorAll('.category-card[draggable="true"]').forEach(card => {
+    card.addEventListener('dragstart', () => { dragged = card; card.classList.add('dragging'); });
+    card.addEventListener('dragend', () => { card.classList.remove('dragging'); dragged = null; saveOrder(); });
+    card.addEventListener('dragover', event => event.preventDefault());
+    card.addEventListener('drop', event => {
+      event.preventDefault();
+      if (!dragged || dragged === card) return;
+      const cards = [...grid.children];
+      if (cards.indexOf(dragged) < cards.indexOf(card)) card.after(dragged);
+      else card.before(dragged);
+    });
+  });
+})();
+</script>
 {% endblock %}

@@ -1,14 +1,16 @@
 from django.urls import path
+from .explorer import analytics_explorer_view
 from . import views
 
 app_name = 'analytics'
 
 urlpatterns = [
-    # Analytics Pages
-    path('sales/', views.sales_analytics_view, name='sales'),
-    path('products/', views.product_analytics_view, name='products'),
-    path('customers/', views.customer_analytics_view, name='customers'),
-    path('financial/', views.financial_analytics_view, name='financial'),
+    # Analytics exploration
+    path('', analytics_explorer_view, name='home'),
+    path('sales/', analytics_explorer_view, {'initial_tab': 'sales'}, name='sales'),
+    path('products/', analytics_explorer_view, {'initial_tab': 'products'}, name='products'),
+    path('customers/', analytics_explorer_view, {'initial_tab': 'customers'}, name='customers'),
+    path('financial/', analytics_explorer_view, {'initial_tab': 'financial'}, name='financial'),
     
     # Insights
     path('generate-insights/', views.generate_insights_view, name='generate_insights'),

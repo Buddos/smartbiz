@@ -46,6 +46,9 @@ class AIInsight(models.Model):
     status = models.CharField(max_length=20, default="active")
     delivery_band = models.CharField(max_length=20, default="background")
     expires_at = models.DateTimeField(null=True, blank=True)
+    remind_at = models.DateTimeField(null=True, blank=True)
+    dismissed_reason = models.CharField(max_length=20, blank=True)
+    dismissed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -72,6 +75,11 @@ class AIRecommendation(models.Model):
         ("DISMISSED", "Dismissed"),
         ("DONE", "Done"),
     ]
+    OUTCOMES = [
+        ("YES", "Yes"),
+        ("NO", "No"),
+        ("NOT_SURE", "Not sure"),
+    ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="ai_recommendations")
@@ -80,6 +88,16 @@ class AIRecommendation(models.Model):
     suggestion = models.TextField()
     priority = models.CharField(max_length=10, choices=PRIORITY, default="MEDIUM")
     status = models.CharField(max_length=12, choices=STATUS, default="OPEN")
+    due_date = models.DateField(null=True, blank=True)
+    owner = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ai_recommendations",
+    )
+    outcome = models.CharField(max_length=10, choices=OUTCOMES, blank=True)
+    outcome_note = models.TextField(blank=True)
     related_insight = models.ForeignKey(
         AIInsight, on_delete=models.SET_NULL, null=True, blank=True, related_name="recommendations"
     )

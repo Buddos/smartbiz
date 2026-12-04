@@ -1,0 +1,604 @@
+{% extends 'layouts/app.html' %}
+{% block extra_css %}
+<style>
+  .pos-shell { min-height: calc(100vh - 48px); }
+  .pos-search:focus { box-shadow: 0 0 0 3px rgba(15,110,86,.12); }
+  .pos-chip.active { background:#0f6e56; color:#fff; border-color:#0f6e56; }
+  .pos-stock-low { background:#fef3c7; color:#92400e; }
+  .pos-stock-out { background:#fee2e2; color:#991b1b; }
+  .pos-stock-in { background:#dcfce7; color:#166534; }
+  .pos-payment-method.active { border-color:#0f6e56; background:#effaf6; color:#0f6e56; }
+  .pos-cart-list { max-height: calc(100vh - 390px); overflow-y:auto; }
+  body.pos-focus .retail-sidebar { display:none !important; }
+  body.pos-focus .retail-workspace { margin-left:0 !important; }
+  @media (min-width:768px) {
+    .pos-mobile-bar { display:none; }
+  }
+  @media (max-width:767px) {
+    .pos-desktop-cart { display:none; }
+    .pos-mobile-bar { display:flex; }
+    .pos-product-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  }
+</style>
+{% endblock %}
+{% block page %}
+<form id="pos-sale-form" method="post" class="pos-shell" novalidate>
+  <div hidden data-offline-sales-panel data-offline-checkout>
+    View pending sales
+    <div data-offline-status></div>
+    <div data-offline-cart></div>
+    <div data-offline-total></div>
+    <div data-offline-currency></div>
+    <div data-offline-products></div>
+    <input data-offline-discount value="0">
+    <select data-offline-customer></select>
+    <select data-offline-payment><option value="CASH">Cash</option></select>
+    <div data-offline-branch-control hidden><select data-offline-branch></select></div>
+    <div data-offline-credit-warning></div>
+  </div>
+  {% csrf_token %}
+  {{ formset.management_form }}
+  <input type="hidden" name="customer" id="pos-customer-id" value="">
+  <input type="hidden" name="customer_name" id="pos-customer-name" value="Walk-in Customer">
+  <input type="hidden" name="customer_phone" id="pos-customer-phone" value="">
+  <input type="hidden" name="customer_email" id="pos-customer-email" value="">
+  <input type="hidden" name="payment_method" id="pos-payment-method" value="CASH">
+  <input type="hidden" name="discount" id="pos-discount" value="0">
+  <input type="hidden" name="notes" id="pos-notes" value="">
+  <input type="hidden" name="transaction_code" id="pos-mpesa-reference" value="">
+  <input type="hidden" name="split_payments" id="pos-split-payments" value="">
+  <input type="hidden" name="credit_due_days" id="pos-credit-due-days" value="7">
+  <input type="hidden" name="quick_customer_name" id="pos-quick-customer-name" value="">
+  <input type="hidden" name="quick_customer_phone" id="pos-quick-customer-phone" value="">
+  <input type="hidden" name="manager_discount_pin" id="pos-manager-discount-pin" value="">
+
+  <div class="mb-4 flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-gray-900">Point of Sale</h1>
+      <p class="text-sm text-gray-500">Fast retail checkout</p>
+    </div>
+    <div class="flex gap-2">
+      <button type="button" id="hold-sale" class="btn-outline"><i class="fa-solid fa-pause mr-2"></i>Hold</button>
+      <button type="button" id="resume-sale" class="btn-outline"><i class="fa-solid fa-play mr-2"></i>Resume</button>
+      <button type="button" id="focus-mode" class="btn-outline"><i class="fa-solid fa-expand mr-2"></i>Focus mode</button>
+      <button type="button" id="keyboard-help" class="btn-outline" title="Keyboard shortcuts">?</button>
+    </div>
+  </div>
+
+  <div class="grid md:grid-cols-[3fr_2fr] gap-4">
+    <section class="min-w-0">
+      <div class="flex gap-2 mb-3">
+        <div class="relative flex-1">
+          <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+          <input id="pos-search" class="pos-search input-field w-full pl-10" autocomplete="off"
+                 placeholder="Search name, SKU or scan..." autofocus>
+        </div>
+        <button type="button" id="pos-scan" class="btn-outline px-4" title="Scan barcode">
+          <i class="fa-solid fa-barcode"></i>
+        </button>
+      </div>
+
+      <div class="mb-4 flex gap-2 overflow-x-auto pb-1" id="category-chips">
+        <button type="button" class="pos-chip active rounded-full border px-3 py-1.5 text-sm" data-category="">All</button>
+        {% for category in pos_categories %}
+        <button type="button" class="pos-chip rounded-full border bg-white px-3 py-1.5 text-sm" data-category="{{ category.id }}">{{ category.name }}</button>
+        {% endfor %}
+      </div>
+
+      <div class="mb-5">
+        <div class="mb-2 flex items-center justify-between">
+          <h2 class="font-bold">Frequently sold</h2>
+          <button type="button" id="repeat-last" class="text-sm text-primary-700 font-semibold">Repeat last sale</button>
+        </div>
+        <div class="pos-product-grid grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+          {% for product in quick_products|slice:":12" %}
+          <button type="button" class="pos-product pos-frequent card p-3 text-left hover:border-primary-300"
+                  data-product-id="{{ product.id }}" data-name="{{ product.name }}" data-sku="{{ product.sku }}"
+                  data-category="{{ product.category_id }}" data-price="{{ product.selling_price }}"
+                  data-stock="{{ product.current_stock }}" data-stock-badge="{% if product.current_stock <= 0 %}Out{% elif product.is_low_stock %}Low{% else %}In{% endif %}">
+            <div class="flex items-start justify-between gap-2">
+              <strong class="line-clamp-2">{{ product.name }}</strong>
+              {% if product.current_stock <= 0 %}
+              <span class="pos-stock-out rounded-full px-2 py-0.5 text-xs font-bold">Out</span>
+              {% elif product.is_low_stock %}
+              <span class="pos-stock-low rounded-full px-2 py-0.5 text-xs font-bold">Low</span>
+              {% else %}
+              <span class="pos-stock-in rounded-full px-2 py-0.5 text-xs font-bold">In</span>
+              {% endif %}
+            </div>
+            <span class="mt-2 block font-bold">KES {{ product.selling_price|floatformat:2 }}</span>
+          </button>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div>
+        <h2 class="mb-2 font-bold">Search results</h2>
+        <div id="search-results" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3"></div>
+      </div>
+
+      <div id="pos-all-products" class="hidden">
+        {% for product in pos_products %}
+        <button type="button" class="pos-product"
+                data-product-id="{{ product.id }}" data-name="{{ product.name }}" data-sku="{{ product.sku }}"
+                data-barcode="{{ product.barcode }}" data-category="{{ product.category_id }}"
+                data-price="{{ product.selling_price }}" data-stock="{{ product.current_stock }}"
+                data-stock-badge="{% if product.current_stock <= 0 %}Out{% elif product.is_low_stock %}Low{% else %}In{% endif %}">
+        </button>
+        {% endfor %}
+      </div>
+    </section>
+
+    <aside class="pos-desktop-cart card p-4 h-fit sticky top-4">
+      <div class="mb-3 flex items-center justify-between">
+        <h2 class="font-bold">Cart</h2>
+        <span id="cart-count-desktop" class="rounded-full bg-gray-100 px-2 py-1 text-xs font-bold">0 items</span>
+      </div>
+      <div id="cart-lines" class="pos-cart-list divide-y"></div>
+
+      <div class="mt-4 border-t pt-4 space-y-3">
+        <div>
+          <label class="mb-1 block text-xs font-semibold text-gray-600">Customer</label>
+          <select id="pos-customer-select" class="input-field w-full">
+            <option value="">Walk-in customer</option>
+            {% for customer in pos_customers %}
+            <option value="{{ customer.id }}" data-name="{{ customer.name }}" data-phone="{{ customer.phone }}"
+                    data-limit="{{ customer.credit_limit }}" data-balance="{{ customer.credit_balance|default:'0' }}"
+                    data-overdue="{{ customer.overdue_balance|default:'0' }}">{{ customer.name }}{% if customer.phone %} · {{ customer.phone }}{% endif %}</option>
+            {% endfor %}
+          </select>
+          <button type="button" id="quick-add-customer" class="mt-2 text-sm font-semibold text-primary-700">+ Quick add customer</button>
+          <div id="credit-warning" class="mt-2 hidden rounded-lg border border-danger-200 bg-danger-50 p-2 text-sm text-danger-700"></div>
+        </div>
+
+        <div class="grid grid-cols-[1fr_100px] gap-2">
+          <div>
+            <label class="mb-1 block text-xs font-semibold text-gray-600">Discount</label>
+            <input id="discount-input" type="number" min="0" step="0.01" value="0" class="input-field w-full">
+          </div>
+          <div>
+            <label class="mb-1 block text-xs font-semibold text-gray-600">Type</label>
+            <select id="discount-type" class="input-field w-full">
+              <option value="KES">KES</option>
+              <option value="percent">%</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-semibold text-gray-600">Note</label>
+          <textarea id="sale-note" class="input-field w-full" rows="2"></textarea>
+        </div>
+        <div class="space-y-1 border-t pt-3 text-sm">
+          <div class="flex justify-between"><span>Subtotal</span><strong id="subtotal">KES 0.00</strong></div>
+          <div class="flex justify-between"><span>Discount</span><strong id="discount-summary">KES 0.00</strong></div>
+          <div class="flex justify-between"><span>Tax</span><strong id="tax-summary">KES 0.00</strong></div>
+          <div class="mt-2 flex items-end justify-between border-t pt-3">
+            <span class="font-bold">TOTAL</span>
+            <strong id="grand-total" class="text-3xl">KES 0.00</strong>
+          </div>
+        </div>
+        <button type="button" id="charge-button" class="btn-primary w-full py-4 text-lg">Charge KES 0.00</button>
+      </div>
+    </aside>
+  </div>
+
+  <button type="button" id="mobile-cart-bar" class="pos-mobile-bar fixed bottom-0 left-0 right-0 z-30 items-center justify-between bg-primary-700 px-4 py-3 text-white shadow-2xl">
+    <strong>Cart (<span id="cart-count-mobile">0</span>)</strong>
+    <strong id="mobile-total">KES 0.00</strong>
+    <span class="rounded-lg bg-white px-4 py-2 font-bold text-primary-700">Charge</span>
+  </button>
+
+  <div id="cart-sheet" class="hidden fixed inset-0 z-50 bg-black/30">
+    <div class="absolute bottom-0 left-0 right-0 max-h-[88vh] overflow-y-auto rounded-t-2xl bg-white p-4">
+      <div class="mb-3 flex items-center justify-between"><h2 class="text-lg font-bold">Cart</h2><button type="button" data-close-cart class="text-gray-500"><i class="fa-solid fa-xmark"></i></button></div>
+      <div id="cart-lines-mobile" class="divide-y"></div>
+      <button type="button" id="charge-button-mobile" class="btn-primary mt-4 w-full py-4 text-lg">Charge KES 0.00</button>
+    </div>
+  </div>
+
+  <div id="payment-sheet" class="hidden fixed inset-0 z-[60] bg-black/40">
+    <div class="absolute right-0 top-0 h-full w-full max-w-md overflow-y-auto bg-white p-5 shadow-2xl">
+      <div class="mb-4 flex items-center justify-between">
+        <h2 class="text-xl font-bold">Payment</h2>
+        <button type="button" data-close-payment class="text-gray-500"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="mb-4 text-center">
+        <div class="text-sm text-gray-500">Balance due</div>
+        <div id="payment-total" class="text-3xl font-bold">KES 0.00</div>
+      </div>
+      <div id="payment-methods" class="grid grid-cols-3 gap-2">
+        <button type="button" class="pos-payment-method active rounded-lg border p-3" data-method="CASH"><i class="fa-solid fa-money-bill-wave block mb-1"></i>Cash</button>
+        <button type="button" class="pos-payment-method rounded-lg border p-3" data-method="M-PESA"><i class="fa-solid fa-mobile-screen block mb-1"></i>M-Pesa</button>
+        <button type="button" class="pos-payment-method rounded-lg border p-3" data-method="CARD"><i class="fa-solid fa-credit-card block mb-1"></i>Card</button>
+        <button type="button" class="pos-payment-method rounded-lg border p-3" data-method="BANK"><i class="fa-solid fa-building-columns block mb-1"></i>Bank</button>
+        <button type="button" class="pos-payment-method rounded-lg border p-3" data-method="CREDIT"><i class="fa-solid fa-file-invoice-dollar block mb-1"></i>Credit</button>
+      </div>
+
+      <div id="cash-panel" class="mt-4">
+        <label class="mb-1 block text-sm font-semibold">Amount tendered</label>
+        <input id="cash-tendered" type="number" min="0" step="0.01" class="input-field w-full text-lg">
+        <div class="mt-2 grid grid-cols-4 gap-2">
+          <button type="button" class="btn-outline quick-cash" data-cash="exact">Exact</button>
+          <button type="button" class="btn-outline quick-cash" data-cash="500">500</button>
+          <button type="button" class="btn-outline quick-cash" data-cash="1000">1,000</button>
+          <button type="button" class="btn-outline quick-cash" data-cash="2000">2,000</button>
+        </div>
+        <div class="mt-3 flex justify-between rounded-lg bg-gray-50 p-3"><span>Change due</span><strong id="change-due">KES 0.00</strong></div>
+      </div>
+      <div id="mpesa-panel" class="mt-4 hidden space-y-3">
+        <div><label class="mb-1 block text-sm font-semibold">Phone</label><input id="mpesa-phone" type="tel" class="input-field w-full"></div>
+        <div><label class="mb-1 block text-sm font-semibold">Receipt reference</label><input id="mpesa-receipt" type="text" class="input-field w-full"></div>
+      </div>
+      <div id="card-bank-panel" class="mt-4 hidden">
+        <label class="mb-1 block text-sm font-semibold">Reference (optional)</label>
+        <input id="card-bank-reference" type="text" class="input-field w-full">
+      </div>
+      <div id="credit-panel" class="mt-4 hidden space-y-3">
+        <div id="credit-validation" class="rounded-lg border p-3 text-sm"></div>
+        <div>
+          <label class="mb-1 block text-sm font-semibold">Due date</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" class="btn-outline credit-day" data-days="7">7 days</button>
+            <button type="button" class="btn-outline credit-day" data-days="14">14 days</button>
+            <button type="button" class="btn-outline credit-day" data-days="30">30 days</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-4">
+        <button type="button" id="add-split-payment" class="btn-outline w-full">Split payment / add another method</button>
+        <div id="split-payments-list" class="mt-2 space-y-2"></div>
+      </div>
+      <button type="button" id="complete-payment" class="btn-primary mt-5 w-full py-4 text-lg">Complete sale</button>
+    </div>
+  </div>
+
+  <div id="quick-customer-modal" class="hidden fixed inset-0 z-[70] bg-black/40 p-4">
+    <div class="mx-auto mt-20 max-w-sm rounded-xl bg-white p-5">
+      <h2 class="mb-3 text-lg font-bold">Quick add customer</h2>
+      <label class="mb-1 block text-sm font-semibold">Name</label><input id="quick-customer-name" class="input-field mb-3 w-full">
+      <label class="mb-1 block text-sm font-semibold">Phone</label><input id="quick-customer-phone" type="tel" class="input-field w-full">
+      <div class="mt-4 flex gap-2"><button type="button" id="quick-customer-save" class="btn-primary flex-1">Save</button><button type="button" data-close-quick class="btn-outline flex-1">Cancel</button></div>
+    </div>
+  </div>
+
+  <div id="help-popover" class="hidden fixed right-4 top-20 z-[80] w-72 rounded-xl border bg-white p-4 shadow-xl">
+    <h2 class="font-bold">Keyboard shortcuts</h2>
+    <div class="mt-2 text-sm space-y-1"><p><kbd>F2</kbd> Search</p><p><kbd>F9</kbd> Charge</p><p><kbd>Esc</kbd> Close current panel</p></div>
+  </div>
+</form>
+{% endblock %}
+{% block extra_js %}
+{% load static %}
+<div class="hidden">
+  {% include 'partials/barcode_scanner.html' %}
+</div>
+<script src="{% static 'js/barcode-scanner.js' %}" defer></script>
+<script src="{% static 'js/barcode-workflows.js' %}" defer></script>
+<script>
+(() => {
+  const storageKey = "smartbiz-pos-cart-{{ user.business_id }}-{{ user.id }}";
+  const holdKey = "smartbiz-pos-held-{{ user.business_id }}-{{ user.id }}";
+  const state = { cart: new Map(), category: "", discount: 0, discountType: "KES", paymentMethod: "CASH", splitPayments: [] };
+  const money = value => `KES ${new Intl.NumberFormat("en-KE",{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(value)||0)}`;
+  const round = value => Math.round((Number(value)+Number.EPSILON)*100)/100;
+
+  function totals() {
+    const subtotal = [...state.cart.values()].reduce((sum,line)=>sum+line.price*line.quantity,0);
+    let discount = state.discountType==="percent" ? subtotal*(state.discount/100) : state.discount;
+    discount = Math.min(round(discount), round(subtotal));
+    const total = round(subtotal-discount);
+    return {subtotal:round(subtotal),discount:round(discount),tax:0,total};
+  }
+
+  function saveCart() {
+    localStorage.setItem(storageKey, JSON.stringify({cart:[...state.cart.values()],discount:state.discount,discountType:state.discountType}));
+  }
+
+  function loadCart() {
+    try {
+      const saved=JSON.parse(localStorage.getItem(storageKey)||"null");
+      if(saved?.cart) {
+        state.cart=new Map(saved.cart.map(line=>[line.id,line]));
+        state.discount=Number(saved.discount)||0;
+        state.discountType=saved.discountType||"KES";
+      }
+    } catch(error) { console.warn("POS cart could not be restored.",error); }
+  }
+
+  function renderCart() {
+    const totalsValue=totals();
+    const cartHTML=[...state.cart.values()].map(line=>`
+      <div class="py-3 flex gap-2 items-center">
+        <div class="min-w-0 flex-1"><strong class="block truncate">${line.name}</strong><span class="text-xs text-gray-500">${money(line.price)} each</span></div>
+        <div class="flex items-center gap-1">
+          <button type="button" class="cart-minus w-8 h-8 rounded border" data-id="${line.id}">−</button>
+          <input class="cart-qty input-field w-14 text-center" data-id="${line.id}" value="${line.quantity}" inputmode="numeric">
+          <button type="button" class="cart-plus w-8 h-8 rounded border" data-id="${line.id}">+</button>
+        </div>
+        <strong class="w-20 text-right">${money(line.price*line.quantity)}</strong>
+        <button type="button" class="cart-remove text-danger-600 px-1" data-id="${line.id}" aria-label="Remove"><i class="fa-solid fa-trash"></i></button>
+      </div>`).join("");
+    document.getElementById("cart-lines").innerHTML=cartHTML||'<p class="py-8 text-center text-sm text-gray-500">Cart is empty</p>';
+    document.getElementById("cart-lines-mobile").innerHTML=cartHTML||'<p class="py-8 text-center text-sm text-gray-500">Cart is empty</p>';
+    const count=[...state.cart.values()].reduce((sum,line)=>sum+line.quantity,0);
+    document.getElementById("cart-count-desktop").textContent=`${count} item${count===1?"":"s"}`;
+    document.getElementById("cart-count-mobile").textContent=count;
+    document.getElementById("subtotal").textContent=money(totalsValue.subtotal);
+    document.getElementById("discount-summary").textContent=money(totalsValue.discount);
+    document.getElementById("tax-summary").textContent=money(totalsValue.tax);
+    document.getElementById("grand-total").textContent=money(totalsValue.total);
+    document.getElementById("mobile-total").textContent=money(totalsValue.total);
+    document.getElementById("charge-button").textContent=`Charge ${money(totalsValue.total)}`;
+    document.getElementById("charge-button-mobile").textContent=`Charge ${money(totalsValue.total)}`;
+    document.getElementById("payment-total").textContent=money(totalsValue.total);
+    bindCartControls();
+    syncFormFields();
+    saveCart();
+  }
+
+  function syncFormFields() {
+    const management=document.querySelector('[name="sale_items-TOTAL_FORMS"]');
+    if(management) management.value=state.cart.size;
+    const existing=document.querySelectorAll('[id^="pos-generated-sale-item"]');
+    existing.forEach(node=>node.remove());
+    [...state.cart.values()].forEach((line,index)=>{
+      const wrap=document.createElement("div");
+      wrap.id="pos-generated-sale-item";
+      wrap.hidden=true;
+      for(const [name,value] of [
+        [`sale_items-${index}-product`,line.name],
+        [`sale_items-${index}-quantity`,line.quantity],
+        [`sale_items-${index}-unit_price`,line.price],
+      ]) { const input=document.createElement("input"); input.name=name; input.value=value; wrap.append(input); }
+      document.getElementById("pos-sale-form").append(wrap);
+    });
+  }
+
+  function bindCartControls() {
+    document.querySelectorAll(".cart-minus").forEach(button=>button.onclick=()=>{
+      const line=state.cart.get(button.dataset.id); if(!line)return;
+      line.quantity-=1;if(line.quantity<=0)state.cart.delete(line.id);renderCart();
+    });
+    document.querySelectorAll(".cart-plus").forEach(button=>button.onclick=()=>{
+      const line=state.cart.get(button.dataset.id); if(!line)return;line.quantity+=1;renderCart();
+    });
+    document.querySelectorAll(".cart-remove").forEach(button=>button.onclick=()=>{state.cart.delete(button.dataset.id);renderCart();});
+    document.querySelectorAll(".cart-qty").forEach(input=>input.onchange=()=>{
+      const line=state.cart.get(input.dataset.id); if(!line)return;
+      const quantity=Math.max(1,parseInt(input.value||"1",10)||1);
+      if(quantity>line.stock && line.stock>=0 && !confirm(`Only ${line.stock} unit(s) are in stock. Add ${quantity} anyway?`)) {renderCart();return;}
+      line.quantity=quantity;renderCart();
+    });
+  }
+
+  function addProduct(button) {
+    const stock=parseInt(button.dataset.stock||"0",10);
+    if(stock<=0 && !confirm(`${button.dataset.name} is out of stock. Add it anyway?`)) return;
+    const id=button.dataset.productId;
+    const existing=state.cart.get(id);
+    if(existing) {
+      if(existing.quantity+1>stock && stock>=0 && !confirm(`Only ${stock} unit(s) are in stock. Add another anyway?`)) return;
+      existing.quantity+=1;
+    } else state.cart.set(id,{id,name:button.dataset.name,sku:button.dataset.sku,price:Number(button.dataset.price),stock,quantity:1});
+    renderCart();
+  }
+
+  function filterProducts() {
+    const query=document.getElementById("pos-search").value.trim().toLowerCase();
+    const results=[];
+    document.querySelectorAll("#pos-all-products .pos-product").forEach(button=>{
+      const matchesCategory=!state.category||button.dataset.category===state.category;
+      const matchesQuery=!query||[button.dataset.name,button.dataset.sku,button.dataset.barcode].some(v=>(v||"").toLowerCase().includes(query));
+      if(matchesCategory&&matchesQuery)results.push(button);
+    });
+    const list=document.getElementById("search-results");
+    list.innerHTML="";
+    results.slice(0,24).forEach(source=>{
+      const tile=document.createElement("button");
+      tile.type="button";tile.className="pos-product card p-3 text-left";tile.dataset.productId=source.dataset.productId;
+      tile.dataset.name=source.dataset.name;tile.dataset.sku=source.dataset.sku;tile.dataset.price=source.dataset.price;
+      tile.dataset.stock=source.dataset.stock;
+      tile.innerHTML=`<strong class="block line-clamp-2">${source.dataset.name}</strong><span class="mt-2 block text-sm font-bold">KES ${Number(source.dataset.price).toFixed(2)}</span>`;
+      tile.onclick=()=>addProduct(tile);list.append(tile);
+    });
+  }
+
+  document.querySelectorAll(".pos-frequent").forEach(button=>button.onclick=()=>addProduct(button));
+  document.querySelectorAll(".pos-chip").forEach(chip=>chip.onclick=()=>{
+    document.querySelectorAll(".pos-chip").forEach(item=>item.classList.remove("active"));chip.classList.add("active");
+    state.category=chip.dataset.category;filterProducts();
+  });
+  document.getElementById("pos-search").addEventListener("input",filterProducts);
+  document.getElementById("pos-search").addEventListener("keydown",event=>{
+    if(event.key==="Enter"){const first=document.querySelector("#search-results .pos-product");if(first)addProduct(first);}
+  });
+
+  document.getElementById("discount-input").addEventListener("input",event=>{
+    state.discount=Math.max(0,Number(event.target.value)||0);
+    document.getElementById("discount-type").dispatchEvent(new Event("change"));
+  });
+  document.getElementById("discount-type").addEventListener("change",event=>{
+    state.discountType=event.target.value;
+    const subtotal=totals().subtotal;
+    if("{{ user.role }}"==="STAFF" && ((state.discountType==="percent" && state.discount>10)||(state.discountType==="KES" && subtotal>0 && state.discount/subtotal>0.10))) {
+      const pin=prompt("Manager PIN required for discounts above 10%");
+      if(!pin){state.discount=0;document.getElementById("discount-input").value="0";} else document.getElementById("pos-manager-discount-pin").value=pin;
+    }
+    renderCart();
+  });
+  document.getElementById("pos-customer-select").addEventListener("change",event=>{
+    const option=event.target.selectedOptions[0];
+    document.getElementById("pos-customer-id").value=option?.value||"";
+    document.getElementById("pos-customer-name").value=option?.dataset.name||"Walk-in Customer";
+    document.getElementById("pos-customer-phone").value=option?.dataset.phone||"";
+    const warning=document.getElementById("credit-warning");
+    if(option?.value && (Number(option.dataset.overdue||0)>0||Number(option.dataset.balance||0)>0)) {
+      warning.textContent=`Outstanding credit KES ${Number(option.dataset.balance||0).toFixed(2)} · Overdue KES ${Number(option.dataset.overdue||0).toFixed(2)} · Limit KES ${Number(option.dataset.limit||0).toFixed(2)}`;
+      warning.classList.remove("hidden");
+    } else warning.classList.add("hidden");
+  });
+
+  function openPayment() {
+    if(!state.cart.size){alert("Add at least one item.");return;}
+    document.getElementById("payment-sheet").classList.remove("hidden");
+    document.getElementById("cash-tendered").value=totals().total.toFixed(2);
+    updateChange();
+  }
+  document.getElementById("charge-button").onclick=openPayment;
+  document.getElementById("charge-button-mobile").onclick=openPayment;
+  document.getElementById("mobile-cart-bar").onclick=()=>document.getElementById("cart-sheet").classList.remove("hidden");
+  document.querySelector("[data-close-cart]").onclick=()=>document.getElementById("cart-sheet").classList.add("hidden");
+  document.querySelector("[data-close-payment]").onclick=()=>document.getElementById("payment-sheet").classList.add("hidden");
+
+  function setPaymentMethod(method) {
+    state.paymentMethod=method;
+    document.querySelectorAll(".pos-payment-method").forEach(button=>button.classList.toggle("active",button.dataset.method===method));
+    document.getElementById("pos-payment-method").value=method;
+    ["cash-panel","mpesa-panel","card-bank-panel","credit-panel"].forEach(id=>document.getElementById(id).classList.add("hidden"));
+    if(method==="CASH")document.getElementById("cash-panel").classList.remove("hidden");
+    if(method==="M-PESA")document.getElementById("mpesa-panel").classList.remove("hidden");
+    if(method==="CARD"||method==="BANK")document.getElementById("card-bank-panel").classList.remove("hidden");
+    if(method==="CREDIT")validateCredit();
+  }
+  document.querySelectorAll(".pos-payment-method").forEach(button=>button.onclick=()=>setPaymentMethod(button.dataset.method));
+
+  function updateChange(){
+    const tendered=Number(document.getElementById("cash-tendered").value)||0;
+    document.getElementById("change-due").textContent=money(Math.max(0,tendered-totals().total));
+  }
+  document.getElementById("cash-tendered").addEventListener("input",updateChange);
+  document.querySelectorAll(".quick-cash").forEach(button=>button.onclick=()=>{
+    if(button.dataset.cash==="exact")document.getElementById("cash-tendered").value=totals().total.toFixed(2);
+    else document.getElementById("cash-tendered").value=button.dataset.cash;
+    updateChange();
+  });
+
+  function validateCredit(){
+    document.getElementById("credit-panel").classList.remove("hidden");
+    const option=document.getElementById("pos-customer-select").selectedOptions[0];
+    const box=document.getElementById("credit-validation");
+    if(!option?.value){box.className="rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-700";box.textContent="A customer is required for a credit sale.";return false;}
+    const limit=Number(option.dataset.limit||0),balance=Number(option.dataset.balance||0),overdue=Number(option.dataset.overdue||0),total=totals().total;
+    const available=Math.max(0,limit-balance);
+    box.className=total>available?"rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-700":"rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-800";
+    box.textContent=`Available credit KES ${available.toFixed(2)} · Overdue KES ${overdue.toFixed(2)}${total>available?" · Credit limit exceeded":""}`;
+    return total<=available;
+  }
+  document.querySelectorAll(".credit-day").forEach(button=>button.onclick=()=>{
+    document.querySelectorAll(".credit-day").forEach(item=>item.classList.remove("active"));button.classList.add("active");
+    document.getElementById("pos-credit-due-days").value=button.dataset.days;
+  });
+
+  document.getElementById("add-split-payment").onclick=()=>{
+    const amount=prompt("Amount for this split payment (KES)",totals().total.toFixed(2));
+    if(!amount)return;
+    state.splitPayments.push({method:state.paymentMethod,amount:Number(amount),phone:document.getElementById("mpesa-phone").value,reference:document.getElementById("mpesa-receipt").value||document.getElementById("card-bank-reference").value});
+    document.getElementById("split-payments-list").innerHTML=state.splitPayments.map((p,i)=>`<div class="flex justify-between rounded border p-2 text-sm"><span>${p.method} · KES ${Number(p.amount).toFixed(2)}</span><button type="button" data-split-remove="${i}">Remove</button></div>`).join("");
+    document.querySelectorAll("[data-split-remove]").forEach(button=>button.onclick=()=>{state.splitPayments.splice(Number(button.dataset.splitRemove),1);button.closest("div").remove();});
+  };
+
+  document.getElementById("complete-payment").onclick=()=>{
+    document.getElementById("pos-payment-method").value=state.paymentMethod;
+    document.getElementById("pos-discount").value=totals().discount.toFixed(2);
+    document.getElementById("pos-notes").value=document.getElementById("sale-note").value;
+    document.getElementById("pos-mpesa-reference").value=document.getElementById("mpesa-receipt").value||"";
+    if(state.paymentMethod==="CREDIT"&&!validateCredit())return;
+    if(state.paymentMethod==="M-PESA")document.getElementById("pos-customer-phone").value=document.getElementById("mpesa-phone").value||document.getElementById("pos-customer-phone").value;
+    const split=state.splitPayments.slice();
+    if(!split.length){split.push({method:state.paymentMethod,amount:totals().total,phone:document.getElementById("mpesa-phone").value,reference:document.getElementById("mpesa-receipt").value||document.getElementById("card-bank-reference").value});}
+    document.getElementById("pos-split-payments").value=JSON.stringify(split);
+    document.getElementById("pos-sale-form").submit();
+  };
+
+  document.getElementById("quick-add-customer").onclick=()=>document.getElementById("quick-customer-modal").classList.remove("hidden");
+  document.querySelector("[data-close-quick]").onclick=()=>document.getElementById("quick-customer-modal").classList.add("hidden");
+  document.getElementById("quick-customer-save").onclick=async()=>{
+    const name=document.getElementById("quick-customer-name").value.trim(),phone=document.getElementById("quick-customer-phone").value.trim();
+    if(!name)return alert("Customer name is required.");
+    const body=new URLSearchParams({name,phone});
+    const response=await fetch("{% url 'sales:pos_quick_customer' %}",{method:"POST",headers:{"X-CSRFToken":"{{ csrf_token }}"},body});
+    if(!response.ok)return alert("Could not save customer.");
+    const customer=await response.json();
+    document.getElementById("pos-customer-id").value=customer.id;
+    document.getElementById("pos-customer-name").value=customer.name;
+    document.getElementById("pos-customer-phone").value=customer.phone;
+    const select=document.getElementById("pos-customer-select");
+    const option=new Option(`${customer.name}${customer.phone?` · ${customer.phone}`:""}`,customer.id);
+    option.dataset.name=customer.name;
+    option.dataset.phone=customer.phone;
+    option.dataset.limit=customer.credit_limit;
+    option.dataset.balance="0";
+    option.dataset.overdue="0";
+    select.add(option);select.value=customer.id;
+    document.getElementById("quick-customer-modal").classList.add("hidden");
+  };
+
+  document.getElementById("hold-sale").onclick=()=>{
+    const held=JSON.parse(localStorage.getItem(holdKey)||"[]");
+    held.push({cart:[...state.cart.values()],discount:state.discount,discountType:state.discountType,date:new Date().toISOString()});
+    localStorage.setItem(holdKey,JSON.stringify(held));state.cart=new Map();state.discount=0;renderCart();
+  };
+  document.getElementById("resume-sale").onclick=()=>{
+    const held=JSON.parse(localStorage.getItem(holdKey)||"[]");if(!held.length)return alert("No held sales.");
+    const sale=held.shift();localStorage.setItem(holdKey,JSON.stringify(held));state.cart=new Map(sale.cart.map(line=>[line.id,line]));
+    state.discount=sale.discount||0;state.discountType=sale.discountType||"KES";renderCart();
+  };
+
+  document.getElementById("repeat-last").onclick=async()=>{
+    const customer=document.getElementById("pos-customer-id").value;
+    const url=new URL("{% url 'sales:pos_repeat_last' %}",location.origin);if(customer)url.searchParams.set("customer",customer);
+    const response=await fetch(url,{headers:{Accept:"application/json"}});
+    if(!response.ok)return alert("No previous sale found.");
+    const sale=await response.json();
+    state.cart=new Map();
+    sale.lines.forEach(line=>state.cart.set(line.product_id,{id:line.product_id,name:line.name,price:Number(line.unit_price),stock:999,quantity:line.quantity}));
+    state.discount=Number(sale.discount)||0;renderCart();
+  };
+
+  document.getElementById("focus-mode").onclick=()=>document.body.classList.toggle("pos-focus");
+  document.getElementById("keyboard-help").onclick=()=>document.getElementById("help-popover").classList.toggle("hidden");
+  document.getElementById("pos-scan").onclick=()=>{
+    const scanner=document.querySelector("[data-barcode-scanner]");
+    if(scanner){
+      const start=scanner.querySelector("[data-camera-start]");
+      if(start&&!start.hidden){start.click();return;}
+    }
+    const barcode=prompt("Scan or enter barcode");
+    if(barcode){document.getElementById("pos-search").value=barcode;filterProducts();}
+  };
+
+  document.addEventListener("smartbiz:barcode-found",event=>{
+    const source=[...document.querySelectorAll("#pos-all-products .pos-product")]
+      .find(button=>button.dataset.barcode===event.detail.barcode||button.dataset.sku===event.detail.barcode);
+    if(source){
+      const tile=document.createElement("button");
+      tile.type="button";
+      tile.dataset.productId=source.dataset.productId;
+      tile.dataset.name=source.dataset.name;
+      tile.dataset.sku=source.dataset.sku;
+      tile.dataset.price=source.dataset.price;
+      tile.dataset.stock=source.dataset.stock;
+      addProduct(tile);
+    }
+  });
+
+  document.addEventListener("keydown",event=>{
+    if(event.key==="F2"){event.preventDefault();document.getElementById("pos-search").focus();}
+    if(event.key==="F9"){event.preventDefault();openPayment();}
+    if(event.key==="Escape"){
+      document.getElementById("payment-sheet").classList.add("hidden");
+      document.getElementById("cart-sheet").classList.add("hidden");
+      document.getElementById("quick-customer-modal").classList.add("hidden");
+      document.getElementById("help-popover").classList.add("hidden");
+    }
+  });
+
+  loadCart();
+  document.getElementById("discount-input").value=state.discount;
+  document.getElementById("discount-type").value=state.discountType;
+  renderCart();
+  document.getElementById("pos-search").focus();
+})();
+</script>
+{% endblock %}

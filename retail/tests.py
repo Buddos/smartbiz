@@ -6,11 +6,18 @@ from django.urls import reverse
 from django.utils import timezone
 
 from businesses.models import Business
-from inventory.models import InventoryTransaction
+from inventory.models import InventoryAlert, InventoryTransaction
 from products.models import Product
 from sales.models import Payment, Sale
 
-from .models import CashDrawerSession, RetailPurchaseOrder, RetailPurchaseOrderItem, RetailSupplier
+from .models import (
+    CashDrawerAddition,
+    CashDrawerSession,
+    RetailPurchaseOrder,
+    RetailPurchaseOrderItem,
+    RetailPurchaseOrderReceiptItem,
+    RetailSupplier,
+)
 from .views import _drawer_totals
 from accounts.models import User
 
@@ -107,22 +114,29 @@ class RetailWorkspaceTests(TestCase):
 
         receive_url = reverse("retail:purchase_order_receive", args=[order.pk])
         item = order.items.get()
-        receiving_page = self.client.get(reverse("retail:suppliers"))
+        receiving_page = self.client.get(receive_url)
         self.assertContains(receiving_page, 'data-mode="receiving"')
         self.assertContains(receiving_page, f'name="received_{item.pk}"')
-        self.client.post(receive_url, {f"received_{item.pk}": "2"})
+        self.client.post(receive_url, {
+            f"received_{item.pk}": "2",
+            f"cost_{item.pk}": "41.00",
+        })
         item.refresh_from_db()
         self.assertEqual(item.received_quantity, 2)
         order.refresh_from_db()
         self.product.refresh_from_db()
         self.assertEqual(order.status, "PARTIAL")
         self.assertEqual(self.product.current_stock, 7)
-        self.client.post(receive_url, {f"received_{item.pk}": "1"})
+        self.client.post(receive_url, {
+            f"received_{item.pk}": "1",
+            f"cost_{item.pk}": "43.00",
+        })
 
         self.product.refresh_from_db()
         order.refresh_from_db()
         self.assertEqual(self.product.current_stock, 8)
         self.assertEqual(order.status, "RECEIVED")
+        self.assertEqual(self.product.purchase_price, Decimal("43.00"))
         item.refresh_from_db()
         self.assertEqual(item.received_quantity, 3)
         self.assertEqual(
@@ -132,6 +146,166 @@ class RetailWorkspaceTests(TestCase):
             ).count(),
             2,
         )
+        self.assertEqual(RetailPurchaseOrderReceiptItem.objects.filter(receipt__order=order).count(), 2)
+
+    def test_receipt_records_actual_cost_and_resolves_restock_alerts(self):
+        supplier = RetailSupplier.objects.create(
+            business=self.business,
+            name="Corner Supply",
+        )
+        self.product.supplier_name = supplier.name
+        self.product.current_stock = 0
+        self.product.reorder_level = 5
+        self.product.purchase_price = Decimal("40.00")
+        self.product.save()
+        alert = InventoryAlert.objects.create(
+            business=self.business,
+            product=self.product,
+            alert_type="OUT_OF_STOCK",
+            severity="CRITICAL",
+            message="Tea is out of stock.",
+        )
+        self.client.post(reverse("retail:suppliers"), {
+            "form_type": "order",
+            "order-supplier": str(supplier.pk),
+            "order-expected_date": "",
+            "order-notes": "",
+            "items-TOTAL_FORMS": "1",
+            "items-INITIAL_FORMS": "0",
+            "items-MIN_NUM_FORMS": "0",
+            "items-MAX_NUM_FORMS": "20",
+            "items-0-product": str(self.product.pk),
+            "items-0-quantity": "10",
+            "items-0-unit_cost": "45.00",
+        })
+        order = RetailPurchaseOrder.objects.get()
+        item = order.items.get()
+        receive_url = reverse("retail:purchase_order_receive", args=[order.pk])
+        receiving_page = self.client.get(receive_url)
+        self.assertContains(receiving_page, "Price up 12.5% since last order.")
+        self.assertContains(receiving_page, 'data-baseline="40.00"')
+
+        self.client.post(receive_url, {
+            f"received_{item.pk}": "6",
+            f"cost_{item.pk}": "45.00",
+        })
+        self.product.refresh_from_db()
+        alert.refresh_from_db()
+        order.refresh_from_db()
+        transaction_record = InventoryTransaction.objects.get(
+            reference_id=str(order.pk),
+            product=self.product,
+        )
+        self.assertEqual(self.product.current_stock, 6)
+        self.assertEqual(self.product.purchase_price, Decimal("45.00"))
+        self.assertEqual(transaction_record.unit_cost, Decimal("45.00"))
+        self.assertEqual(alert.status, "RESOLVED")
+        self.assertEqual(order.status, "PARTIAL")
+
+    def test_supplier_order_suggestions_and_detail_are_tenant_scoped(self):
+        supplier = RetailSupplier.objects.create(
+            business=self.business,
+            name="Local Supplier",
+        )
+        self.product.supplier_name = supplier.name
+        self.product.current_stock = 2
+        self.product.reorder_level = 5
+        self.product.reorder_quantity = 12
+        self.product.save()
+        suggestions = self.client.get(
+            reverse("retail:purchase_order_suggestions"),
+            {"supplier": str(supplier.pk)},
+        )
+        self.assertEqual(suggestions.status_code, 200)
+        self.assertEqual(suggestions.json()["items"][0]["quantity"], 10)
+        create_page = self.client.get(
+            reverse("retail:purchase_order_create"),
+            {"supplier": str(supplier.pk)},
+        )
+        self.assertContains(create_page, "Suggest from low stock")
+
+        self.client.post(reverse("retail:suppliers"), {
+            "form_type": "order",
+            "order-supplier": str(supplier.pk),
+            "order-expected_date": "",
+            "order-notes": "",
+            "items-TOTAL_FORMS": "1",
+            "items-INITIAL_FORMS": "0",
+            "items-MIN_NUM_FORMS": "0",
+            "items-MAX_NUM_FORMS": "20",
+            "items-0-product": str(self.product.pk),
+            "items-0-quantity": "3",
+            "items-0-unit_cost": "40.00",
+        })
+        order = RetailPurchaseOrder.objects.get()
+        self.assertContains(
+            self.client.get(reverse("retail:purchase_order_detail", args=[order.pk])),
+            order.order_number,
+        )
+        self.assertContains(
+            self.client.get(reverse("retail:supplier_detail", args=[supplier.pk])),
+            "Price history by product",
+        )
+        other_business = Business.objects.create(
+            name="Other Shop",
+            email="other@example.com",
+            phone_number="0798765432",
+            business_type="RETAIL",
+        )
+        other_owner = User.objects.create_user(
+            email="other-owner@example.com",
+            password="test-password",
+            role="OWNER",
+            business=other_business,
+        )
+        self.client.force_login(other_owner)
+        detail = self.client.get(reverse("retail:purchase_order_detail", args=[order.pk]))
+        self.assertEqual(detail.status_code, 404)
+        other_suggestion = self.client.get(
+            reverse("retail:purchase_order_suggestions"),
+            {"supplier": str(supplier.pk)},
+        )
+        self.assertEqual(other_suggestion.status_code, 404)
+
+    def test_staff_are_blocked_and_accountants_can_only_view_purchasing(self):
+        supplier = RetailSupplier.objects.create(
+            business=self.business,
+            name="Local Supplier",
+        )
+        staff = User.objects.create_user(
+            email="purchasing-staff@example.com",
+            password="test-password",
+            role="STAFF",
+            business=self.business,
+        )
+        self.client.force_login(staff)
+        self.assertRedirects(
+            self.client.get(reverse("retail:suppliers")),
+            reverse("dashboard"),
+            fetch_redirect_response=False,
+        )
+
+        accountant = User.objects.create_user(
+            email="purchasing-accountant@example.com",
+            password="test-password",
+            role="ACCOUNTANT",
+            business=self.business,
+        )
+        self.client.force_login(accountant)
+        self.assertContains(
+            self.client.get(reverse("retail:suppliers") + "?tab=suppliers"),
+            "Local Supplier",
+        )
+        self.client.post(reverse("retail:suppliers"), {
+            "form_type": "supplier",
+            "supplier-name": "New Supplier",
+            "supplier-phone": "",
+            "supplier-email": "",
+            "supplier-lead_time_days": "5",
+            "supplier-notes": "",
+        })
+        self.assertFalse(RetailSupplier.objects.filter(name="New Supplier").exists())
+        self.assertTrue(RetailSupplier.objects.filter(pk=supplier.pk).exists())
 
     def test_drawer_totals_include_cash_sales_and_cash_credit_payments(self):
         session = CashDrawerSession.objects.create(
@@ -156,6 +330,7 @@ class RetailWorkspaceTests(TestCase):
             subtotal=Decimal("100.00"),
             order_status="COMPLETED",
             created_by=self.user,
+            sale_date=timezone.now() - timedelta(days=2),
         )
         Payment.objects.create(
             sale=credit_sale,
@@ -203,17 +378,146 @@ class RetailWorkspaceTests(TestCase):
             "variance_reason": "",
         })
         session.refresh_from_db()
-        self.assertIsNone(session.closed_at)
+        self.assertIsNotNone(session.closed_at)
+        self.assertEqual(session.variance, Decimal("5.00"))
+
+    def test_drawer_requires_a_note_for_variance_over_configured_limit(self):
+        drawer_url = reverse("retail:cash_drawer")
+        self.client.post(drawer_url, {"action": "open", "opening_balance": "100.00"})
+        session = CashDrawerSession.objects.get(closed_at__isnull=True)
 
         self.client.post(drawer_url, {
             "action": "close",
-            "counted_balance": "75.00",
-            "variance_reason": "Cash counted at close",
+            "session_id": str(session.pk),
+            "counted_balance": "700.00",
+            "variance_reason": "",
+        })
+        session.refresh_from_db()
+        self.assertIsNone(session.closed_at)
+
+        response = self.client.post(drawer_url, {
+            "action": "close",
+            "session_id": str(session.pk),
+            "counted_balance": "700.00",
+            "variance_reason": "Short till investigation pending",
         })
         session.refresh_from_db()
         self.assertIsNotNone(session.closed_at)
-        self.assertEqual(session.expected_balance, Decimal("70.00"))
-        self.assertEqual(session.variance, Decimal("5.00"))
+        self.assertEqual(session.variance, Decimal("600.00"))
+        self.assertRedirects(response, reverse("retail:cash_drawer_detail", args=[session.pk]))
+        detail = self.client.get(reverse("retail:cash_drawer_detail", args=[session.pk]))
+        self.assertContains(detail, "cash-variance-badge is-alert")
+
+    def test_drawer_cash_additions_and_non_cash_totals(self):
+        session = CashDrawerSession.objects.create(
+            business=self.business,
+            opened_by=self.user,
+            opened_at=timezone.now() - timedelta(minutes=30),
+            opening_balance=Decimal("3000.00"),
+        )
+        Sale.objects.create(
+            business=self.business,
+            sale_number="MPESA-DRAWER-001",
+            payment_method="M-PESA",
+            subtotal=Decimal("150.00"),
+            amount_paid=Decimal("150.00"),
+            order_status="COMPLETED",
+            created_by=self.user,
+        )
+        Sale.objects.create(
+            business=self.business,
+            sale_number="CARD-DRAWER-001",
+            payment_method="CARD",
+            subtotal=Decimal("80.00"),
+            amount_paid=Decimal("80.00"),
+            order_status="COMPLETED",
+            created_by=self.user,
+        )
+        self.client.post(reverse("retail:cash_drawer"), {
+            "action": "addition",
+            "amount": "200.00",
+            "note": "Float top-up",
+        })
+        self.assertEqual(CashDrawerAddition.objects.filter(session=session).count(), 1)
+        cash_received, payouts, expected = _drawer_totals(session)
+        response = self.client.get(reverse("retail:cash_drawer"))
+        self.assertEqual(cash_received, Decimal("0"))
+        self.assertEqual(payouts, Decimal("0"))
+        self.assertEqual(expected, Decimal("3200.00"))
+        self.assertContains(response, "M-Pesa (not in drawer)")
+        self.assertContains(response, "Card / bank (not in drawer)")
+        self.assertContains(response, "150.00")
+        self.assertContains(response, "80.00")
+        self.assertContains(response, "3200.00")
+
+    def test_cashier_sessions_are_scoped_and_accountant_is_read_only(self):
+        drawer_url = reverse("retail:cash_drawer")
+        self.client.post(drawer_url, {"action": "open", "opening_balance": "3000"})
+        self.client.post(drawer_url, {"action": "open", "opening_balance": "3500"})
+        owner_session = CashDrawerSession.objects.get(opened_by=self.user, closed_at__isnull=True)
+        self.assertEqual(
+            CashDrawerSession.objects.filter(opened_by=self.user, closed_at__isnull=True).count(),
+            1,
+        )
+        staff = User.objects.create_user(
+            email="drawer-staff@example.com",
+            password="test-password",
+            role="STAFF",
+            business=self.business,
+        )
+        self.client.force_login(staff)
+        staff_page = self.client.get(drawer_url)
+        self.assertContains(staff_page, "Open your drawer")
+        self.assertNotContains(staff_page, "owner@example.com")
+        self.client.post(drawer_url, {"action": "open", "opening_balance": "500"})
+        staff_session = CashDrawerSession.objects.get(opened_by=staff, closed_at__isnull=True)
+        self.assertNotEqual(owner_session.pk, staff_session.pk)
+        self.assertEqual(CashDrawerSession.objects.filter(business=self.business, closed_at__isnull=True).count(), 2)
+        self.assertRedirects(
+            self.client.get(reverse("retail:cash_drawer_detail", args=[owner_session.pk])),
+            drawer_url,
+            fetch_redirect_response=False,
+        )
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(drawer_url), "drawer-staff@example.com")
+
+        accountant = User.objects.create_user(
+            email="drawer-accountant@example.com",
+            password="test-password",
+            role="ACCOUNTANT",
+            business=self.business,
+        )
+        self.client.force_login(accountant)
+        self.client.post(drawer_url, {
+            "action": "close",
+            "session_id": str(owner_session.pk),
+            "counted_balance": "3000",
+        })
+        owner_session.refresh_from_db()
+        self.assertIsNone(owner_session.closed_at)
+        self.assertContains(self.client.get(drawer_url), "view-only access")
+
+    def test_drawer_detail_is_tenant_scoped(self):
+        session = CashDrawerSession.objects.create(
+            business=self.business,
+            opened_by=self.user,
+            opening_balance=Decimal("100"),
+        )
+        other_business = Business.objects.create(
+            name="Other Shop",
+            email="other@example.com",
+            phone_number="0798765432",
+            business_type="RETAIL",
+        )
+        other_owner = User.objects.create_user(
+            email="other-owner@example.com",
+            password="test-password",
+            role="OWNER",
+            business=other_business,
+        )
+        self.client.force_login(other_owner)
+        response = self.client.get(reverse("retail:cash_drawer_detail", args=[session.pk]))
+        self.assertEqual(response.status_code, 404)
 
     def test_credit_payments_update_balance_and_reject_overpayment(self):
         sale = Sale.objects.create(

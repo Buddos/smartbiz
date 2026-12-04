@@ -433,6 +433,91 @@ class PrivateAssistantTests(TestCase):
 		)
 
 
+	def test_accept_creates_due_action_and_dismiss_supports_undo(self):
+		insight = AIInsight.objects.create(
+			business=self.business,
+			insight_type="INVENTORY",
+			source="RULE",
+			title="Fresh Fri Oil is out",
+			observation="Fresh Fri Oil has zero units on hand.",
+			recommendation="Create a supplier order.",
+			severity_score=0.95,
+			confidence=0.9,
+		)
+
+		response = self.client.post(
+			f"/ai/insights/{insight.id}/feedback/ACCEPTED/",
+		)
+		self.assertEqual(response.status_code, 302)
+		insight.refresh_from_db()
+		self.assertEqual(insight.status, "actioned")
+		action = AIRecommendation.objects.get(
+			business=self.business,
+			related_insight=insight,
+		)
+		self.assertEqual(action.status, "ACCEPTED")
+		self.assertEqual(action.due_date, timezone.localdate() + timedelta(days=3))
+		self.assertEqual(action.owner, self.owner)
+
+		response = self.client.post(
+			f"/ai/insights/{insight.id}/feedback/DISMISSED/",
+			{"reason": "wrong_data", "note": "Stock was already counted"},
+		)
+		insight.refresh_from_db()
+		self.assertEqual(insight.status, "dismissed")
+		self.assertEqual(insight.dismissed_reason, "wrong_data")
+
+		response = self.client.post(
+			f"/ai/insights/{insight.id}/undo-dismiss/",
+		)
+		insight.refresh_from_db()
+		self.assertEqual(insight.status, "active")
+		self.assertFalse(AIInsightFeedback.objects.filter(insight=insight, action="DISMISSED").exists())
+
+	def test_role_permissions_and_tenant_isolation(self):
+		accountant = User.objects.create_user(
+			email="insight-accountant@example.com",
+			password="StrongPass1@",
+			role="ACCOUNTANT",
+			business=self.business,
+		)
+		staff = User.objects.create_user(
+			email="insight-staff@example.com",
+			password="StrongPass1@",
+			role="STAFF",
+			business=self.business,
+		)
+		AIInsight.objects.create(
+			business=self.business,
+			insight_type="EXPENSE",
+			title="Electricity is higher",
+			observation="Expenses rose 35 percent.",
+		)
+		AIInsight.objects.create(
+			business=self.business,
+			insight_type="INVENTORY",
+			title="Oil is out",
+			observation="Oil has no stock.",
+		)
+		AIInsight.objects.create(
+			business=self.other_business,
+			insight_type="EXPENSE",
+			title="Private electricity",
+			observation="Private expense data.",
+		)
+
+		self.client.force_login(accountant)
+		response = self.client.get("/ai/")
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, "Electricity is higher")
+		self.assertNotContains(response, "Oil is out")
+		self.assertNotContains(response, "Private electricity")
+
+		self.client.force_login(staff)
+		response = self.client.get("/ai/")
+		self.assertEqual(response.status_code, 302)
+
+
 class LocalAiTrainingWorkflowTests(TestCase):
 	def setUp(self):
 		self.business = Business.objects.create(

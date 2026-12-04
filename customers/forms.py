@@ -6,7 +6,7 @@ from .models import Customer, CustomerFeedback
 class CustomerForm(forms.ModelForm):
     class Meta:
         model = Customer
-        fields = ["name", "phone", "email", "customer_tier", "credit_limit", "address", "notes", "is_active"]
+        fields = ["name", "phone", "email", "customer_tier", "credit_limit", "address", "notes", "is_active", "message_consent"]
         widgets = {
             "name": forms.TextInput(attrs={"class": "input-field"}),
             "phone": forms.TextInput(attrs={"class": "input-field"}),
@@ -19,6 +19,7 @@ class CustomerForm(forms.ModelForm):
             }),
             "address": forms.Textarea(attrs={"class": "input-field", "rows": 2}),
             "notes": forms.Textarea(attrs={"class": "input-field", "rows": 2}),
+            "message_consent": forms.CheckboxInput(attrs={"class": "form-checkbox"}),
             "is_active": forms.CheckboxInput(attrs={"class": "form-checkbox"}),
         }
 

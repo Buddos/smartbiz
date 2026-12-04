@@ -1,11 +1,104 @@
 {% extends 'layouts/app.html' %}
+{% load static %}
+{% block title %}{{ title }} | {{ user.business.name }}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/reports.css' %}">{% endblock %}
 {% block page %}
-<h1 class="text-2xl font-bold text-primary-700 mb-4">{{ report.title }}</h1>
-<div class="card text-sm space-y-2">
-  <p>Period: {{ report.period_start }} to {{ report.period_end }}</p>
-  <p>Sales: KSh {{ report.summary.revenue }} ({{ report.summary.sales_count }} transactions)</p>
-  <p>Expenses: KSh {{ report.summary.expenses }}</p>
-  <p>Estimated net: KSh {{ report.summary.net }}</p>
-  <p>Low-stock items: {{ report.summary.low_stock }}</p>
-</div>
+<main class="report-page">
+    <header class="report-heading report-detail-heading">
+        <div><p class="report-eyebrow"><a href="{% url 'reports:list' %}">Reports</a> / {{ report_definition.group|default:"Saved report" }}</p><h1>{{ title }}</h1><p>{% if report_definition %}{{ report_definition.description }}{% else %}Report snapshot for {{ report.period_start|date:"j M Y" }} - {{ report.period_end|date:"j M Y" }}.{% endif %}</p></div>
+        <button class="report-button report-button-light" type="button" onclick="window.print()"><i class="fas fa-print" aria-hidden="true"></i> Print</button>
+    </header>
+
+    {% if report_data %}
+    <form method="get" action="{% url 'reports:run' report_key %}" class="report-filter-bar">
+        <label><span>Date range</span><select name="period" data-report-period>{% for value,label in period_choices %}<option value="{{ value }}" {% if period == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+        <div class="report-custom-range" {% if period != "custom" %}hidden{% endif %}>
+            <label><span>From</span><input type="date" name="start" value="{{ start|date:'Y-m-d' }}"></label>
+            <label><span>To</span><input type="date" name="end" value="{{ end|date:'Y-m-d' }}"></label>
+        </div>
+        <label><span>Branch</span><select name="branch"><option value="">All branches</option>{% for branch in branches %}<option value="{{ branch.pk }}" {% if branch_id == branch.pk|stringformat:"s" %}selected{% endif %}>{{ branch.name }}</option>{% endfor %}</select></label>
+        <input type="hidden" name="compare" value="0">
+        <label class="report-compare-control"><input type="checkbox" name="compare" value="1" {% if compare %}checked{% endif %}><span>Compare with previous period</span></label>
+        <button class="report-button" type="submit">Run report</button>
+    </form>
+
+    <div class="report-actions">
+        <div class="report-export-actions">
+            <a href="{% url 'reports:export' report_key %}?format=excel&amp;{{ export_query }}"><i class="fas fa-file-excel" aria-hidden="true"></i> Export Excel</a>
+            <a href="{% url 'reports:export' report_key %}?format=pdf&amp;{{ export_query }}"><i class="fas fa-file-pdf" aria-hidden="true"></i> PDF</a>
+            <a href="{% url 'reports:export' report_key %}?format=csv&amp;{{ export_query }}"><i class="fas fa-file-csv" aria-hidden="true"></i> CSV</a>
+        </div>
+        <form method="post" action="{% url 'reports:save_filter' %}" class="report-save-filter">
+            {% csrf_token %}
+            <input type="hidden" name="report_key" value="{{ report_key }}">
+            <input type="hidden" name="period" value="{{ period }}">
+            <input type="hidden" name="start" value="{{ start|date:'Y-m-d' }}">
+            <input type="hidden" name="end" value="{{ end|date:'Y-m-d' }}">
+            <input type="hidden" name="branch" value="{{ branch_id }}">
+            <input type="hidden" name="compare" value="{% if compare %}1{% else %}0{% endif %}">
+            <input type="text" name="name" maxlength="200" placeholder="Filter name (optional)" aria-label="Saved filter name">
+            <button type="submit" class="report-button report-button-light"><i class="fas fa-bookmark" aria-hidden="true"></i> Save this filter</button>
+        </form>
+    </div>
+
+    <section class="report-summary-grid" aria-label="Report summary">
+        {% for card in report_data.summary_cards %}
+        <article class="report-summary-card"><span>{{ card.label }}</span><strong>{% if card.currency %}{{ user_business.currency }} {% endif %}{% if card.value is None %}Not available{% elif card.currency %}{{ card.value|floatformat:2 }}{% else %}{{ card.value|floatformat:2 }}{% endif %}</strong>
+            {% if compare %}<small>{% if card.previous_value is not None %}Previous: {% if card.currency %}{{ user_business.currency }} {% endif %}{{ card.previous_value|floatformat:2 }}{% if card.change_percent is not None %} · {% if card.change_percent > 0 %}+{% endif %}{{ card.change_percent|floatformat:1 }}%{% endif %}{% else %}No prior-period value{% endif %}</small>{% endif %}
+        </article>
+        {% endfor %}
+    </section>
+
+    <section class="report-panel">
+        <header class="report-panel-heading"><div><h2>{{ report_definition.title }} chart</h2><p>Visual summary for the selected range.</p></div><details class="report-about"><summary>About this report</summary><p>{{ report_data.about }}</p></details></header>
+        <div class="report-chart-list">
+            {% for item in report_data.chart %}
+            <div class="report-chart-row"><span>{{ item.label }}</span><span class="report-bar-track"><i style="width: {{ item.width }}%"></i></span><strong>{% if report_definition.chart_field == "change" or report_definition.chart_field == "stock" or report_definition.chart_field == "variance" %}{{ item.value|floatformat:0 }}{% else %}{{ user_business.currency }} {{ item.value|floatformat:0 }}{% endif %}</strong></div>
+            {% empty %}<p class="report-empty-inline">No chart data for this period.</p>{% endfor %}
+        </div>
+    </section>
+
+    {% if report_data.missing_costs %}<div class="report-notice">Some product costs are missing. Profit and net figures are unavailable until costs are recorded.</div>{% endif %}
+
+    <section class="report-panel">
+        <header class="report-panel-heading"><div><h2>Report details</h2><p>{{ report_data.row_count }} row{{ report_data.row_count|pluralize }} · {{ start|date:"j M Y" }} - {{ end|date:"j M Y" }}</p></div></header>
+        <div class="report-table-scroll">
+            <table class="report-data-table">
+                <thead><tr>{% for column in report_data.columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+                <tbody>
+                    {% for row in report_data.rows %}<tr>{% for cell in row.cells %}<td>{{ cell|default_if_none:"-" }}</td>{% endfor %}</tr>
+                    {% empty %}<tr><td class="report-empty-cell" colspan="{{ report_data.columns|length }}">No records match this report and date range.</td></tr>{% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="report-about-note"><strong>About this report:</strong> {{ report_data.about }}</p>
+    </section>
+
+    <footer class="report-generated-footer">Generated by {{ generated_by }} on {{ generated_at|date:"j M Y, H:i" }} · Data up to {{ data_up_to|date:"j M Y" }}</footer>
+
+    {% elif report %}
+    <section class="report-summary-grid">
+        <article class="report-summary-card"><span>Revenue</span><strong>{{ user.business.currency }} {{ report.summary.revenue|floatformat:2 }}</strong><small>{{ report.summary.sales_count }} transactions</small></article>
+        <article class="report-summary-card"><span>Expenses</span><strong>{{ user.business.currency }} {{ report.summary.expenses|floatformat:2 }}</strong></article>
+        <article class="report-summary-card"><span>Estimated net</span><strong>{{ user.business.currency }} {{ report.summary.net|floatformat:2 }}</strong></article>
+        <article class="report-summary-card"><span>Low-stock products</span><strong>{{ report.summary.low_stock }}</strong></article>
+    </section>
+    <section class="report-panel"><p class="report-about-note">This saved report snapshot was generated from recorded business data for {{ report.period_start|date:"j M Y" }} - {{ report.period_end|date:"j M Y" }}.</p></section>
+    <footer class="report-generated-footer">Generated by {{ generated_by }} on {{ generated_at|date:"j M Y, H:i" }} · Data up to {{ data_up_to|date:"j M Y" }}</footer>
+    {% endif %}
+</main>
+{% endblock %}
+{% block extra_js %}
+{{ block.super }}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    var period = document.querySelector("[data-report-period]");
+    var customRange = document.querySelector(".report-custom-range");
+    if (period && customRange) {
+        period.addEventListener("change", function () {
+            customRange.hidden = period.value !== "custom";
+        });
+    }
+});
+</script>
 {% endblock %}

@@ -8,6 +8,7 @@ from django.http import HttpResponse, JsonResponse
 from django.db import models, transaction
 from django.db.models import Q, Sum, Count, Avg, F, Max
 from django.utils import timezone
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 from datetime import datetime, timedelta
 import json
@@ -21,15 +22,22 @@ from products.models import Category, Product
 from accounts.models import UserActivity
 from accounts.decorators import business_required, permission_required, role_required
 from .services import generate_stock_alerts
+from sales.models import SaleItem
 
 # === Inventory Dashboard ===
 
 @login_required
 @business_required
-@permission_required('manage_inventory')
 def inventory_dashboard_view(request):
     """Inventory management dashboard."""
     business = request.user.business
+    if not (
+        request.user.is_superuser
+        or request.user.role in {"OWNER", "MANAGER", "STAFF", "ACCOUNTANT"}
+        or request.user.has_permission("manage_inventory")
+    ):
+        return redirect("dashboard")
+    tab = request.GET.get("tab", "levels")
     
     # Stock summary
     active_products = Product.objects.filter(business=business, is_active=True)
@@ -45,6 +53,7 @@ def inventory_dashboard_view(request):
         current_stock=0,
         is_active=True
     ).count()
+    slow_moving_count = 0
     
     # Recent transactions
     recent_transactions = InventoryTransaction.objects.filter(
@@ -85,6 +94,8 @@ def inventory_dashboard_view(request):
         stock_products = stock_products.filter(current_stock=0)
     elif status_filter == "HEALTHY":
         stock_products = stock_products.filter(current_stock__gt=F("reorder_level"))
+    elif status_filter == "SLOW":
+        pass
     elif status_filter == "OVERSTOCKED":
         stock_products = stock_products.filter(
             maximum_stock__isnull=False, current_stock__gt=F("maximum_stock")
@@ -98,17 +109,73 @@ def inventory_dashboard_view(request):
     ).values('product__name').annotate(
         total_sold=Sum('quantity')
     ).order_by('-total_sold')[:10]
+    sold_by_product = {
+        row["product_id"]: row["units"]
+        for row in SaleItem.objects.filter(
+            sale__business=business,
+            sale__sale_date__date__gte=timezone.localdate() - timedelta(days=30),
+        ).values("product_id").annotate(units=Sum("quantity"))
+    }
+    slow_moving_count = sum(
+        1 for product in active_products
+        if product.current_stock > 0
+        and sold_by_product.get(product.pk, 0) <= 1
+    )
+    stock_rows = []
+    for product in stock_products.order_by("current_stock", "name"):
+        units_sold = sold_by_product.get(product.pk, 0)
+        if status_filter == "SLOW" and not (product.current_stock > 0 and units_sold <= 1):
+            continue
+        daily_sales = units_sold / 30
+        days_cover = (
+            int((product.current_stock / daily_sales) + 0.999)
+            if daily_sales > 0 else None
+        )
+        stock_rows.append({
+            "product": product,
+            "days_cover": days_cover,
+            "daily_sales": round(daily_sales, 2),
+            "slow": product.current_stock > 0 and units_sold <= 1,
+        })
     
     # Alerts
     alerts = InventoryAlert.objects.filter(
         business=business,
         status='ACTIVE'
     ).order_by('-severity', 'created_at')[:10]
+    alert_rows = []
+    for alert in alerts:
+        sold = sold_by_product.get(alert.product_id, 0)
+        daily = sold / 30
+        days_left = 0 if alert.product.current_stock == 0 else (
+            int((alert.product.current_stock / daily) + 0.999) if daily > 0 else None
+        )
+        suggested = max(
+            alert.product.reorder_quantity,
+            alert.product.reorder_quantity + max(alert.product.reorder_level - alert.product.current_stock, 0),
+        )
+        alert_rows.append({
+            "alert": alert,
+            "daily": round(daily, 2),
+            "days_left": days_left,
+            "suggested": suggested,
+        })
+    count_id = request.GET.get("count", "")
+    active_count = None
+    count_items = []
+    if count_id:
+        active_count = StockCount.objects.filter(
+            business=business,
+            pk=count_id,
+        ).first()
+        if active_count:
+            count_items = active_count.items.select_related("product").order_by("product__name")
     
     context = {
         'total_products': total_products,
         'low_stock_count': low_stock_count,
         'out_of_stock_count': out_of_stock_count,
+        'slow_moving_count': slow_moving_count,
         'stock_value': stock_value,
         'total_units': total_units,
         'healthy_count': healthy_count,
@@ -130,6 +197,29 @@ def inventory_dashboard_view(request):
         'recent_transactions': recent_transactions,
         'top_products': top_products,
         'alerts': alerts,
+        'alert_rows': alert_rows,
+        'tab': tab,
+        'stock_rows': Paginator(stock_rows, 25).get_page(request.GET.get("page")),
+        'movements': Paginator(
+            InventoryTransaction.objects.filter(business=business).select_related(
+                "product", "created_by"
+            ).order_by("-transaction_date"),
+            25,
+        ).get_page(request.GET.get("page")),
+        'stock_counts': Paginator(
+            StockCount.objects.filter(business=business).order_by("-count_date"),
+            20,
+        ).get_page(request.GET.get("page")),
+        'adjustment_form': StockAdjustmentForm(
+            business=business,
+            initial={"product": get_object_or_404(Product, id=request.GET["product"], business=business)}
+            if request.GET.get("product") else None,
+        ),
+        'can_view_values': request.user.is_superuser or request.user.role in {"OWNER", "MANAGER", "ACCOUNTANT"},
+        'can_approve': request.user.is_superuser or request.user.role in {"OWNER", "MANAGER", "ADMIN"},
+        'can_adjust': request.user.is_superuser or request.user.role in {"OWNER", "MANAGER", "STAFF"},
+        'active_count': active_count,
+        'count_items': count_items,
         'title': 'Inventory Dashboard'
     }
     
@@ -139,9 +229,13 @@ def inventory_dashboard_view(request):
 
 @login_required
 @business_required
-@permission_required('manage_inventory')
 def transaction_list_view(request):
     """List all inventory transactions."""
+    query = request.GET.urlencode()
+    url = f"{reverse('inventory:dashboard')}?tab=movements"
+    if query:
+        url += "&" + query
+    return redirect(url)
     business = request.user.business
     transactions = InventoryTransaction.objects.filter(business=business)
     
@@ -198,6 +292,32 @@ def transaction_list_view(request):
 @business_required
 @permission_required("manage_inventory")
 def inventory_export_view(request):
+    if not (
+        request.user.is_superuser
+        or request.user.role in {"OWNER", "MANAGER", "ACCOUNTANT", "STAFF"}
+    ):
+        return HttpResponse("Forbidden", status=403)
+    if request.GET.get("movements") == "1":
+        transactions = InventoryTransaction.objects.filter(
+            business=request.user.business,
+        ).select_related("product", "created_by").order_by("-transaction_date")
+        response = HttpResponse(content_type="text/csv")
+        response["Content-Disposition"] = 'attachment; filename="inventory_movements.csv"'
+        writer = csv.writer(response)
+        writer.writerow([
+            "Date", "Product", "Type", "Change", "Reason", "User", "Reference",
+        ])
+        for movement in transactions.iterator():
+            writer.writerow([
+                movement.transaction_date.strftime("%Y-%m-%d %H:%M"),
+                movement.product.name,
+                movement.get_transaction_type_display(),
+                movement.quantity,
+                movement.notes,
+                movement.created_by.email if movement.created_by else "",
+                movement.reference_number or movement.reference_type,
+            ])
+        return response
     products = Product.objects.filter(
         business=request.user.business,
         is_active=True,
@@ -205,26 +325,29 @@ def inventory_export_view(request):
     response = HttpResponse(content_type="text/csv")
     response["Content-Disposition"] = 'attachment; filename="inventory.csv"'
     writer = csv.writer(response)
-    writer.writerow([
-        "Product", "SKU", "Category", "Units in stock", "Reorder level",
-        "Supplier", "Unit cost", "Stock value",
-    ])
+    can_view_values = request.user.is_superuser or request.user.role in {"OWNER", "MANAGER", "ACCOUNTANT"}
+    header = [
+        "Product", "SKU", "Category", "Units in stock", "Reorder level", "Supplier",
+    ]
+    if can_view_values:
+        header += ["Unit cost", "Stock value"]
+    writer.writerow(header)
     for product in products.iterator():
-        writer.writerow([
+        row = [
             product.name,
             product.sku,
             product.category.name if product.category else "Uncategorized",
             product.current_stock,
             product.reorder_level,
             product.supplier_name,
-            product.purchase_price,
-            product.current_stock * product.purchase_price,
-        ])
+        ]
+        if can_view_values:
+            row += [product.purchase_price, product.current_stock * product.purchase_price]
+        writer.writerow(row)
     return response
 
 @login_required
 @business_required
-@permission_required('manage_inventory')
 def transaction_create_view(request):
     """Create a new inventory transaction."""
     business = request.user.business
@@ -295,9 +418,11 @@ def transaction_delete_view(request, transaction_id):
 
 @login_required
 @business_required
-@permission_required('update_stock_counts')
 def stock_count_list_view(request):
     """List all stock counts."""
+    request.GET = request.GET.copy()
+    request.GET["tab"] = "counts"
+    return inventory_dashboard_view(request)
     business = request.user.business
     stock_counts = StockCount.objects.filter(business=business).order_by('-count_date')
     
@@ -312,7 +437,6 @@ def stock_count_list_view(request):
 
 @login_required
 @business_required
-@permission_required('update_stock_counts')
 def stock_count_create_view(request):
     """Create a new stock count."""
     business = request.user.business
@@ -324,7 +448,21 @@ def stock_count_create_view(request):
                 stock_count = form.save(commit=False)
                 stock_count.business = business
                 stock_count.created_by = request.user
+                stock_count.status = "IN_PROGRESS"
                 stock_count.save()
+                scope = request.POST.get("scope", "all")
+                category_id = request.POST.get("category", "")
+                products = Product.objects.filter(business=business, is_active=True)
+                if scope == "category" and category_id:
+                    products = products.filter(category_id=category_id, category__business=business)
+                for product in products:
+                    StockCountItem.objects.create(
+                        stock_count=stock_count,
+                        product=product,
+                        expected_quantity=product.current_stock,
+                        counted_quantity=product.current_stock,
+                        unit_cost=product.purchase_price,
+                    )
                 
                 messages.success(request, f'Stock count {stock_count.count_number} created successfully!')
                 return redirect('inventory:stock_count_detail', stock_count_id=stock_count.id)
@@ -338,9 +476,13 @@ def stock_count_create_view(request):
 
 @login_required
 @business_required
-@permission_required('update_stock_counts')
 def stock_count_detail_view(request, stock_count_id):
     """View stock count details."""
+    if request.method == "POST" and not (
+        request.user.is_superuser
+        or request.user.role in {"OWNER", "MANAGER", "STAFF", "ADMIN"}
+    ):
+        return redirect("inventory:dashboard")
     stock_count = get_object_or_404(
         StockCount,
         id=stock_count_id,
@@ -348,7 +490,22 @@ def stock_count_detail_view(request, stock_count_id):
     )
     items = stock_count.items.all()
     
-    if request.method == 'POST' and stock_count.status == 'DRAFT':
+    if request.method == 'POST' and stock_count.status in {'DRAFT', 'IN_PROGRESS'}:
+        if stock_count.status == "DRAFT":
+            stock_count.status = "IN_PROGRESS"
+            stock_count.save(update_fields=["status", "updated_at"])
+        for key, value in request.POST.items():
+            if not key.startswith("counted_"):
+                continue
+            product_id = key.removeprefix("counted_")
+            try:
+                counted_quantity = int(value)
+            except (TypeError, ValueError):
+                continue
+            item = stock_count.items.filter(product_id=product_id).first()
+            if item:
+                item.counted_quantity = counted_quantity
+                item.save()
         # Handle adding items
         product_id = request.POST.get('product')
         counted_quantity = request.POST.get('counted_quantity')
@@ -380,26 +537,31 @@ def stock_count_detail_view(request, stock_count_id):
         is_active=True
     )
     
-    return render(request, 'inventory/stock_count_detail.html', {
-        'stock_count': stock_count,
-        'items': items,
-        'available_products': available_products,
-        'title': f'Stock Count {stock_count.count_number}'
-    })
+    return redirect(
+        reverse("inventory:dashboard")
+        + f"?tab=counts&count={stock_count.pk}"
+    )
 
 @login_required
 @business_required
 @require_POST
-@permission_required('update_stock_counts')
 def stock_count_complete_view(request, stock_count_id):
     """Complete a stock count and apply adjustments."""
+    if not (
+        request.user.is_superuser
+        or request.user.role in {"OWNER", "MANAGER", "ADMIN"}
+    ):
+        return JsonResponse(
+            {"error": "A manager or owner must approve stock count adjustments."},
+            status=403,
+        )
     stock_count = get_object_or_404(
         StockCount,
         id=stock_count_id,
         business=request.user.business
     )
     
-    if stock_count.status != 'DRAFT':
+    if stock_count.status not in {'DRAFT', 'IN_PROGRESS'}:
         messages.error(request, 'This stock count is already completed.')
         return redirect('inventory:stock_count_detail', stock_count_id=stock_count.id)
     
@@ -415,15 +577,12 @@ def stock_count_complete_view(request, stock_count_id):
             # Update product stock if there's a difference
             if item.difference != 0:
                 product = item.product
-                product.current_stock = item.counted_quantity
-                product.save()
-                
                 # Create adjustment transaction
                 adjustment = InventoryTransaction(
                     business=request.user.business,
                     product=product,
-                    transaction_type='COUNT',
-                    quantity=abs(item.difference),
+                    transaction_type='ADJUSTMENT',
+                    quantity=item.difference,
                     unit_cost=item.unit_cost,
                     reference_number=stock_count.count_number,
                     notes=f"Stock count adjustment - Expected: {item.expected_quantity}, Counted: {item.counted_quantity}",
@@ -449,10 +608,14 @@ def stock_count_complete_view(request, stock_count_id):
 
 @login_required
 @business_required
-@permission_required('manage_inventory')
 def stock_adjustment_view(request):
     """Quick stock adjustment."""
     business = request.user.business
+    if not (
+        request.user.is_superuser
+        or request.user.role in {"OWNER", "MANAGER", "STAFF", "ADMIN"}
+    ):
+        return redirect("inventory:dashboard")
     
     if request.method == 'POST':
         form = StockAdjustmentForm(request.POST, business=business)
@@ -462,6 +625,15 @@ def stock_adjustment_view(request):
                 adjustment_type = form.cleaned_data['adjustment_type']
                 quantity = form.cleaned_data['quantity']
                 reason = form.cleaned_data['reason']
+                manager = request.user.is_superuser or request.user.role in {"OWNER", "MANAGER", "ADMIN"}
+                requires_approval = (
+                    not manager
+                    and (
+                        adjustment_type != "add"
+                        or quantity > 20
+                        or quantity > product.current_stock * 0.20
+                    )
+                )
                 
                 if adjustment_type == 'add':
                     final_quantity = quantity
@@ -482,11 +654,11 @@ def stock_adjustment_view(request):
                     unit_cost=product.purchase_price,
                     notes=f"Stock adjustment: {reason}",
                     created_by=request.user,
-                    status='COMPLETED'
+                    status='PENDING' if requires_approval else 'COMPLETED'
                 )
                 
                 # For 'set' adjustment, we need to handle differently
-                if adjustment_type == 'set':
+                if adjustment_type == 'set' and not requires_approval:
                     # We'll use the product's current stock as reference
                     transaction_obj.previous_stock = product.current_stock
                     transaction_obj.new_stock = quantity
@@ -495,11 +667,17 @@ def stock_adjustment_view(request):
                 else:
                     transaction_obj.save()
                 
-                messages.success(
-                    request,
-                    f'Stock adjusted for {product.name}. New stock: {product.current_stock}'
-                )
-                return redirect('inventory:dashboard')
+                if requires_approval:
+                    messages.warning(
+                        request,
+                        f'Large adjustment for {product.name} is pending manager approval. Stock has not changed.'
+                    )
+                else:
+                    messages.success(
+                        request,
+                        f'Stock adjusted for {product.name}. New stock: {product.current_stock}'
+                    )
+                return redirect(reverse("inventory:dashboard") + "?tab=adjust")
     else:
         initial = {}
         product_id = request.GET.get("product")
@@ -507,19 +685,20 @@ def stock_adjustment_view(request):
             initial["product"] = get_object_or_404(Product, id=product_id, business=business)
         form = StockAdjustmentForm(business=business, initial=initial)
     
-    return render(request, 'inventory/adjustment.html', {
-        'form': form,
-        'title': 'Stock Adjustment'
-    })
+    return redirect(reverse("inventory:dashboard") + "?tab=adjust")
 
 # === Inventory Alerts ===
 
 @login_required
 @business_required
-@permission_required('manage_inventory')
 def alert_list_view(request):
     """List inventory alerts."""
     business = request.user.business
+    if not (
+        request.user.is_superuser
+        or request.user.role in {"OWNER", "MANAGER", "STAFF", "ACCOUNTANT"}
+    ):
+        return redirect("dashboard")
     alerts = InventoryAlert.objects.filter(business=business)
     
     # Filter
@@ -529,11 +708,38 @@ def alert_list_view(request):
     
     alerts = alerts.order_by('-severity', '-created_at')
     
-    return render(request, 'inventory/alerts.html', {
-        'alerts': alerts,
-        'status_filter': status_filter,
-        'title': 'Inventory Alerts'
-    })
+    generated = generate_stock_alerts(business)
+    active_alerts = InventoryAlert.objects.filter(
+        business=business,
+        status="ACTIVE",
+    ).select_related("product").order_by("-severity", "-created_at")
+    alert_rows = []
+    for alert in active_alerts:
+        sold = SaleItem.objects.filter(
+            sale__business=business,
+            sale__order_status="COMPLETED",
+            sale__sale_date__date__gte=timezone.localdate() - timedelta(days=30),
+            product=alert.product,
+        ).aggregate(total=Sum("quantity"))["total"] or 0
+        daily = sold / 30
+        days_left = int((alert.product.current_stock / daily) + 0.999) if daily > 0 else None
+        if alert.product.current_stock == 0:
+            days_left = 0
+        suggested = max(
+            alert.product.reorder_quantity,
+            int((daily * max(alert.product.lead_time if hasattr(alert.product, "lead_time") else 7, 7)) + 0.999)
+            - alert.product.current_stock,
+        ) if alert.product.current_stock <= alert.product.reorder_level else alert.product.reorder_quantity
+        alert_rows.append({
+            "alert": alert,
+            "daily": round(daily, 2),
+            "days_left": days_left,
+            "suggested": max(0, suggested),
+        })
+    request.GET = request.GET.copy()
+    request.GET["tab"] = "alerts"
+    response = inventory_dashboard_view(request)
+    return response
 
 @login_required
 @business_required
@@ -555,6 +761,26 @@ def alert_resolve_view(request, alert_id):
     
     messages.success(request, f'Alert for {alert.product.name} resolved.')
     return redirect('inventory:alerts')
+
+
+@login_required
+@business_required
+@require_POST
+@permission_required('manage_inventory')
+def alert_snooze_view(request, alert_id):
+    alert = get_object_or_404(
+        InventoryAlert,
+        id=alert_id,
+        business=request.user.business,
+    )
+    alert.status = "DISMISSED"
+    alert.resolution_notes = request.POST.get("notes", "Snoozed")
+    alert.resolved_at = timezone.now()
+    alert.resolved_by = request.user
+    alert.save(update_fields=[
+        "status", "resolution_notes", "resolved_at", "resolved_by", "updated_at",
+    ])
+    return JsonResponse({"success": True})
 
 # === API Views ===
 

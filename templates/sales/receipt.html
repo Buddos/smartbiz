@@ -1,10 +1,24 @@
 {% extends 'layouts/app.html' %}
+{% block extra_css %}
+<style>
+  .receipt-paper{max-width:420px;margin:auto;padding:24px;background:white;border:1px solid #dde6e1;border-radius:12px;}
+  @media print{body>*{visibility:hidden}.receipt-paper,.receipt-paper *{visibility:visible}.receipt-paper{position:absolute;inset:0;border:0}}
+</style>
+{% endblock %}
 {% block page %}
-<h1 class="text-2xl font-bold text-primary-700 mb-4">{{ title }}</h1>
-<div class="card text-sm space-y-1">
-  <p>{{ business.name }}</p>
-  <p>{{ payment.payment_number }} · KSh {{ payment.amount }} · {{ payment.payment_method }}</p>
-  <p>Sale {{ sale.sale_number }}</p>
-  {% if sale.metadata.offline_sync %}<p class="font-bold text-amber-800">Offline receipt · synchronized</p>{% endif %}
+<div class="mb-4 flex justify-end gap-2"><button class="btn-outline" onclick="window.print()">Print receipt</button><a class="btn-outline" href="{% url 'sales:invoice_pdf' sale.id %}">PDF</a></div>
+<div class="receipt-paper text-sm">
+  <div class="text-center"><h1 class="text-lg font-bold">{{ business.name }}</h1><p class="text-gray-500">{{ sale.sale_number }}</p></div>
+  <hr class="my-4">
+  <p>{{ sale.sale_date|date:"d M Y, g:i A" }}</p>
+  <p>Customer: {{ sale.customer_name|default:"Walk-in Customer" }}</p>
+  {% for item in sale.sale_items.all %}
+  <div class="mt-3 flex justify-between gap-3"><span>{{ item.quantity }} × {{ item.product_name }}</span><strong>KES {{ item.total|floatformat:2 }}</strong></div>
+  {% endfor %}
+  <hr class="my-4">
+  <div class="flex justify-between"><span>Total</span><strong>KES {{ sale.total|floatformat:2 }}</strong></div>
+  <div class="mt-1 flex justify-between"><span>Paid</span><strong>KES {{ payment.amount|floatformat:2 }}</strong></div>
+  <p class="mt-3 text-center text-gray-500">{{ payment.payment_method }} · {{ payment.payment_number }}</p>
+  {% if sale.metadata.offline_sync %}<p class="mt-2 text-center font-bold text-amber-800">Offline receipt · synchronized</p>{% endif %}
 </div>
 {% endblock %}

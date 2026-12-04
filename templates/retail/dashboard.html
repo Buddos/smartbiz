@@ -1,46 +1,209 @@
 {% extends 'base.html' %}
 {% load static %}
-{% block title %}Retail dashboard | {{ user.business.name }}{% endblock %}
+{% block title %}Retail overview | {{ user.business.name }}{% endblock %}
+{% block extra_css %}
+<style>
+  .briefing-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+  .priority-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; }
+  .dashboard-chart { display:flex; align-items:end; gap:4px; height:180px; border-bottom:1px solid #dfe6e2; padding:12px 4px 0; }
+  .dashboard-bar-link { flex:1; min-width:3px; height:100%; display:flex; align-items:end; text-decoration:none; }
+  .dashboard-bar { width:100%; min-height:3px; background:#0f6e56; border-radius:5px 5px 0 0; transition:.15s; }
+  .dashboard-bar-link:hover .dashboard-bar { background:#d85a30; }
+  .dashboard-skeleton { animation:pulse 1.4s infinite; background:#edf1ef; border-radius:8px; }
+  @keyframes pulse { 50% { opacity:.55; } }
+  @media (max-width:1024px) { .briefing-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .priority-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  @media (max-width:640px) { .briefing-grid,.priority-grid { grid-template-columns:1fr; } .dashboard-chart { height:140px; } }
+</style>
+{% endblock %}
 {% block content %}
-<div class="retail-content">
-    <section class="retail-page-heading">
-        <div><p class="retail-eyebrow">Retail overview · {{ today|date:"l, j F Y" }}</p><h1>Welcome back, {{ user.first_name|default:user.email }}</h1><p>Your live sales, stock health, and store operations at a glance.</p></div>
-        <div class="retail-heading-actions"><a class="retail-button retail-button-primary" href="{% url 'sales:create' %}"><i class="fas fa-plus" aria-hidden="true"></i> New sale</a><a class="retail-button retail-button-secondary" href="{% url 'reports:list' %}"><i class="fas fa-file-lines" aria-hidden="true"></i> Reports</a></div>
-    </section>
-    <section class="retail-metric-grid" aria-label="Today's business performance">
-        <article class="retail-metric"><span>Today's sales</span><strong>{{ user.business.currency }} {{ today_revenue|floatformat:0 }}</strong><small class="{% if revenue_change >= 0 %}is-positive{% else %}is-negative{% endif %}">{{ revenue_change|floatformat:1 }}% vs yesterday</small><i class="fas fa-money-bill-wave metric-mint" aria-hidden="true"></i></article>
-        <article class="retail-metric"><span>Transactions</span><strong>{{ today_transactions }}</strong><small>{{ user.business.currency }} {{ average_ticket|floatformat:0 }} average ticket</small><i class="fas fa-receipt metric-pink" aria-hidden="true"></i></article>
-        <article class="retail-metric"><span>Gross profit</span><strong>{{ user.business.currency }} {{ gross_profit|floatformat:0 }}</strong><small>{{ gross_margin|floatformat:1 }}% gross margin</small><i class="fas fa-chart-line metric-green" aria-hidden="true"></i></article>
-        <article class="retail-metric"><span>Customers served</span><strong>{{ customers_served }}</strong><small>{{ new_customers }} new today</small><i class="fas fa-users metric-lavender" aria-hidden="true"></i></article>
-    </section>
-    <section class="retail-metric-grid retail-stock-metrics" aria-label="Current stock health">
-        <article class="retail-metric compact"><span>Active products</span><strong>{{ total_products }}</strong><a href="{% url 'products:list' %}">Browse catalog</a></article>
-        <article class="retail-metric compact stock-warning"><span>Low stock</span><strong>{{ low_stock_count }}</strong><small>At or below reorder level</small></article>
-        <article class="retail-metric compact stock-danger"><span>Out of stock</span><strong>{{ out_of_stock_count }}</strong><small>Restock to resume sales</small></article>
-        <article class="retail-metric compact"><span>Stock value</span><strong>{{ user.business.currency }} {{ stock_value|floatformat:0 }}</strong><small>At purchase cost</small></article>
-    </section>
-    <section class="retail-tool-panel">
-        <div class="retail-section-heading"><div><h2><i class="fas fa-store" aria-hidden="true"></i> Retail sales desk</h2><p>Fast checkout, stock replenishment, till reconciliation, and customer follow-up.</p></div>{% if user.role == 'OWNER' or user.role == 'ADMIN' or user.role == 'SUPER_ADMIN' %}<a href="{% url 'businesses:settings' %}?from=admin">Manage business settings <i class="fas fa-arrow-right" aria-hidden="true"></i></a>{% endif %}</div>
-        <div class="retail-tool-grid">
-            <a href="{% url 'inventory:dashboard' %}"><i class="fas fa-boxes-stacked" aria-hidden="true"></i><span><strong>Inventory &amp; stock</strong><small>Products, stock levels, and movements</small></span></a>
-            <a href="{% url 'retail:credit' %}"><i class="fas fa-credit-card" aria-hidden="true"></i><span><strong>Debts &amp; credit</strong><small>{{ user.business.currency }} {{ open_credit_total|floatformat:0 }} outstanding across {{ customers_with_credit }} customers</small></span></a>
-            <a href="{% url 'retail:cash_drawer' %}"><i class="fas fa-cash-register" aria-hidden="true"></i><span><strong>Cash drawer</strong><small>{% if drawer %}Open · expected {{ user.business.currency }} {{ drawer_expected|floatformat:0 }}{% else %}Review and reconcile today's till{% endif %}</small></span></a>
-            <a href="{% url 'inventory:stock_counts' %}"><i class="fas fa-clipboard-check" aria-hidden="true"></i><span><strong>Stock take</strong><small>Physical counts and recorded variances</small></span></a>
-            <a href="{% url 'retail:suppliers' %}"><i class="fas fa-truck" aria-hidden="true"></i><span><strong>Suppliers &amp; orders</strong><small>Vendors, purchase orders, and received stock</small></span></a>
-        </div>
-    </section>
-    <div class="retail-dashboard-columns">
-        <section class="retail-panel"><div class="retail-section-heading"><div><h2><i class="fas fa-fire" aria-hidden="true"></i> Top sellers today</h2><p>Ranked by units sold in completed sales</p></div><a href="{% url 'sales:list' %}">Sales history <i class="fas fa-arrow-right" aria-hidden="true"></i></a></div>
-            {% for item in top_sellers %}<div class="retail-top-seller"><span class="retail-rank">{{ forloop.counter }}</span><span class="retail-seller-name"><strong>{{ item.product__name }}</strong><small>{{ item.product__current_stock }} in stock</small></span><span class="retail-seller-bar"><i style="width:{% widthratio item.units_sold top_sellers.0.units_sold 100 %}%"></i></span><b>{{ item.units_sold }} units</b></div>
-            {% empty %}<p class="retail-empty">No completed product sales have been recorded today.</p>{% endfor %}
-        </section>
-        <section class="retail-panel"><div class="retail-section-heading"><div><h2>Store activity</h2><p>Current month costs and till status</p></div></div>
-            <div class="retail-activity-stat"><span>Expenses this month</span><strong>{{ user.business.currency }} {{ month_expenses|floatformat:0 }}</strong><a href="{% url 'expenses:list' %}">Review expenses</a></div>
-            <div class="retail-activity-stat"><span>Cash drawer</span><strong>{% if drawer %}Open{% else %}Closed{% endif %}</strong><small>{% if drawer %}Expected {{ user.business.currency }} {{ drawer_expected|floatformat:0 }}{% else %}No open session{% endif %}</small><a href="{% url 'retail:cash_drawer' %}">Open drawer</a></div>
-        </section>
+<div class="retail-content" id="dashboard-content">
+  <section class="retail-page-heading">
+    <div>
+      <p class="retail-eyebrow">{{ today|date:"l, j F Y" }}</p>
+      <h1>Good {% if today|time:"H" < "12" %}morning{% elif today|time:"H" < "17" %}afternoon{% else %}evening{% endif %}, {{ user.first_name|default:"there" }}. Here is your shop today.</h1>
+      <p>Data updated at {{ updated_at|time:"H:i" }}</p>
     </div>
-    <section class="retail-insight-section"><div class="retail-section-heading"><div><h2>Business insights</h2><p>Saved insights generated from this business's data</p></div><a href="{% url 'ai_engine:home' %}#insights">Open business insights <i class="fas fa-arrow-right" aria-hidden="true"></i></a></div>
-        <div class="retail-insight-grid">{% for insight in insights %}<article class="retail-insight"><i class="fas fa-lightbulb" aria-hidden="true"></i><div><span>{{ insight.get_severity_display }} · {{ insight.generated_at|timesince }} ago</span><strong>{{ insight.title }}</strong><p>{{ insight.recommendation|default:insight.description }}</p></div></article>{% empty %}<p class="retail-empty">No saved insights yet. Generate insights from your recorded business activity to see them here.</p>{% endfor %}</div>
-    </section>
+    <div>
+      <div class="retail-heading-actions">
+        <a class="retail-button retail-button-primary" href="{% url 'sales:create' %}"><i class="fas fa-plus"></i> New sale</a>
+        <a class="retail-button retail-button-secondary" href="{% url 'expenses:create' %}"><i class="fas fa-wallet"></i> Add expense</a>
+        <a class="retail-button retail-button-secondary" href="{% url 'inventory:adjustment' %}"><i class="fas fa-boxes-stacked"></i> Add stock</a>
+      </div>
+      <div class="mt-3 flex justify-end gap-1" aria-label="Dashboard period">
+        <a class="btn-outline {% if period == 'today' %}!bg-primary-700 !text-white{% endif %}" href="?period=today">Today</a>
+        <a class="btn-outline {% if period == 'week' %}!bg-primary-700 !text-white{% endif %}" href="?period=week">This week</a>
+        <a class="btn-outline {% if period == 'month' %}!bg-primary-700 !text-white{% endif %}" href="?period=month">This month</a>
+      </div>
+    </div>
+  </section>
+
+  <div id="dashboard-skeleton" class="hidden" aria-label="Loading dashboard">
+    <div class="briefing-grid mb-4">{% for _ in "123456" %}<div class="dashboard-skeleton h-28"></div>{% endfor %}</div>
+  </div>
+
+  {% if empty_shop %}
+  <section class="retail-panel text-center py-12">
+    <i class="fas fa-box-open text-3xl text-primary-700"></i>
+    <h2 class="mt-3 text-xl font-bold">Add your first product</h2>
+    <p class="mt-1 text-gray-500">Build your catalog or load the retail demo to get started.</p>
+    <div class="mt-4 flex justify-center gap-2">
+      <a class="retail-button retail-button-primary" href="{% url 'products:create' %}">Add</a>
+      <form method="post" action="{% url 'products:load_demo' %}">{% csrf_token %}<button class="retail-button retail-button-secondary">Load demo data</button></form>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if insights or inventory_alerts or ai_insight_titles %}
+  <section class="retail-panel mb-5 p-4">
+    <h2 class="font-bold">Business insights</h2>
+    {% for insight in insights %}
+    <p class="mt-2 text-sm"><strong>{{ insight.title }}</strong> — {{ insight.description }}</p>
+    {% endfor %}
+    {% for alert in inventory_alerts %}
+    <p class="mt-2 text-sm"><strong>{{ alert.product.name }}</strong> — {{ alert.message }}</p>
+    {% endfor %}
+    {% for title in ai_insight_titles %}
+    <p class="mt-2 text-sm">{{ title }}</p>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <section class="mb-5">
+    <div class="retail-section-heading">
+      <div><h2>Your 5 priorities today</h2><p>Ranked from the shop's latest business signals</p></div>
+    </div>
+    <div class="priority-grid">
+      {% for item in priorities %}
+      <article class="retail-panel p-4">
+        <div class="mb-2 flex items-center gap-2">
+          <span class="flex h-8 w-8 items-center justify-center rounded-full bg-primary-50 text-primary-700">
+            {% if item.icon == "stock" %}<i class="fas fa-box"></i>{% elif item.icon == "customer" %}<i class="fas fa-user-clock"></i>{% elif item.icon == "expense" %}<i class="fas fa-wallet"></i>{% else %}<i class="fas fa-chart-line"></i>{% endif %}
+          </span>
+          <strong class="text-sm text-gray-500">Priority {{ forloop.counter }}</strong>
+        </div>
+        <p class="min-h-[72px] text-sm leading-6">{{ item.sentence }}</p>
+        <a class="mt-3 inline-block text-sm font-bold text-primary-700" href="{{ item.url }}">{{ item.action }} <i class="fas fa-arrow-right ml-1"></i></a>
+      </article>
+      {% empty %}
+      <article class="retail-panel p-4 md:col-span-5">
+        <p class="text-sm text-gray-600">No urgent priorities right now. Keep reviewing today's sales and stock levels.</p>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="briefing-grid mb-5" aria-label="Business statistics">
+    {% if show_financial_cards or staff_scope %}
+    <a class="retail-metric compact" href="{% url 'sales:list' %}?date_from={{ start|date:'Y-m-d' }}&date_to={{ end|date:'Y-m-d' }}">
+      <span>Revenue</span><strong>KES {{ revenue|floatformat:0 }}</strong>
+      <small class="{% if revenue_change >= 0 %}is-positive{% else %}is-negative{% endif %}">{{ revenue_change|floatformat:1 }}% vs previous period</small>
+    </a>
+    {% endif %}
+    {% if show_financial_cards %}
+    <a class="retail-metric compact" href="{% url 'analytics:financial' %}">
+      <span>Gross profit</span>
+      {% if missing_costs %}<strong class="text-base">Add cost prices to see profit</strong>{% else %}<strong>KES {{ gross_profit|floatformat:0 }}</strong>{% endif %}
+      <small>{% if missing_costs %}Cost prices are missing{% else %}Revenue less cost of goods{% endif %}</small>
+    </a>
+    <a class="retail-metric compact" href="{% url 'expenses:list' %}?date_from={{ start|date:'Y-m-d' }}&date_to={{ end|date:'Y-m-d' }}">
+      <span>Expenses</span><strong>KES {{ expenses|floatformat:0 }}</strong>
+      <small class="{% if expense_change <= 0 %}is-positive{% else %}is-negative{% endif %}">{{ expense_change|floatformat:1 }}% vs previous period</small>
+    </a>
+    <a class="retail-metric compact" href="{% url 'analytics:financial' %}">
+      <span>Net</span>
+      {% if net == None %}<strong class="text-base">Add cost prices to see profit</strong>{% else %}<strong>KES {{ net|floatformat:0 }}</strong>{% endif %}
+      <small>After expenses and cost of goods</small>
+    </a>
+    {% endif %}
+    {% if show_stock_cards %}
+    <a class="retail-metric compact" href="{% url 'inventory:dashboard' %}">
+      <span>Stock value</span><strong>KES {{ stock_value|floatformat:0 }}</strong><small>At purchase cost</small>
+    </a>
+    {% endif %}
+    {% if show_financial_cards %}
+    <a class="retail-metric compact" href="{% url 'retail:credit' %}">
+      <span>Money owed to us</span><strong>KES {{ owed|floatformat:0 }}</strong><small>Outstanding customer credit</small>
+    </a>
+    {% endif %}
+  </section>
+
+  <section class="retail-panel mb-5 p-4">
+    <div class="grid gap-3 md:grid-cols-2">
+      <div>
+        <h2 class="font-bold">Sales breakdown</h2>
+        <div class="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+          <div><span class="text-gray-500">Completed</span><strong class="block">{{ completed_count }}</strong></div>
+          <div><span class="text-gray-500">Credit</span><strong class="block">{{ credit_count }}</strong></div>
+          <div><span class="text-gray-500">Refunds</span><strong class="block">{{ refund_count }}</strong></div>
+          <div><span class="text-gray-500">Cancelled</span><strong class="block">{{ cancelled_count }}</strong></div>
+        </div>
+      </div>
+      <div>
+        <h2 class="font-bold">Payment split</h2>
+        <div class="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+          <div><span class="text-gray-500">Cash</span><strong class="block">KES {{ payment_split.cash|floatformat:0 }}</strong></div>
+          <div><span class="text-gray-500">M-Pesa</span><strong class="block">KES {{ payment_split.mpesa|floatformat:0 }}</strong></div>
+          <div><span class="text-gray-500">Card / Bank</span><strong class="block">KES {{ payment_split.card_bank|floatformat:0 }}</strong></div>
+          <div><span class="text-gray-500">Credit</span><strong class="block">KES {{ payment_split.credit|floatformat:0 }}</strong></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="retail-panel mb-5 p-4">
+    <div class="retail-section-heading"><div><h2>Sales chart</h2><p>{% if period == 'today' %}Revenue by hour{% else %}Revenue by day{% endif %}</p></div></div>
+    {% if chart %}
+    {% with chart_max=chart|dictsort:"value"|last %}
+    <div class="dashboard-chart">
+      {% for point in chart %}
+      {% if chart_max.value %}
+      <a class="dashboard-bar-link" title="{{ point.label }} · KES {{ point.value|floatformat:0 }}" href="{% url 'sales:list' %}?date_from={{ point.date }}&date_to={{ point.date }}">
+        <span class="dashboard-bar" style="height:{% widthratio point.value chart_max.value 100 %}%"></span>
+      </a>
+      {% else %}
+      <a class="dashboard-bar-link" href="{% url 'sales:list' %}?date_from={{ point.date }}&date_to={{ point.date }}"><span class="dashboard-bar" style="height:3px"></span></a>
+      {% endif %}
+      {% endfor %}
+    </div>
+    {% endwith %}
+    {% endif %}
+  </section>
+
+  <section class="grid gap-4 md:grid-cols-2 mb-5">
+    <div class="retail-panel p-4">
+      <div class="retail-section-heading"><div><h2>Top 5 products</h2><p>By units sold</p></div></div>
+      {% for item in top_sellers %}
+      <div class="flex items-center justify-between border-b py-3 last:border-0">
+        <div><strong>{{ forloop.counter }}. {{ item.product__name }}</strong></div>
+        <strong>{{ item.units }} units</strong>
+      </div>
+      {% empty %}<p class="py-6 text-sm text-gray-500">No completed product sales have been recorded today.</p>{% endfor %}
+    </div>
+    <div class="retail-panel p-4">
+      <div class="retail-section-heading"><div><h2>Needs restocking</h2><p>Low or out of stock</p></div></div>
+      {% for row in needs_restock|slice:":5" %}
+      <div class="flex items-center justify-between border-b py-3 last:border-0">
+        <div><strong>{{ row.product.name }}</strong><small class="block text-gray-500">{{ row.product.current_stock }} in stock{% if row.days_left %} · about {{ row.days_left }} day{% if row.days_left != 1 %}s{% endif %} left{% endif %}</small></div>
+        <a class="btn-outline" href="{% url 'retail:suppliers' %}">Reorder</a>
+      </div>
+      {% empty %}<p class="py-6 text-sm text-gray-500">No products need restocking.</p>{% endfor %}
+    </div>
+  </section>
+
+  <section class="retail-panel p-4">
+    <div class="flex items-center justify-between">
+      <div><h2 class="font-bold">Cash drawer</h2><p class="text-sm text-gray-500">{% if drawer %}Open · Expected KES {{ drawer_expected|floatformat:0 }}{% else %}Closed{% endif %}</p></div>
+      <a class="retail-button retail-button-secondary" href="{% url 'retail:cash_drawer' %}">Open drawer</a>
+    </div>
+  </section>
 </div>
+
+<script>
+document.addEventListener("DOMContentLoaded",()=>{
+  const skeleton=document.getElementById("dashboard-skeleton");
+  const content=document.getElementById("dashboard-content");
+  const slow=window.matchMedia("(max-width:640px)").matches && navigator.connection && navigator.connection.effectiveType && /(^2g|slow)/.test(navigator.connection.effectiveType);
+  if(slow){skeleton?.classList.remove("hidden");setTimeout(()=>skeleton?.classList.add("hidden"),200);}
+});
+</script>
 {% endblock %}

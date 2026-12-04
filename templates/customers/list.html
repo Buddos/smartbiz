@@ -1,18 +1,101 @@
 {% extends 'layouts/app.html' %}
+{% block extra_css %}
+<style>
+  .customer-summary{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .customer-chip.active{background:#0f6e56;border-color:#0f6e56;color:#fff}
+  @media(max-width:1024px){.customer-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:640px){.customer-summary{grid-template-columns:1fr}.customer-desktop{display:none}}
+  @media(min-width:641px){.customer-mobile{display:none}}
+</style>
+{% endblock %}
 {% block page %}
-<div class="flex justify-between items-center mb-6">
-  <h1 class="text-2xl font-bold text-primary-700">{{ title }}</h1>
-  <a href="{% url 'customers:create' %}" class="btn-primary">Add customer</a>
+<div class="mb-5 flex items-center justify-between">
+  <h1 class="text-2xl font-bold text-gray-900">Customers</h1>
+  <button type="button" id="open-add-customer" class="btn-primary"><i class="fas fa-plus mr-2"></i>Add customer</button>
 </div>
-<form method="get" class="card mb-4"><input class="input-field" name="search" value="{{ search }}" placeholder="Search customers"></form>
-<div class="card overflow-x-auto">
+
+<form id="quick-add-customer" method="post" action="{% url 'customers:create' %}" class="retail-panel mb-5 hidden p-4">
+  {% csrf_token %}
+  <div class="grid gap-3 md:grid-cols-[1fr_180px_auto]">
+    <div><label class="mb-1 block text-xs font-semibold text-gray-600">Name</label><input name="name" class="input-field w-full" required></div>
+    <div><label class="mb-1 block text-xs font-semibold text-gray-600">Phone</label><input name="phone" type="tel" class="input-field w-full" required></div>
+    <div class="flex items-end"><button class="btn-primary">Add</button></div>
+  </div>
+  {% if can_manage_credit %}
+  <details class="mt-3 border-t pt-3">
+    <summary class="cursor-pointer text-sm font-semibold">More options</summary>
+    <div class="mt-3 grid gap-3 md:grid-cols-2">
+      <div><label class="mb-1 block text-xs font-semibold text-gray-600">Credit limit</label><input name="credit_limit" type="number" min="0" step="0.01" value="0" class="input-field w-full"></div>
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="message_consent" class="form-checkbox"> Customer agrees to receive messages</label>
+    </div>
+  </details>
+  {% endif %}
+</form>
+
+<section class="customer-summary grid gap-3 mb-5">
+  <div class="retail-metric compact"><span>Total customers</span><strong>{{ customer_count }}</strong></div>
+  <div class="retail-metric compact"><span>Total owed to us</span><strong>KES {{ credit_total|floatformat:2 }}</strong></div>
+  <div class="retail-metric compact"><span>Overdue amount</span><strong class="text-danger-600">KES {{ overdue_amount|floatformat:2 }}</strong></div>
+  <div class="retail-metric compact"><span>Inactive 30+ days</span><strong>{{ inactive_count }}</strong></div>
+</section>
+
+<nav class="mb-4 flex gap-2 overflow-x-auto" aria-label="Customer segments">
+  <a class="customer-chip {% if segment == 'all' %}active{% endif %} rounded-full border px-4 py-2 text-sm font-semibold" href="?segment=all">All</a>
+  <a class="customer-chip {% if segment == 'owe' %}active{% endif %} rounded-full border px-4 py-2 text-sm font-semibold" href="?segment=owe">Owe us</a>
+  <a class="customer-chip {% if segment == 'overdue' %}active{% endif %} rounded-full border px-4 py-2 text-sm font-semibold" href="?segment=overdue">Overdue</a>
+  <a class="customer-chip {% if segment == 'top' %}active{% endif %} rounded-full border px-4 py-2 text-sm font-semibold" href="?segment=top">Top buyers</a>
+  <a class="customer-chip {% if segment == 'inactive' %}active{% endif %} rounded-full border px-4 py-2 text-sm font-semibold" href="?segment=inactive">Inactive 30+ days</a>
+</nav>
+
+<form method="get" class="retail-panel mb-4 p-3">
+  <input type="hidden" name="segment" value="{{ segment }}">
+  <div class="flex gap-2"><input name="search" value="{{ search }}" class="input-field flex-1" placeholder="Search by name or phone"><button class="btn-primary">Search</button></div>
+</form>
+
+<section class="retail-panel overflow-hidden customer-desktop">
+  {% if page_obj.object_list %}
   <table class="w-full text-sm">
-    <thead><tr class="text-left text-gray-500"><th class="py-2">Name</th><th>Phone</th><th>Orders</th><th>Spent</th></tr></thead>
-    <tbody>
-      {% for c in page_obj %}
-      <tr class="border-t"><td class="py-2"><a class="text-primary-700" href="{% url 'customers:detail' c.id %}">{{ c.name }}</a></td><td>{{ c.phone }}</td><td>{{ c.order_count }}</td><td>KSh {{ c.total_spent|default:0 }}</td></tr>
-      {% empty %}<tr><td colspan="4" class="py-6 text-gray-500">No customers yet.</td></tr>{% endfor %}
+    <thead class="bg-gray-50 text-left text-xs uppercase text-gray-500"><tr><th class="px-4 py-3">Customer</th><th class="px-3 py-3">Purchases</th><th class="px-3 py-3">Balance owed</th><th class="px-3 py-3">Last purchase</th><th class="px-3 py-3 text-right">Actions</th></tr></thead>
+    <tbody class="divide-y">
+      {% for customer in page_obj %}
+      <tr>
+        <td class="px-4 py-3"><a class="font-bold text-primary-700" href="{% url 'customers:detail' customer.id %}">{{ customer.name }}</a><small class="block text-gray-500">{{ customer.phone|default:"No phone" }}</small></td>
+        <td class="px-3 py-3">{{ customer.order_count }} · KES {{ customer.total_spent|default:0|floatformat:2 }}</td>
+        <td class="px-3 py-3">{% if customer.overdue_credit %}<strong class="text-danger-600">KES {{ customer.outstanding_credit|default:0|floatformat:2 }} overdue</strong>{% elif customer.outstanding_credit %}<strong class="text-warning-700">KES {{ customer.outstanding_credit|floatformat:2 }}</strong>{% else %}KES 0.00{% endif %}</td>
+        <td class="px-3 py-3">{% if customer.last_purchase %}{{ customer.last_purchase|date:"d M Y" }}{% else %}Never{% endif %}</td>
+        <td class="px-3 py-3 text-right">
+          {% if customer.phone %}<a class="btn-outline mr-1" href="tel:{{ customer.phone }}"><i class="fas fa-phone"></i></a><a class="btn-outline mr-1" href="https://wa.me/{{ customer.phone|cut:'+'|cut:' '|cut:'-' }}" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i></a>{% endif %}
+          {% if customer.outstanding_credit %}<a class="btn-primary" href="{% url 'customers:detail' customer.id %}?payment=1">Record payment</a>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
     </tbody>
   </table>
-</div>
+  {% else %}
+  <div class="py-14 text-center"><i class="fas fa-users text-3xl text-gray-400"></i><h2 class="mt-3 text-lg font-bold">No customers match this view</h2></div>
+  {% endif %}
+</section>
+
+<section class="customer-mobile space-y-3">
+  {% for customer in page_obj %}
+  <article class="retail-panel p-4">
+    <div class="flex justify-between gap-3"><div><a class="font-bold text-primary-700" href="{% url 'customers:detail' customer.id %}">{{ customer.name }}</a><p class="text-sm text-gray-500">{{ customer.phone|default:"No phone" }}</p></div><strong>{% if customer.outstanding_credit %}KES {{ customer.outstanding_credit|floatformat:2 }}{% else %}KES 0.00{% endif %}</strong></div>
+    <p class="mt-2 text-sm text-gray-600">{{ customer.order_count }} purchases · Last purchase {% if customer.last_purchase %}{{ customer.last_purchase|timesince }} ago{% else %}never{% endif %}</p>
+    <div class="mt-3 flex gap-2">{% if customer.phone %}<a class="btn-outline flex-1 text-center" href="tel:{{ customer.phone }}">Call</a><a class="btn-outline flex-1 text-center" href="https://wa.me/{{ customer.phone|cut:'+'|cut:' '|cut:'-' }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}{% if customer.outstanding_credit %}<a class="btn-primary flex-1 text-center" href="{% url 'customers:detail' customer.id %}?payment=1">Pay</a>{% endif %}</div>
+  </article>
+  {% empty %}
+  <div class="retail-panel py-10 text-center"><h2 class="font-bold">No customers match this view</h2></div>
+  {% endfor %}
+</section>
+
+{% if page_obj.paginator.num_pages > 1 %}
+<div class="mt-4 flex justify-center gap-2">{% if page_obj.has_previous %}<a class="btn-outline" href="?page={{ page_obj.previous_page_number }}&segment={{ segment }}">Previous</a>{% endif %}<span class="px-3 py-2 text-sm">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a class="btn-outline" href="?page={{ page_obj.next_page_number }}&segment={{ segment }}">Next</a>{% endif %}</div>
+{% endif %}
+
+<script>
+document.getElementById('open-add-customer')?.addEventListener('click',()=>{
+  document.getElementById('quick-add-customer')?.classList.toggle('hidden');
+  document.querySelector('#quick-add-customer [name=name]')?.focus();
+});
+</script>
 {% endblock %}

@@ -1,23 +1,49 @@
 {% extends 'layouts/app.html' %}
+{% load static %}
+{% block title %}Reports | {{ user.business.name }}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/reports.css' %}">{% endblock %}
 {% block page %}
-<div class="mb-4">
-  <h1 class="text-2xl font-bold text-primary-700">{{ title }}</h1>
-</div>
-<form class="card mb-4 flex flex-wrap items-end gap-4" method="get" action="{% url 'reports:generate' %}">
-  <input type="hidden" name="type" value="PERFORMANCE">
-  <label class="flex flex-col gap-1" for="report-start">
-    <span class="font-medium">From</span>
-    <input class="input-field" id="report-start" type="date" name="start" value="{{ start|date:'Y-m-d' }}" required>
-  </label>
-  <label class="flex flex-col gap-1" for="report-end">
-    <span class="font-medium">To</span>
-    <input class="input-field" id="report-end" type="date" name="end" value="{{ end|date:'Y-m-d' }}" required>
-  </label>
-  <button class="btn-primary" type="submit">Generate performance report</button>
-</form>
-<div class="card">
-  {% for r in reports %}
-  <p class="py-2 border-b"><a class="text-primary-700" href="{% url 'reports:detail' r.id %}{% if request.GET.from == 'admin' %}?from=admin{% endif %}">{{ r.title }}</a></p>
-  {% empty %}<p class="text-gray-500">No reports yet.</p>{% endfor %}
-</div>
+<main class="report-library">
+    <header class="report-heading">
+        <div><p class="report-eyebrow">Formal business reporting</p><h1>Reports</h1><p>Choose a report, set the scope and export a clear record.</p></div>
+        <span class="report-heading-period">{{ start|date:"j M Y" }} - {{ end|date:"j M Y" }}</span>
+    </header>
+
+    <section class="saved-filter-section" aria-labelledby="saved-filter-heading">
+        <div class="report-section-heading"><div><h2 id="saved-filter-heading">Saved filters</h2><p>Reuse a report and its saved date and branch filters.</p></div></div>
+        <div class="saved-filter-row">
+            {% for saved in saved_filters %}
+                {% if saved.report_url %}<a class="saved-filter-chip" href="{{ saved.report_url }}"><i class="fas fa-bookmark" aria-hidden="true"></i><span>{{ saved.title }}</span><small>{{ saved.period_start|date:"j M" }} - {{ saved.period_end|date:"j M Y" }}</small></a>{% endif %}
+            {% empty %}
+            <p class="report-empty-inline">No saved filters yet. Open a report and choose “Save this filter”.</p>
+            {% endfor %}
+        </div>
+    </section>
+
+    {% for group in report_groups %}
+    <section class="report-group">
+        <div class="report-section-heading"><h2>{{ group }}</h2></div>
+        <div class="report-card-grid">
+            {% for card in report_cards %}
+                {% if card.group == group %}
+                <article class="report-library-card">
+                    <span class="report-card-icon"><i class="fas {{ card.icon }}" aria-hidden="true"></i></span>
+                    <div class="report-card-copy"><h3>{{ card.title }}</h3><p>{{ card.description }}</p></div>
+                    <a href="{% url 'reports:run' card.key %}?period=last30&amp;start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}">Run report <i class="fas fa-arrow-right" aria-hidden="true"></i></a>
+                </article>
+                {% endif %}
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+
+    <section class="recent-report-section">
+        <div class="report-section-heading"><div><h2>Recent report records</h2><p>Saved report snapshots generated from business data.</p></div></div>
+        <div class="recent-report-list">
+            {% for report in recent_reports %}
+            <a href="{% url 'reports:detail' report.pk %}"><span><strong>{{ report.title }}</strong><small>{{ report.get_report_type_display }} · {{ report.period_start|date:"j M Y" }} - {{ report.period_end|date:"j M Y" }}</small></span><i class="fas fa-chevron-right" aria-hidden="true"></i></a>
+            {% empty %}<p class="report-empty-inline">No report snapshots yet.</p>{% endfor %}
+        </div>
+    </section>
+</main>
 {% endblock %}

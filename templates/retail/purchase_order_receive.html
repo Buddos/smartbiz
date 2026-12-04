@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Receive {{ order.order_number }} | {{ user.business.name }}{% endblock %}
+{% block content %}
+<div class="retail-content purchasing-page">
+    <section class="retail-page-heading">
+        <div><p class="retail-eyebrow">Purchasing · Receiving</p><h1>Receive stock</h1><p>{{ order.order_number }} from {{ order.supplier.name }} · {{ order.get_status_display }}</p></div>
+        <a class="retail-button retail-button-secondary" href="{% url 'retail:purchase_order_detail' order.pk %}">Back to order</a>
+    </section>
+    <section class="retail-panel purchasing-receive-summary">
+        <div><span>Supplier</span><strong>{{ order.supplier.name }}</strong></div>
+        <div><span>Ordered</span><strong>{{ order.created_at|date:"j M Y" }}</strong></div>
+        <div><span>Expected</span><strong>{{ order.expected_date|date:"j M Y"|default:"Not set" }}</strong></div>
+        <div><span>Purchase order total</span><strong>{{ user.business.currency }} {{ order.total|floatformat:2 }}</strong></div>
+    </section>
+    <form method="post" class="retail-panel purchasing-receive-form" data-receive-form data-purchase-receive-form>{% csrf_token %}
+        <div class="retail-section-heading"><div><h2>Count what arrived</h2><p>Partial deliveries are okay. Received quantities update stock and product cost immediately.</p></div></div>
+        {% include "partials/barcode_scanner.html" with scanner_mode="receiving" scanner_business_id=user.business_id only %}
+        <div class="retail-table-wrap"><table class="retail-table"><thead><tr><th>Product</th><th>Ordered</th><th>Previously received</th><th>Receive now</th><th>Actual unit cost</th></tr></thead><tbody>
+            {% for item in items %}<tr>
+                <td><strong>{{ item.product.name }}</strong><small>SKU {{ item.product.sku }}</small></td>
+                <td>{{ item.quantity }}</td>
+                <td>{{ item.received_quantity }}</td>
+                <td><input class="purchasing-received-input" type="number" name="received_{{ item.pk }}" data-product-id="{{ item.product_id }}" min="0" max="{{ item.remaining_quantity }}" step="1" value="0" aria-label="Quantity of {{ item.product.name }} received now"><small>Up to {{ item.remaining_quantity }} remaining</small></td>
+                <td><label class="purchasing-cost-input">{{ user.business.currency }}<input type="number" name="cost_{{ item.pk }}" data-cost-input data-baseline="{{ item.last_supplier_cost }}" min="0" step="0.01" value="{{ item.unit_cost|floatformat:2 }}" aria-label="Actual unit cost for {{ item.product.name }}"></label><small class="purchasing-cost-warning{% if item.cost_warning_is_up %} is-up{% endif %}" data-cost-warning{% if not item.cost_warning_text %} hidden{% endif %}>{{ item.cost_warning_text }}</small><small class="purchasing-last-cost">Last supplier price: {{ user.business.currency }} {{ item.last_supplier_cost|floatformat:2 }}</small></td>
+            </tr>{% endfor %}
+        </tbody></table></div>
+        <div class="purchasing-receive-footer"><p>Stock movements will reference {{ order.order_number }}. Any cost change is retained in the supplier’s price history.</p><button class="retail-button retail-button-primary" type="submit">Confirm received stock</button></div>
+    </form>
+</div>
+{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/barcode-scanner.css' %}">{% endblock %}
+{% block extra_js %}
+<script src="{% static 'js/barcode-scanner.js' %}" defer></script><script src="{% static 'js/barcode-workflows.js' %}" defer></script>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("[data-cost-input]").forEach((input) => {
+        const warning = input.closest("td").querySelector("[data-cost-warning]");
+        const update = () => {
+            const baseline = Number(input.dataset.baseline);
+            const actual = Number(input.value);
+            if (!Number.isFinite(baseline) || baseline <= 0 || !Number.isFinite(actual) || actual === baseline) {
+                warning.hidden = true;
+                warning.textContent = "";
+                return;
+            }
+            const change = ((actual - baseline) / baseline) * 100;
+            warning.textContent = change > 0
+                ? "Price up " + change.toFixed(1) + "% since last order."
+                : "Price down " + Math.abs(change).toFixed(1) + "% since last order.";
+            warning.hidden = false;
+            warning.classList.toggle("is-up", change > 0);
+        };
+        input.addEventListener("input", update);
+        update();
+    });
+    const form = document.querySelector("[data-receive-form]");
+    if (form) form.addEventListener("submit", (event) => {
+        const count = Array.from(form.querySelectorAll("[data-product-id]"))
+            .reduce((sum, field) => sum + Number(field.value || 0), 0);
+        if (!count || !window.confirm("Confirm receipt of " + count + " unit(s)? This updates stock and product cost.")) {
+            event.preventDefault();
+        }
+    });
+});
+</script>
+{% endblock %}

@@ -7,7 +7,7 @@ from django.db import models
 from django.utils import timezone
 
 from accounts.models import User
-from businesses.models import Business
+from businesses.models import Business, BusinessBranch
 from customers.models import Customer
 from products.models import Product
 from sales.models import Sale
@@ -59,11 +59,16 @@ class RetailPurchaseOrder(models.Model):
         ("RECEIVED", "Received"),
         ("CANCELLED", "Cancelled"),
     ]
+    PAYMENT_STATUS_CHOICES = [
+        ("UNPAID", "Unpaid"),
+        ("PAID", "Paid"),
+    ]
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="retail_purchase_orders")
     supplier = models.ForeignKey(RetailSupplier, on_delete=models.PROTECT, related_name="purchase_orders")
     order_number = models.CharField(max_length=32, unique=True, blank=True)
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="DRAFT")
+    payment_status = models.CharField(max_length=10, choices=PAYMENT_STATUS_CHOICES, default="UNPAID")
     expected_date = models.DateField(null=True, blank=True)
     total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     notes = models.TextField(blank=True)
@@ -99,6 +104,36 @@ class RetailPurchaseOrderItem(models.Model):
         return max(0, self.quantity - self.received_quantity)
 
 
+class RetailPurchaseOrderReceipt(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order = models.ForeignKey(RetailPurchaseOrder, on_delete=models.CASCADE, related_name="receipts")
+    received_by = models.ForeignKey(
+        User, null=True, on_delete=models.SET_NULL, related_name="retail_purchase_receipts"
+    )
+    received_at = models.DateTimeField(default=timezone.now)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-received_at"]
+
+
+class RetailPurchaseOrderReceiptItem(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    receipt = models.ForeignKey(
+        RetailPurchaseOrderReceipt, on_delete=models.CASCADE, related_name="items"
+    )
+    order_item = models.ForeignKey(
+        RetailPurchaseOrderItem, on_delete=models.PROTECT, related_name="receipt_items"
+    )
+    quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    actual_unit_cost = models.DecimalField(
+        max_digits=12, decimal_places=2, validators=[MinValueValidator(0)]
+    )
+
+    class Meta:
+        ordering = ["order_item__product__name"]
+
+
 class RetailCreditDue(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="retail_credit_dues")
@@ -115,6 +150,13 @@ class RetailCreditDue(models.Model):
 class CashDrawerSession(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="cash_drawer_sessions")
+    branch = models.ForeignKey(
+        BusinessBranch,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="cash_drawer_sessions",
+    )
     opened_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="cash_drawers_opened")
     closed_by = models.ForeignKey(
         User, null=True, blank=True, on_delete=models.SET_NULL, related_name="cash_drawers_closed"
@@ -132,9 +174,14 @@ class CashDrawerSession(models.Model):
         ordering = ["-opened_at"]
         constraints = [
             models.UniqueConstraint(
-                fields=["business"],
-                condition=models.Q(closed_at__isnull=True),
-                name="uniq_open_retail_drawer_per_business",
+                fields=["business", "opened_by"],
+                condition=models.Q(closed_at__isnull=True, branch__isnull=True),
+                name="uniq_open_drawer_per_cashier",
+            ),
+            models.UniqueConstraint(
+                fields=["business", "opened_by", "branch"],
+                condition=models.Q(closed_at__isnull=True, branch__isnull=False),
+                name="uniq_open_drawer_per_cashier_branch",
             )
         ]
 
@@ -163,3 +210,20 @@ class CashDrawerPayout(models.Model):
 
     def __str__(self):
         return f"{self.description} - {self.amount}"
+
+
+class CashDrawerAddition(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    session = models.ForeignKey(CashDrawerSession, on_delete=models.CASCADE, related_name="cash_additions")
+    amount = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0.01)])
+    note = models.CharField(max_length=200)
+    created_by = models.ForeignKey(
+        User, null=True, on_delete=models.SET_NULL, related_name="cash_drawer_additions"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Cash added - {self.amount}"

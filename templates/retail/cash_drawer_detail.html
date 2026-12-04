@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block title %}Drawer summary | {{ user.business.name }}{% endblock %}
+{% block content %}
+<div class="retail-content cash-drawer-page">
+    <section class="retail-page-heading cash-drawer-no-print">
+        <div><p class="retail-eyebrow">Cash control · Session summary</p><h1>Drawer session</h1><p>{{ session.opened_at|date:"j M Y · g:i A" }}{% if session.closed_at %} – {{ session.closed_at|date:"g:i A" }}{% else %} · Still open{% endif %}</p></div>
+        <div class="retail-heading-actions"><a class="retail-button retail-button-secondary" href="{% url 'retail:cash_drawer' %}">Back to cash drawer</a><button class="retail-button retail-button-primary" type="button" onclick="window.print()">Print summary</button></div>
+    </section>
+    <section class="retail-drawer-card cash-drawer-print-summary">
+        <div class="retail-drawer-status {% if session.closed_at %}is-closed{% else %}is-open{% endif %}"><span></span><strong>{% if session.closed_at %}Drawer closed{% else %}Drawer open{% endif %}</strong><small>Cashier: {{ session.opened_by.get_full_name|default:session.opened_by.email|default:"—" }}{% if session.branch %} · {{ session.branch.name }}{% endif %}</small></div>
+        <div class="retail-drawer-metrics cash-drawer-breakdown">
+            <div><span>Opening float</span><strong>{{ user.business.currency }} {{ session.opening_balance|floatformat:2 }}</strong></div>
+            <div><span>Cash sales &amp; credit payments</span><strong>+ {{ user.business.currency }} {{ totals.cash_sales|floatformat:2 }}</strong></div>
+            <div><span>M-Pesa (excluded from drawer)</span><strong>{{ user.business.currency }} {{ totals.mpesa_sales|floatformat:2 }}</strong></div>
+            <div><span>Card / bank (excluded from drawer)</span><strong>{{ user.business.currency }} {{ totals.card_sales|floatformat:2 }}</strong></div>
+            <div><span>Cash added</span><strong>+ {{ user.business.currency }} {{ totals.cash_added|floatformat:2 }}</strong></div>
+            <div><span>Cash paid out</span><strong>− {{ user.business.currency }} {{ totals.cash_out|floatformat:2 }}</strong></div>
+            <div class="expected"><span>Expected cash in drawer</span><strong>{{ user.business.currency }} {{ totals.expected|floatformat:2 }}</strong></div>
+            {% if session.closed_at %}<div><span>Counted cash</span><strong>{{ user.business.currency }} {{ session.counted_balance|floatformat:2 }}</strong></div><div><span>Variance</span><strong class="cash-variance-badge {{ variance_class }}">{{ user.business.currency }} {{ session.variance|floatformat:2 }}</strong></div>{% endif %}
+        </div>
+        {% if session.variance_reason %}<p class="cash-drawer-variance-note"><strong>Cashier note:</strong> {{ session.variance_reason }}</p>{% endif %}
+    </section>
+    <section class="retail-panel retail-panel-spaced cash-drawer-no-print">
+        <div class="retail-section-heading"><div><h2>Cash movements</h2><p>Added cash and payouts recorded for this session.</p></div></div>
+        <div class="retail-table-wrap"><table class="retail-table"><thead><tr><th>Time</th><th>Type</th><th>Reason / note</th><th>Recorded by</th><th>Amount</th></tr></thead><tbody>
+            {% for addition in additions %}<tr><td>{{ addition.created_at|date:"j M · g:i A" }}</td><td>Cash added</td><td>{{ addition.note }}</td><td>{{ addition.created_by.get_full_name|default:addition.created_by.email|default:"—" }}</td><td>+ {{ user.business.currency }} {{ addition.amount|floatformat:2 }}</td></tr>{% endfor %}
+            {% for payout in payouts %}<tr><td>{{ payout.created_at|date:"j M · g:i A" }}</td><td>{{ payout.get_payout_type_display }}</td><td>{{ payout.description|default:"—" }}</td><td>{{ payout.created_by.get_full_name|default:payout.created_by.email|default:"—" }}</td><td>− {{ user.business.currency }} {{ payout.amount|floatformat:2 }}</td></tr>{% endfor %}
+            {% if not additions and not payouts %}<tr><td colspan="5" class="retail-empty">No cash movements were recorded.</td></tr>{% endif %}
+        </tbody></table></div>
+    </section>
+</div>
+{% endblock %}

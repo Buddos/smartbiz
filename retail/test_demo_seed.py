@@ -3,12 +3,13 @@ from io import StringIO
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.management import call_command, CommandError
+from django.db.models import Sum
 from django.test import TestCase
 from django.urls import reverse
 
 from accounts.models import User
 from businesses.models import Business
-from expenses.models import ExpenseCategory
+from expenses.models import Expense, ExpenseCategory, RecurringExpense
 from inventory.models import InventoryTransaction
 from products.models import Product
 from sales.models import Payment, Sale, SaleItem
@@ -68,6 +69,7 @@ class SeedRetailDemoCommandTests(TestCase):
         self.assertEqual(
             Product.objects.filter(business=self.business).count(), 26
         )
+
         sale_ids = {
             str(sale_id)
             for sale_id in Sale.objects.filter(business=self.business).values_list(
@@ -180,6 +182,58 @@ class SeedRetailDemoCommandTests(TestCase):
 
         with self.assertRaisesMessage(CommandError, "already has tracked demo data"):
             self.seed()
+
+    def test_seeded_expenses_match_expense_workspace_highlights(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        self.seed()
+        owner = User.objects.get(business=self.business, role="OWNER")
+        self.client.force_login(owner)
+
+        response = self.client.get(reverse("expenses:list"), {"tab": "category"})
+
+        self.assertEqual(response.status_code, 200)
+        names = [row["category__name"] for row in response.context["expense_breakdown"]]
+        self.assertEqual(names[:2], ["Rent", "Salary"])
+        self.assertContains(response, "Electricity is 35% higher than last month.")
+        rent_schedule = RecurringExpense.objects.get(business=self.business, title="Rent")
+        self.assertEqual(rent_schedule.next_due_date, timezone.localdate() + timedelta(days=4))
+        self.assertTrue(
+            Expense.objects.filter(
+                business=self.business,
+                title="Shop rent",
+                amount=Decimal("15000"),
+            ).exists()
+        )
+        product_analytics = self.client.get(
+            reverse("analytics:products"),
+            {"period": "30d"},
+        )
+        expected_top_products = list(
+            SaleItem.objects.filter(
+                sale__business=self.business,
+                sale__order_status__in=["COMPLETED", "DELIVERED"],
+                sale__sale_date__date__range=(
+                    timezone.localdate() - timedelta(days=29),
+                    timezone.localdate(),
+                ),
+                product__business=self.business,
+            )
+            .exclude(sale__payment_status="REFUNDED")
+            .values("product__name")
+            .annotate(revenue=Sum("total"))
+            .order_by("-revenue", "product__name")
+            .values_list("product__name", flat=True)[:10]
+        )
+        self.assertEqual(
+            [row["product__name"] for row in product_analytics.context["top_by_revenue"]],
+            expected_top_products,
+        )
+        self.assertTrue(
+            any(product.name == "Harpic Toilet Cleaner 500ml"
+                for product in product_analytics.context["slow_movers"])
+        )
 
     def test_seed_records_payments_for_multi_day_history(self):
         self.seed(days=5)

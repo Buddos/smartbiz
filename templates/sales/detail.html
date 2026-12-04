@@ -1,6 +1,8 @@
 {% extends 'layouts/app.html' %}
 {% block extra_css %}
 <style>
+  .sale-detail-drawer { position:fixed; z-index:45; right:0; top:0; height:100vh; width:min(720px,94vw); overflow-y:auto; background:#fff; box-shadow:-16px 0 40px rgba(15,23,42,.16); }
+  .sale-detail-backdrop { position:fixed; z-index:44; inset:0; background:rgba(15,23,42,.28); }
   .invoice-paper { max-width: 860px; margin: 0 auto; padding: 2rem; background: #fff; border: 1px solid #d9dedb; box-shadow: 0 8px 24px rgba(23,33,30,.08); color: #17211e; }
   .invoice-paper .invoice-kicker { letter-spacing: .22em; font-size: .7rem; color: #65736d; }
   .invoice-paper .invoice-title { margin: .4rem 0 .2rem; font-size: 3rem; line-height: 1; font-weight: 300; letter-spacing: .04em; }
@@ -23,6 +25,76 @@
 </style>
 {% endblock %}
 {% block page %}
+{% if drawer_mode %}<div class="sale-detail-backdrop" onclick="window.location='{% url 'sales:list' %}'"></div>{% endif %}
+<div class="{% if drawer_mode %}sale-detail-drawer p-4{% endif %}">
+{% if drawer_mode %}
+<div class="sticky top-0 z-10 mb-4 flex items-center justify-between border-b bg-white pb-3">
+  <div><p class="text-xs text-gray-500">Sale detail</p><h1 class="text-xl font-bold">{{ sale.sale_number }}</h1></div>
+  <a class="w-9 h-9 rounded-lg text-center leading-9 text-gray-500 hover:bg-gray-100" href="{% url 'sales:list' %}" aria-label="Close"><i class="fas fa-xmark"></i></a>
+</div>
+{% endif %}
+<section class="mb-4 grid gap-3 md:grid-cols-2">
+  <div class="retail-panel p-4">
+    <h2 class="font-bold">Customer</h2>
+    <p class="mt-2">{{ sale.customer_name|default:"Walk-in Customer" }}</p>
+    {% if sale.customer_phone %}<p class="text-sm text-gray-500">{{ sale.customer_phone }}</p>{% endif %}
+  </div>
+  <div class="retail-panel p-4">
+    <h2 class="font-bold">Timeline</h2>
+    <ul class="mt-2 space-y-1 text-sm text-gray-600">
+      <li><strong>Created</strong> · {{ sale.created_at|date:"d M Y, g:i A" }}</li>
+      {% if sale.amount_paid > 0 %}<li><strong>Paid / partially paid</strong> · {{ sale.updated_at|date:"d M Y, g:i A" }}</li>{% endif %}
+      {% if sale.payment_status == 'REFUNDED' or sale.order_status == 'RETURNED' %}<li><strong>Refunded / returned</strong> · {{ sale.updated_at|date:"d M Y, g:i A" }}</li>{% endif %}
+    </ul>
+  </div>
+</section>
+<section class="mb-4 flex flex-wrap gap-2">
+  <button class="btn-outline" type="button" onclick="window.print()"><i class="fas fa-print mr-2"></i>Print receipt</button>
+  <a class="btn-outline" href="{% url 'sales:invoice_pdf' sale.id %}"><i class="fas fa-file-pdf mr-2"></i>PDF</a>
+  <button class="btn-outline" type="button" onclick="shareInvoice()"><i class="fab fa-whatsapp mr-2"></i>WhatsApp share</button>
+  {% if sale.customer_email %}
+  <form method="post" action="{% url 'sales:send_invoice' sale.id %}">{% csrf_token %}<button class="btn-outline"><i class="fas fa-envelope mr-2"></i>Email</button></form>
+  {% endif %}
+  {% if can_manage_sale and sale.balance_due > 0 %}
+  <a class="btn-primary" href="{% url 'sales:payment' sale.id %}">Record payment</a>
+  {% endif %}
+  {% if can_manage_sale and sale.order_status != 'CANCELLED' and sale.payment_status != 'REFUNDED' %}
+  <form method="post" action="{% url 'sales:return' sale.id %}" id="quick-return-form">
+    {% csrf_token %}
+    <input type="hidden" name="items" id="quick-return-items" value="{}">
+    <input type="hidden" name="refund_amount" id="quick-return-amount" value="0">
+    <input type="hidden" name="restocking_fee" value="0">
+    <input type="hidden" name="reason" id="quick-return-reason" value="Customer requested return">
+    <input type="hidden" name="restock" id="quick-return-restock" value="yes">
+    <button type="button" class="btn-outline" id="quick-refund-button"><i class="fas fa-rotate-left mr-2"></i>Refund / return</button>
+  </form>
+  {% endif %}
+  {% if can_cancel_sale and sale.order_status != 'CANCELLED' %}
+  <button type="button" class="btn-outline text-danger-600" id="cancel-sale-button">Cancel sale</button>
+  {% endif %}
+</section>
+<section class="retail-panel mb-4 p-4">
+  <h2 class="font-bold">Payments</h2>
+  {% for payment in payments %}
+  <div class="mt-2 flex justify-between border-b py-2 text-sm last:border-0"><span>{{ payment.get_payment_method_display }} · {{ payment.payment_number }}</span><strong>KES {{ payment.amount|floatformat:2 }} · {{ payment.get_payment_status_display }}</strong></div>
+  {% empty %}<p class="mt-2 text-sm text-gray-500">No payments recorded.</p>{% endfor %}
+</section>
+{% if pos_success %}
+<section class="mb-5 rounded-2xl border border-success-200 bg-success-50 p-6 text-center">
+  <div class="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-success-500 text-3xl text-white">
+    <i class="fas fa-check"></i>
+  </div>
+  <h1 class="text-2xl font-bold text-success-800">Sale complete</h1>
+  <p class="mt-1 text-success-700">{{ currency }} {{ sale.total|floatformat:2 }} · {{ sale.get_payment_method_display }}</p>
+  <a class="btn-primary mt-4 inline-flex" href="{% url 'sales:create' %}" id="pos-new-sale">New sale</a>
+</section>
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const newSale = document.getElementById('pos-new-sale');
+    newSale?.focus();
+  });
+</script>
+{% endif %}
 <div class="invoice-actions flex flex-wrap justify-end gap-2 mb-4">
   <div class="flex flex-wrap gap-2">
     <button class="btn-outline" type="button" onclick="window.print()"><i class="fas fa-print mr-2"></i>Print</button>
@@ -162,4 +234,33 @@
 })();
 </script>
 {% endif %}
+<script>
+document.getElementById('quick-refund-button')?.addEventListener('click',()=>{
+  const reason=prompt('Return/refund reason','Customer requested return');
+  if(!reason)return;
+  const restock=confirm('Restock all returned items?\n\nChoose Cancel to process a refund without adding stock back.');
+  const saleItems={% if items %}{ {% for item in items %}'{{ item.product_id }}':{{ item.quantity }}{% if not forloop.last %},{% endif %}{% endfor %} }{% else %}{}{% endif %};
+  const refund=prompt('Refund amount (KES)','{{ sale.total|floatformat:2 }}');
+  if(refund===null||Number(refund)<=0)return;
+  document.getElementById('quick-return-items').value=JSON.stringify(saleItems);
+  document.getElementById('quick-return-amount').value=Number(refund).toFixed(2);
+  document.getElementById('quick-return-reason').value=reason;
+  document.getElementById('quick-return-restock').value=restock?'yes':'no';
+  if(confirm(`Refund KES ${Number(refund).toFixed(2)} and return the selected sale lines?\n\n${restock?'All returned quantities will be added back to stock.':'No stock quantities will be restored.'}`)){
+    document.getElementById('quick-return-form').submit();
+  }
+});
+document.getElementById('cancel-sale-button')?.addEventListener('click',async()=>{
+  const reason=prompt('Cancellation reason (required)');
+  if(!reason)return;
+  const restock=confirm('Restore every sold item to stock?\n\nChoose Cancel to cancel without restocking.');
+  if(!confirm(`Cancel this sale of KES {{ sale.total|floatformat:2 }}?\n\nThis will mark it cancelled, refund any recorded payment, and ${restock?'restore all sold quantities to stock':'not change stock quantities'}.`))return;
+  const body=new URLSearchParams({reason,restock:restock?'yes':'no'});
+  const response=await fetch("{% url 'sales:cancel' sale.id %}",{method:'POST',headers:{'X-CSRFToken':'{{ csrf_token }}'},body});
+  const data=await response.json();
+  alert(data.message||data.error);
+  if(response.ok)location.reload();
+});
+</script>
+{% if drawer_mode %}</div>{% endif %}
 {% endblock %}

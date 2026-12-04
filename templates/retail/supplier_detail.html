@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block title %}{{ supplier.name }} | Suppliers{% endblock %}
+{% block content %}
+<div class="retail-content purchasing-page">
+    <section class="retail-page-heading">
+        <div><p class="retail-eyebrow">Supplier profile</p><h1>{{ supplier.name }}</h1><p>{{ supplier.lead_time_days }} day{{ supplier.lead_time_days|pluralize }} lead time · Last order {% if orders.first %}{{ orders.first.created_at|date:"j M Y" }}{% else %}not yet ordered{% endif %}</p></div>
+        <div class="retail-heading-actions"><a class="retail-button retail-button-secondary" href="{% url 'retail:suppliers' %}?tab=suppliers">Back to suppliers</a>{% if can_manage %}<a class="retail-button retail-button-primary" href="{% url 'retail:purchase_order_create' %}?supplier={{ supplier.pk }}">New purchase order</a>{% endif %}</div>
+    </section>
+    <section class="retail-panel purchasing-supplier-contact">
+        <div><span>Phone</span>{% if supplier.phone %}<strong>{{ supplier.phone }}</strong>{% else %}<strong>Not provided</strong>{% endif %}</div>
+        <div><span>Email</span><strong>{{ supplier.email|default:"Not provided" }}</strong></div>
+        <div><span>Lead time</span><strong>{{ supplier.lead_time_days }} days</strong></div>
+        <div><span>Supplier notes</span><strong>{{ supplier.notes|default:"—" }}</strong></div>
+        {% if supplier.phone %}<div class="purchasing-supplier-actions"><a href="tel:{{ supplier.phone }}">Call supplier</a><a href="https://wa.me/{{ supplier.phone|cut:' '|cut:'+' }}" target="_blank" rel="noopener">WhatsApp supplier</a></div>{% endif %}
+    </section>
+    <section class="retail-panel retail-panel-spaced">
+        <div class="retail-section-heading"><div><h2>Purchase-order history</h2><p>Order status, delivery progress and payment status.</p></div></div>
+        <div class="retail-table-wrap"><table class="retail-table"><thead><tr><th>PO number</th><th>Date</th><th>Expected</th><th>Products</th><th>Total</th><th>Status</th><th>Payment</th></tr></thead><tbody>
+            {% for order in orders %}<tr><td><a href="{% url 'retail:purchase_order_detail' order.pk %}"><strong>{{ order.order_number }}</strong></a></td><td>{{ order.created_at|date:"j M Y" }}</td><td>{{ order.expected_date|date:"j M Y"|default:"—" }}</td><td>{{ order.items.count }}</td><td>{{ user.business.currency }} {{ order.total|floatformat:2 }}</td><td>{{ order.get_status_display }}</td><td>{{ order.get_payment_status_display }}</td></tr>{% empty %}<tr><td colspan="7" class="retail-empty">No orders with this supplier yet.</td></tr>{% endfor %}
+        </tbody></table></div>
+    </section>
+    <section class="retail-panel retail-panel-spaced">
+        <div class="retail-section-heading"><div><h2>Price history by product</h2><p>Ordered prices and actual cost recorded at receiving.</p></div></div>
+        {% for history in product_history %}
+        <article class="purchasing-price-history">
+            <h3>{{ history.product.name }} <small>SKU {{ history.product.sku }}</small></h3>
+            <div class="purchasing-price-columns">
+                <div><h4>Ordered prices</h4>{% for line in history.orders %}<p>{{ line.order.created_at|date:"j M Y" }} · {{ line.order.order_number }} <strong>{{ user.business.currency }} {{ line.unit_cost|floatformat:2 }}</strong></p>{% empty %}<p class="retail-muted">No ordered price history.</p>{% endfor %}</div>
+                <div><h4>Received prices</h4>{% for line in history.receipts %}<p>{{ line.receipt.received_at|date:"j M Y" }} · {{ line.receipt.order.order_number }} <span>{{ line.quantity }} received</span> <strong>{{ user.business.currency }} {{ line.actual_unit_cost|floatformat:2 }}</strong></p>{% empty %}<p class="retail-muted">No received price history.</p>{% endfor %}</div>
+            </div>
+        </article>
+        {% empty %}<p class="retail-empty">Price history will appear after you create and receive an order.</p>{% endfor %}
+    </section>
+</div>
+{% endblock %}

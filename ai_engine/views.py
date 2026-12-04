@@ -2,7 +2,7 @@ from datetime import date, timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -20,19 +20,61 @@ from .services import (
     run_intelligence_pipeline,
     run_sales_forecast,
 )
+from sales.models import Sale
+from expenses.models import Expense
 
 
 @login_required
 @business_required
-@role_required(["OWNER", "MANAGER", "ADMIN", "SUPER_ADMIN"])
+@role_required(["OWNER", "MANAGER", "ACCOUNTANT"])
 def intelligence_home(request):
     business = request.user.business
-    insights = AIInsight.objects.filter(
-        business=business, status="active",
-    ).filter(
+    insight_queryset = AIInsight.objects.filter(business=business).filter(
         Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now())
-    ).order_by("-score", "-created_at")[:12] if business else []
-    recs = AIRecommendation.objects.filter(business=business, status="OPEN").order_by("-created_at")[:12] if business else []
+    )
+    if request.user.role == "ACCOUNTANT":
+        insight_queryset = insight_queryset.filter(insight_type__in={"SALES", "EXPENSE"})
+
+    category = request.GET.get("category", "all").lower()
+    category_types = {
+        "sales": {"SALES"},
+        "stock": {"INVENTORY", "PRODUCT"},
+        "money": {"EXPENSE"},
+        "customers": {"CUSTOMER"},
+    }
+    if category in category_types:
+        insight_queryset = insight_queryset.filter(insight_type__in=category_types[category])
+
+    status_filter = request.GET.get("status", "new").lower()
+    if status_filter == "new":
+        insight_queryset = insight_queryset.filter(status="active")
+    elif status_filter == "accepted":
+        insight_queryset = insight_queryset.filter(status="actioned")
+    elif status_filter == "dismissed":
+        insight_queryset = insight_queryset.filter(status="dismissed")
+    elif status_filter != "all" and status_filter != "done":
+        status_filter = "new"
+        insight_queryset = insight_queryset.filter(status="active")
+
+    if status_filter == "done":
+        done_ids = AIRecommendation.objects.filter(
+            business=business,
+            status="DONE",
+            related_insight__isnull=False,
+        ).values_list("related_insight_id", flat=True)
+        insight_queryset = insight_queryset.filter(id__in=done_ids)
+
+    insights = list(insight_queryset.order_by("-score", "-severity_score", "-created_at")[:12]) if business else []
+    if status_filter == "new":
+        top_priorities = list(insights[:5])
+    else:
+        top_priorities = []
+
+    recs = AIRecommendation.objects.filter(
+        business=business,
+    ).exclude(status="DISMISSED").order_by("-due_date", "-created_at") if business else []
+    accepted_recommendations = recs.filter(status="ACCEPTED")[:12]
+    done_recommendations = recs.filter(status="DONE")[:12]
     forecast = ForecastResult.objects.filter(business=business).first() if business else None
     quality = get_data_quality_flags(business) if business else {"warnings": []}
     for insight in insights:
@@ -48,10 +90,13 @@ def intelligence_home(request):
         insight.method_name, insight.method_help = method_label(insight.source)
         if insight.severity_score >= 0.8:
             insight.severity_label = _("High")
+            insight.severity_tone = "urgent"
         elif insight.severity_score >= 0.5:
             insight.severity_label = _("Medium")
+            insight.severity_tone = "attention"
         else:
             insight.severity_label = _("Low")
+            insight.severity_tone = "good"
         insight.data_link = reverse("ai_engine:insight_data", kwargs={"insight_id": insight.id})
         if insight.related_entity_id and insight.insight_type in {"PRODUCT", "INVENTORY"}:
             insight.action_url = reverse("products:detail", kwargs={"product_id": insight.related_entity_id})
@@ -59,18 +104,47 @@ def intelligence_home(request):
         else:
             insight.action_url = reverse("analytics:sales") + "?period=30d"
             insight.action_label = _("Review sales")
+
+    today = timezone.localdate()
+    monday_summary = None
+    if today.weekday() == 0:
+        this_week_start = today - timedelta(days=7)
+        previous_week_start = this_week_start - timedelta(days=7)
+        this_sales = Sale.objects.filter(
+            business=business,
+            order_status="COMPLETED",
+            sale_date__date__gte=this_week_start,
+            sale_date__date__lt=today,
+        ).exclude(payment_status="REFUNDED").aggregate(total=Sum("total"))["total"] or 0
+        prior_sales = Sale.objects.filter(
+            business=business,
+            order_status="COMPLETED",
+            sale_date__date__gte=previous_week_start,
+            sale_date__date__lt=this_week_start,
+        ).exclude(payment_status="REFUNDED").aggregate(total=Sum("total"))["total"] or 0
+        monday_summary = {
+            "this_sales": this_sales,
+            "prior_sales": prior_sales,
+            "insights": list(insights[:3]),
+        }
     return render(request, "ai_engine/home.html", {
         "insights": insights,
+        "top_priorities": top_priorities,
         "recommendations": recs,
+        "accepted_recommendations": accepted_recommendations,
+        "done_recommendations": done_recommendations,
         "forecast": forecast,
         "data_quality_warnings": quality["warnings"],
-        "title": "Business insights",
+        "selected_category": category,
+        "selected_status": status_filter,
+        "monday_summary": monday_summary,
+        "title": "AI Insights",
     })
 
 
 @login_required
 @business_required
-@role_required(["OWNER", "MANAGER", "ADMIN", "SUPER_ADMIN"])
+@role_required(["OWNER", "MANAGER", "ACCOUNTANT"])
 @require_POST
 def generate_view(request):
     if not request.user.business:
@@ -89,7 +163,7 @@ def generate_view(request):
 
 @login_required
 @business_required
-@role_required(["OWNER", "MANAGER", "ADMIN", "SUPER_ADMIN"])
+@role_required(["OWNER", "MANAGER", "ACCOUNTANT"])
 @require_POST
 def forecast_view(request):
     if not request.user.business:
@@ -296,6 +370,8 @@ def assistant_data_view(request):
 @require_POST
 def recommendation_status(request, rec_id, status):
     rec = get_object_or_404(AIRecommendation, id=rec_id, business=request.user.business)
+    if request.user.role not in {"OWNER", "MANAGER", "ACCOUNTANT"} and not request.user.is_superuser:
+        return redirect("ai_engine:home")
     if status in dict(AIRecommendation.STATUS):
         rec.status = status
         rec.save(update_fields=["status", "updated_at"])
@@ -308,12 +384,16 @@ def recommendation_status(request, rec_id, status):
 @require_POST
 def insight_feedback_view(request, insight_id, action):
     insight = get_object_or_404(AIInsight, id=insight_id, business=request.user.business)
+    if request.user.role not in {"OWNER", "MANAGER", "ACCOUNTANT"} and not request.user.is_superuser:
+        return redirect("ai_engine:home")
+    if request.user.role == "ACCOUNTANT" and insight.insight_type not in {"SALES", "EXPENSE"}:
+        return redirect("ai_engine:home")
     if action not in {"ACCEPTED", "DISMISSED", "EDITED"}:
         return redirect("ai_engine:home")
     note = request.POST.get("note", "").strip()
     reason = request.POST.get("reason", "").strip()
     if action == "DISMISSED":
-        allowed_reasons = {"not_relevant", "already_done", "incorrect", "other"}
+        allowed_reasons = {"not_relevant", "already_done", "incorrect", "wrong_data", "other"}
         if reason not in allowed_reasons:
             messages.error(request, _("Choose a reason before dismissing this insight."))
             return redirect("ai_engine:home")
@@ -329,6 +409,74 @@ def insight_feedback_view(request, insight_id, action):
         model_version=insight.source_model,
         note=note,
     )
-    insight.mark_feedback("actioned" if action == "ACCEPTED" else "dismissed" if action == "DISMISSED" else "active")
+    if action == "ACCEPTED":
+        insight.status = "actioned"
+        insight.save(update_fields=["status"])
+        suggestion = insight.recommendation or "Review this insight and take the suggested action."
+        AIRecommendation.objects.update_or_create(
+            business=request.user.business,
+            related_insight=insight,
+            defaults={
+                "category": insight.insight_type.title(),
+                "title": insight.title,
+                "suggestion": suggestion,
+                "priority": "HIGH" if insight.severity_score >= 0.8 else "MEDIUM",
+                "status": "ACCEPTED",
+                "due_date": timezone.localdate() + timedelta(days=3),
+                "owner": request.user,
+            },
+        )
+    elif action == "DISMISSED":
+        insight.status = "dismissed"
+        insight.dismissed_reason = reason
+        insight.dismissed_at = timezone.now()
+        insight.save(update_fields=["status", "dismissed_reason", "dismissed_at"])
+    else:
+        insight.mark_feedback("active")
     messages.success(request, "Insight feedback recorded.")
+    return redirect("ai_engine:home")
+
+
+@login_required
+@business_required
+@require_POST
+def insight_remind_view(request, insight_id):
+    insight = get_object_or_404(AIInsight, id=insight_id, business=request.user.business)
+    if request.user.role not in {"OWNER", "MANAGER", "ACCOUNTANT"}:
+        return redirect("ai_engine:home")
+    insight.remind_at = timezone.now() + timedelta(days=1)
+    insight.save(update_fields=["remind_at"])
+    messages.success(request, "We'll remind you about this insight tomorrow.")
+    return redirect("ai_engine:home")
+
+
+@login_required
+@business_required
+@require_POST
+def insight_undo_dismiss_view(request, insight_id):
+    insight = get_object_or_404(AIInsight, id=insight_id, business=request.user.business)
+    insight.status = "active"
+    insight.dismissed_reason = ""
+    insight.dismissed_at = None
+    insight.save(update_fields=["status", "dismissed_reason", "dismissed_at"])
+    latest = insight.feedback.filter(action="DISMISSED").order_by("-created_at").first()
+    if latest:
+        latest.delete()
+    messages.success(request, "Dismissal undone.")
+    return redirect("ai_engine:home")
+
+
+@login_required
+@business_required
+@require_POST
+def recommendation_outcome_view(request, rec_id):
+    rec = get_object_or_404(AIRecommendation, id=rec_id, business=request.user.business)
+    outcome = request.POST.get("outcome", "").upper()
+    if outcome not in {"YES", "NO", "NOT_SURE"}:
+        messages.error(request, "Choose whether this action helped.")
+        return redirect("ai_engine:home")
+    rec.outcome = outcome
+    rec.outcome_note = request.POST.get("note", "").strip()
+    rec.save(update_fields=["outcome", "outcome_note", "updated_at"])
+    messages.success(request, "Outcome recorded.")
     return redirect("ai_engine:home")

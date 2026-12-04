@@ -1,14 +1,203 @@
 {% extends 'layouts/app.html' %}
+{% load static %}
+{% block title %}Expenses | {{ user.business.name }}{% endblock %}
 {% block page %}
-<div class="flex justify-between mb-4">
-  <h1 class="text-2xl font-bold text-primary-700">{{ title }}</h1>
-  <div class="flex gap-2"><a class="btn-outline" href="{% url 'expenses:category_create' %}">Category</a><a class="btn-primary" href="{% url 'expenses:create' %}">Add expense</a></div>
+<div class="expense-workspace">
+    <header class="expense-page-heading">
+        <div><p class="expense-eyebrow">Money · spending control</p><h1>Expenses</h1><p>Capture spending quickly and see where your money is going.</p></div>
+        <div class="expense-heading-actions">
+            <a class="expense-secondary-button" href="{% url 'expenses:export' %}?period={{ period }}&amp;category={{ category_filter }}&amp;payment_method={{ payment_method_filter }}&amp;search={{ search|urlencode }}&amp;date_from={{ date_from }}&amp;date_to={{ date_to }}">Export CSV</a>
+            {% if can_manage_expenses %}<button class="expense-primary-button" type="button" data-open-expense-dialog="add-expense-dialog"><i class="fas fa-plus" aria-hidden="true"></i> Add expense</button>{% endif %}
+        </div>
+    </header>
+
+    {% if due_soon %}
+    <section class="expense-due-banner" aria-label="Recurring expenses due soon">
+        <span class="expense-banner-icon"><i class="fas fa-calendar-check" aria-hidden="true"></i></span>
+        <div><strong>Recurring expenses coming up</strong><p>{% for schedule in due_soon %}<span>{{ schedule.title }} · {% if schedule.days_until_due == 0 %}due today{% elif schedule.days_until_due < 0 %}{{ schedule.days_until_due|stringformat:"d"|slice:"1:" }} day{{ schedule.days_until_due|stringformat:"d"|slice:"1:"|pluralize }} overdue{% else %}due in {{ schedule.days_until_due }} day{{ schedule.days_until_due|pluralize }}{% endif %}</span>{% if not forloop.last %}<b> · </b>{% endif %}{% endfor %}</p></div>
+        <a href="{% url 'expenses:list' %}?tab=recurring">Review schedules</a>
+    </section>
+    {% endif %}
+
+    <section class="expense-summary-grid" aria-label="Expense summary">
+        <article class="expense-summary-card"><span>Total spent · {{ period_label }}</span><strong>{{ user.business.currency }} {{ month_total|floatformat:2 }}</strong><small>{% if month_change is not None %}{% if month_difference > 0 %}+{% endif %}{{ month_change|floatformat:1 }}% vs previous period{% else %}No prior-period comparison yet{% endif %}</small></article>
+        <article class="expense-summary-card"><span>Change vs previous period</span><strong class="{% if month_difference > 0 %}is-expense-up{% else %}is-expense-down{% endif %}">{% if month_difference > 0 %}+{% endif %}{{ user.business.currency }} {{ month_difference|floatformat:2 }}</strong><small>Previous: {{ user.business.currency }} {{ previous_month_total|floatformat:2 }}</small></article>
+        <article class="expense-summary-card"><span>Biggest category</span><strong>{{ biggest_category.category__name|default:"—" }}</strong><small>{% if biggest_category %}{{ user.business.currency }} {{ biggest_category.amount|floatformat:2 }} in {{ period_label|lower }}{% else %}No expenses in this period{% endif %}</small></article>
+        <article class="expense-summary-card"><span>Recurring due soon</span><strong>{{ due_soon|length }}</strong><small>Due in the next 7 days or overdue</small></article>
+    </section>
+
+    {% for insight in expense_insights %}
+    <aside class="expense-insight-note"><i class="fas fa-arrow-trend-up" aria-hidden="true"></i><span>{{ insight.text }}</span></aside>
+    {% endfor %}
+
+    <nav class="expense-tabs" aria-label="Expense sections">
+        <a href="{% url 'expenses:list' %}?tab=all&amp;period={{ period }}" class="{% if tab == 'all' %}is-active{% endif %}">All expenses</a>
+        <a href="{% url 'expenses:list' %}?tab=recurring" class="{% if tab == 'recurring' %}is-active{% endif %}">Recurring <span>{{ recurring_schedules|length }}</span></a>
+        <a href="{% url 'expenses:list' %}?tab=category" class="{% if tab == 'category' %}is-active{% endif %}">By category</a>
+    </nav>
+
+    {% if tab == "all" %}
+    <section class="expense-filter-panel">
+        <div class="expense-period-chips" aria-label="Date presets">
+            {% for value,label in date_presets %}<a href="{% url 'expenses:list' %}?tab=all&amp;period={{ value }}{% if category_filter %}&amp;category={{ category_filter }}{% endif %}{% if payment_method_filter %}&amp;payment_method={{ payment_method_filter }}{% endif %}" class="{% if period == value %}is-active{% endif %}">{{ label }}</a>{% endfor %}
+        </div>
+        <form method="get" class="expense-filter-form">
+            <input type="hidden" name="tab" value="all">
+            <input type="hidden" name="period" value="{{ period }}">
+            <label class="expense-search-field"><i class="fas fa-search" aria-hidden="true"></i><input name="search" value="{{ search }}" type="search" placeholder="Search title or vendor" aria-label="Search expenses"></label>
+            <label><span class="sr-only">Category</span><select name="category"><option value="">All categories</option><option value="uncategorized" {% if category_filter == "uncategorized" %}selected{% endif %}>Uncategorized</option>{% for category in categories %}<option value="{{ category.pk }}" {% if category_filter == category.pk|stringformat:"s" %}selected{% endif %}>{{ category.name }}</option>{% endfor %}</select></label>
+            <label><span class="sr-only">Payment method</span><select name="payment_method"><option value="">All methods</option>{% for value,label in payment_methods %}<option value="{{ value }}" {% if payment_method_filter == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+            {% if period == "custom" %}<label><span class="sr-only">From date</span><input type="date" name="date_from" value="{{ date_from }}"></label><label><span class="sr-only">To date</span><input type="date" name="date_to" value="{{ date_to }}"></label>{% endif %}
+            <button type="submit" class="expense-secondary-button">Filter</button>
+        </form>
+        <div class="expense-list-total"><span>{{ expense_count }} expense{{ expense_count|pluralize }}</span><strong>{{ user.business.currency }} {{ total|floatformat:2 }} in this list</strong></div>
+    </section>
+    <section class="expense-list-card">
+        {% for expense in page_obj %}
+        <article class="expense-row">
+            <div class="expense-row-date"><span>{{ expense.expense_date|date:"d" }}</span><small>{{ expense.expense_date|date:"M Y" }}</small></div>
+            <span class="expense-row-icon"><i class="fas fa-receipt" aria-hidden="true"></i></span>
+            <div class="expense-row-description"><strong>{{ expense.title }}</strong><small>{% if expense.category %}{{ expense.category.name }}{% else %}Uncategorized{% endif %} · {{ expense.get_payment_method_display }}{% if expense.vendor %} · {{ expense.vendor }}{% endif %}</small></div>
+            {% if expense.receipt %}<a class="expense-receipt-link" href="{{ expense.receipt.url }}" target="_blank" rel="noopener" aria-label="View receipt for {{ expense.title }}"><i class="fas fa-paperclip" aria-hidden="true"></i></a>{% endif %}
+            <strong class="expense-row-amount">{{ user.business.currency }} {{ expense.amount|floatformat:2 }}</strong>
+            <div class="expense-row-actions">
+                {% if can_manage_expenses %}<a href="{% url 'expenses:update' expense.pk %}" aria-label="Edit {{ expense.title }}">Edit</a>{% endif %}
+                {% if can_delete_expenses %}<button type="button" data-delete-expense data-delete-url="{% url 'expenses:delete' expense.pk %}" data-delete-title="{{ expense.title }}" data-delete-amount="{{ expense.amount }}">Delete</button>{% endif %}
+            </div>
+        </article>
+        {% empty %}<div class="expense-empty"><span><i class="fas fa-receipt" aria-hidden="true"></i></span><h2>No expenses in this period</h2><p>Record a payment to start understanding your spending.</p>{% if can_manage_expenses %}<button class="expense-primary-button" type="button" data-open-expense-dialog="add-expense-dialog">Add expense</button>{% endif %}</div>{% endfor %}
+        {% if page_obj.has_other_pages %}<nav class="expense-pagination" aria-label="Expense pages">{% if page_obj.has_previous %}<a href="?tab=all&amp;period={{ period }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?tab=all&amp;period={{ period }}&amp;page={{ page_obj.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}
+    </section>
+
+    {% elif tab == "recurring" %}
+    <section class="expense-recurring-toolbar">
+        <div><h2>Recurring expenses</h2><p>Confirm payments to create expense records and advance the next due date.</p></div>
+        {% if can_manage_recurring %}<button type="button" class="expense-secondary-button" data-open-expense-dialog="add-recurring-dialog">Add recurring expense</button>{% endif %}
+    </section>
+    {% if due_soon %}<div class="expense-recurring-alert"><i class="fas fa-bell" aria-hidden="true"></i><span><strong>{{ due_soon|length }} payment{{ due_soon|length|pluralize }} due soon.</strong> Review and confirm once paid.</span></div>{% endif %}
+    <section class="expense-recurring-list">
+        {% for schedule in recurring_schedules %}
+        <article class="expense-recurring-row {% if not schedule.is_active %}is-paused{% endif %}">
+            <span class="expense-recurring-icon"><i class="fas fa-calendar-day" aria-hidden="true"></i></span>
+            <div class="expense-row-description"><strong>{{ schedule.title }}</strong><small>{{ schedule.category.name|default:"Uncategorized" }} · {{ schedule.get_frequency_display }}{% if schedule.vendor %} · {{ schedule.vendor }}{% endif %}</small></div>
+            <div class="expense-recurring-next"><span>Next due</span><strong>{{ schedule.next_due_date|date:"j M Y" }}</strong><small>{% if schedule.days_until_due < 0 %}{{ schedule.days_until_due|stringformat:"d"|slice:"1:" }} day{{ schedule.days_until_due|stringformat:"d"|slice:"1:"|pluralize }} overdue{% elif schedule.days_until_due == 0 %}Due today{% else %}In {{ schedule.days_until_due }} day{{ schedule.days_until_due|pluralize }}{% endif %}</small></div>
+            <strong class="expense-row-amount">{{ user.business.currency }} {{ schedule.amount|floatformat:2 }}</strong>
+            {% if can_manage_recurring %}<form method="post" action="{% url 'expenses:recurring_toggle' schedule.pk %}" class="expense-switch-form">{% csrf_token %}<label class="expense-switch"><input type="checkbox" {% if schedule.is_active %}checked{% endif %} onchange="this.form.submit()" aria-label="{% if schedule.is_active %}Pause{% else %}Enable{% endif %} {{ schedule.title }}"><span></span></label></form>{% else %}<span class="expense-enabled-state">{% if schedule.is_active %}Enabled{% else %}Paused{% endif %}</span>{% endif %}
+            {% if can_approve_recurring and schedule.is_active %}{% if not schedule.is_confirmed %}<form method="post" action="{% url 'expenses:recurring_confirm' schedule.pk %}" onsubmit="return confirm('Confirm that {{ schedule.title }} was paid for {{ user.business.currency }} {{ schedule.amount|floatformat:2 }}? This records an expense dated today and advances the next due date.');">{% csrf_token %}<button class="expense-confirm-button" type="submit">{% if schedule.frequency == "MONTHLY" %}Confirm this month's payment{% else %}Confirm this payment{% endif %}</button></form>{% else %}<span class="expense-confirmed-badge">This occurrence recorded</span>{% endif %}{% endif %}
+        </article>
+        {% empty %}<div class="expense-empty"><span><i class="fas fa-calendar-check" aria-hidden="true"></i></span><h2>No recurring expenses</h2><p>Set up rent, utilities or subscriptions to keep upcoming payments visible.</p>{% if can_manage_recurring %}<button class="expense-primary-button" type="button" data-open-expense-dialog="add-recurring-dialog">Add a schedule</button>{% endif %}</div>{% endfor %}
+    </section>
+
+    {% else %}
+    <section class="expense-category-heading"><div><h2>Spending by category</h2><p>Current month compared with the previous month.</p></div></section>
+    <section class="expense-category-list">
+        {% for row in expense_breakdown %}
+        <a class="expense-category-row" href="{% url 'expenses:list' %}?tab=all&amp;period=this_month&amp;category={% if row.category_filter %}{{ row.category_filter }}{% else %}uncategorized{% endif %}">
+            <span class="expense-category-name">{{ row.category__name }}</span>
+            <span class="expense-category-bar"><i style="width: {{ row.share|floatformat:0 }}%; background: {{ row.color }};"></i></span>
+            <strong>{{ user.business.currency }} {{ row.amount|floatformat:2 }}</strong>
+            <small>{% if row.change_percent is not None %}{% if row.change_percent > 0 %}+{% endif %}{{ row.change_percent|floatformat:0 }}% vs last month{% else %}No previous period{% endif %}</small>
+        </a>
+        {% empty %}<div class="expense-empty"><span><i class="fas fa-chart-bar" aria-hidden="true"></i></span><h2>No category data yet</h2><p>Expenses grouped by category will appear here.</p></div>{% endfor %}
+    </section>
+    {% endif %}
 </div>
-<p class="mb-4 text-gray-600">Total: KSh {{ total }}</p>
-<form method="get" class="card mb-4"><input class="input-field" name="search" value="{{ search }}" placeholder="Search expenses"></form>
-<div class="card">
-  {% for e in page_obj %}
-  <div class="flex justify-between border-b py-2 text-sm"><span>{{ e.expense_date }} · {{ e.title }}</span><span>KSh {{ e.amount }} <a class="text-primary-700" href="{% url 'expenses:update' e.id %}">Edit</a></span></div>
-  {% empty %}<p class="text-gray-500">No expenses recorded.</p>{% endfor %}
-</div>
+
+{% if can_manage_expenses %}
+<dialog class="expense-dialog" id="add-expense-dialog">
+    <form method="post" enctype="multipart/form-data" action="{% url 'expenses:list' %}" class="expense-dialog-form" id="quick-expense-form">{% csrf_token %}<input type="hidden" name="form_type" value="expense">
+        <header class="expense-dialog-header"><div><p class="expense-eyebrow">Quick entry</p><h2>Add expense</h2></div><button type="button" class="expense-dialog-close" data-close-expense-dialog aria-label="Close">×</button></header>
+        {% if expense_form.errors %}<div class="expense-form-errors">{{ expense_form.errors }}</div>{% endif %}
+        <label class="expense-amount-label" for="{{ expense_form.amount.id_for_label }}">Amount <span>{{ user.business.currency }}</span></label>{{ expense_form.amount }}{% for error in expense_form.amount.errors %}<small class="expense-form-error">{{ error }}</small>{% endfor %}
+        <fieldset class="expense-category-chip-field"><legend>Category</legend><div class="expense-category-chips">
+            {% for category in categories %}{% if forloop.counter <= 6 %}<button type="button" class="expense-category-chip" data-expense-category="{{ category.pk }}">{{ category.name }}</button>{% endif %}{% endfor %}
+            <button type="button" class="expense-category-chip is-other" data-expense-other>Other</button>
+        </div>
+        <div class="expense-category-select">{{ expense_form.category }}<span data-expense-category-label>Choose a category</span></div>{% for error in expense_form.category.errors %}<small class="expense-form-error">{{ error }}</small>{% endfor %}</fieldset>
+        <label class="expense-form-label">Note / description{{ expense_form.title }}{% for error in expense_form.title.errors %}<small class="expense-form-error">{{ error }}</small>{% endfor %}</label>
+        <div class="expense-form-two-columns"><label class="expense-form-label">Payment method{{ expense_form.payment_method }}</label><label class="expense-form-label">Date{{ expense_form.expense_date }}</label></div>
+        <details class="expense-more-options"><summary>Receipt photo or extra details</summary><label class="expense-form-label">Receipt photo{{ expense_form.receipt }}</label><label class="expense-form-label">Additional note{{ expense_form.notes }}</label></details>
+        <footer class="expense-dialog-actions"><button class="expense-secondary-button" type="submit" name="save_and_add_another" value="1">Save and add another</button><button class="expense-primary-button" type="submit">Save expense</button></footer>
+    </form>
+</dialog>
+{% endif %}
+
+{% if can_manage_recurring %}
+<dialog class="expense-dialog" id="add-recurring-dialog">
+    <form method="post" class="expense-dialog-form">{% csrf_token %}<input type="hidden" name="form_type" value="recurring">
+        <header class="expense-dialog-header"><div><p class="expense-eyebrow">Scheduled spending</p><h2>Add recurring expense</h2></div><button type="button" class="expense-dialog-close" data-close-expense-dialog aria-label="Close">×</button></header>
+        {% for field in recurring_form %}<label class="expense-form-label">{{ field.label }}{{ field }}{% for error in field.errors %}<small class="expense-form-error">{{ error }}</small>{% endfor %}</label>{% endfor %}
+        <footer class="expense-dialog-actions"><button class="expense-secondary-button" type="button" data-close-expense-dialog>Cancel</button><button class="expense-primary-button" type="submit">Save schedule</button></footer>
+    </form>
+</dialog>
+{% endif %}
+
+{% if can_delete_expenses %}
+<dialog class="expense-dialog expense-delete-dialog" id="delete-expense-dialog">
+    <form method="post" class="expense-dialog-form" data-delete-expense-form>{% csrf_token %}
+        <header class="expense-dialog-header"><div><p class="expense-eyebrow">Audit required</p><h2>Delete expense?</h2></div><button type="button" class="expense-dialog-close" data-close-expense-dialog aria-label="Close">×</button></header>
+        <p data-delete-expense-summary>This expense will be permanently deleted.</p>
+        <label class="expense-form-label">Reason for deletion<textarea name="reason" required minlength="3" rows="3" placeholder="For example: duplicate entry or entered in error"></textarea></label>
+        <footer class="expense-dialog-actions"><button class="expense-secondary-button" type="button" data-close-expense-dialog>Keep expense</button><button class="expense-danger-button" type="submit">Delete expense</button></footer>
+    </form>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block extra_js %}
+{{ block.super }}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("[data-open-expense-dialog]").forEach((button) => {
+        button.addEventListener("click", () => {
+            const dialog = document.getElementById(button.dataset.openExpenseDialog);
+            dialog.showModal();
+            if (button.dataset.openExpenseDialog === "add-expense-dialog") {
+                window.requestAnimationFrame(() => dialog.querySelector("[name='amount']")?.focus());
+            }
+        });
+    });
+    document.querySelectorAll("[data-close-expense-dialog]").forEach((button) => {
+        button.addEventListener("click", () => button.closest("dialog").close());
+    });
+    document.querySelectorAll("[data-delete-expense]").forEach((button) => {
+        button.addEventListener("click", () => {
+            const dialog = document.getElementById("delete-expense-dialog");
+            const form = dialog.querySelector("[data-delete-expense-form]");
+            form.action = button.dataset.deleteUrl;
+            dialog.querySelector("[data-delete-expense-summary]").textContent =
+                "Delete " + button.dataset.deleteTitle + " (" + button.dataset.deleteAmount + ")? This cannot be undone.";
+            dialog.showModal();
+        });
+    });
+    const categorySelect = document.querySelector("#add-expense-dialog select[name='category']");
+    const categoryLabel = document.querySelector("[data-expense-category-label]");
+    document.querySelectorAll("[data-expense-category]").forEach((button) => {
+        button.addEventListener("click", () => {
+            if (!categorySelect) return;
+            categorySelect.value = button.dataset.expenseCategory;
+            categoryLabel.textContent = button.textContent.trim();
+            document.querySelectorAll("[data-expense-category], [data-expense-other]").forEach((chip) => chip.classList.remove("is-selected"));
+            button.classList.add("is-selected");
+        });
+    });
+    document.querySelector("[data-expense-other]")?.addEventListener("click", () => {
+        categorySelect?.focus();
+        categoryLabel.textContent = "Choose another category below";
+        document.querySelectorAll("[data-expense-category], [data-expense-other]").forEach((chip) => chip.classList.remove("is-selected"));
+        document.querySelector("[data-expense-other]").classList.add("is-selected");
+    });
+    if (categorySelect && categoryLabel) categorySelect.addEventListener("change", () => {
+        const selected = categorySelect.options[categorySelect.selectedIndex];
+        categoryLabel.textContent = selected.value ? selected.textContent : "Choose a category";
+    });
+    const addDialog = document.getElementById("add-expense-dialog");
+    if (addDialog && (new URLSearchParams(window.location.search).get("add") === "1" ||
+        addDialog.querySelector(".expense-form-error, .expense-form-errors"))) {
+        addDialog.showModal();
+        window.requestAnimationFrame(() => addDialog.querySelector("[name='amount']")?.focus());
+    }
+    const recurringDialog = document.getElementById("add-recurring-dialog");
+    if (recurringDialog && {{ open_recurring_dialog|yesno:"true,false" }}) recurringDialog.showModal();
+});
+</script>
 {% endblock %}

@@ -1,50 +1,64 @@
 {% extends 'base.html' %}
-{% load static %}
-{% block title %}Suppliers | {{ user.business.name }}{% endblock %}
+{% block title %}Suppliers &amp; Orders | {{ user.business.name }}{% endblock %}
 {% block content %}
-<div class="retail-content">
-    <section class="retail-page-heading"><div><p class="retail-eyebrow">Inventory · purchasing</p><h1>Suppliers &amp; purchase orders</h1><p>Maintain vendor contacts and receive ordered products into live inventory.</p></div><div class="retail-heading-actions"><a href="#supplier-form" class="retail-button retail-button-secondary">Add supplier</a><a href="#order-form" class="retail-button retail-button-primary">New purchase order</a></div></section>
-    <section class="retail-panel" id="supplier-form"><div class="retail-section-heading"><div><h2>Add supplier</h2><p>Supplier records are scoped to this business.</p></div></div>
+<div class="retail-content purchasing-page">
+    <section class="retail-page-heading">
+        <div><p class="retail-eyebrow">Inventory · purchasing</p><h1>Suppliers &amp; Orders</h1><p>Manage supplier relationships, purchase orders and received stock.</p></div>
+        {% if can_manage %}<div class="retail-heading-actions"><a class="retail-button retail-button-primary" href="{% url 'retail:purchase_order_create' %}">New purchase order</a></div>{% endif %}
+    </section>
+
+    <nav class="purchasing-tabs" aria-label="Purchasing sections">
+        <a class="{% if tab == 'orders' %}is-active{% endif %}" href="{% url 'retail:suppliers' %}?tab=orders">Purchase orders</a>
+        <a class="{% if tab == 'suppliers' %}is-active{% endif %}" href="{% url 'retail:suppliers' %}?tab=suppliers">Suppliers</a>
+    </nav>
+
+    {% if tab == "orders" %}
+    <section class="purchasing-status-chips" aria-label="Filter purchase orders by status">
+        <a class="{% if not status_filter %}is-active{% endif %}" href="{% url 'retail:suppliers' %}?tab=orders">All orders</a>
+        {% for status,label in order_statuses %}<a class="{% if status_filter == status %}is-active{% endif %}" href="{% url 'retail:suppliers' %}?tab=orders&amp;status={{ status }}">{% if status == "PARTIAL" %}Partly received{% else %}{{ label }}{% endif %}</a>{% endfor %}
+    </section>
+    <section class="retail-panel">
+        <div class="retail-section-heading"><div><h2>Purchase orders</h2><p>Select an order to view its lines, receiving history and actions.</p></div>{% if can_manage %}<a href="{% url 'retail:purchase_order_create' %}">Create an order</a>{% endif %}</div>
+        <div class="retail-table-wrap"><table class="retail-table purchasing-order-table"><thead><tr><th>PO number</th><th>Supplier</th><th>Order date</th><th>Expected</th><th>Total</th><th>Status</th><th>Payment</th></tr></thead><tbody>
+            {% for order in orders %}<tr class="purchasing-clickable-row" data-order-row data-href="{% url 'retail:purchase_order_detail' order.pk %}" tabindex="0">
+                <td><a class="purchasing-row-link" href="{% url 'retail:purchase_order_detail' order.pk %}"><strong>{{ order.order_number }}</strong></a></td>
+                <td>{{ order.supplier.name }}</td>
+                <td>{{ order.created_at|date:"j M Y" }}</td>
+                <td>{{ order.expected_date|date:"j M Y"|default:"—" }}</td>
+                <td>{{ user.business.currency }} {{ order.total|floatformat:2 }}</td>
+                <td><span class="purchasing-status-badge status-{{ order.status|lower }}">{{ order.get_status_display }}</span></td>
+                <td><span class="purchasing-payment-badge {% if order.payment_status == 'PAID' %}is-paid{% endif %}">{{ order.get_payment_status_display }}</span></td>
+            </tr>{% empty %}<tr><td colspan="7" class="retail-empty">No purchase orders match this status.{% if can_manage %} <a href="{% url 'retail:purchase_order_create' %}">Create your first order.</a>{% endif %}</td></tr>{% endfor %}
+        </tbody></table></div>
+    </section>
+    {% else %}
+    <section class="purchasing-supplier-heading">
+        <div><h2>Suppliers</h2><p>Supplier contacts, lead times and balances.</p></div>
+        {% if can_manage %}<a class="retail-button retail-button-secondary" href="#add-supplier">Add supplier</a>{% endif %}
+    </section>
+    {% if can_manage %}
+    <details class="retail-panel purchasing-add-supplier" id="add-supplier" {% if supplier_form.errors %}open{% endif %}><summary>Add a supplier</summary>
         <form method="post" class="retail-form-grid">{% csrf_token %}<input type="hidden" name="form_type" value="supplier">
             {% for field in supplier_form %}<label>{{ field.label }}{{ field }}{% for error in field.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}</label>{% endfor %}
             <button class="retail-button retail-button-primary" type="submit">Save supplier</button>
         </form>
-    </section>
-    <section class="retail-panel retail-panel-spaced"><div class="retail-section-heading"><div><h2>Supplier directory <span class="retail-count">{{ suppliers|length }}</span></h2></div></div>
-        <div class="retail-table-wrap"><table class="retail-table"><thead><tr><th>Name</th><th>Contact</th><th>Products on orders</th><th>Lead time</th></tr></thead><tbody>
-            {% for supplier in suppliers %}<tr><td><strong>{{ supplier.name }}</strong></td><td>{{ supplier.phone|default:"—" }}{% if supplier.email %}<small>{{ supplier.email }}</small>{% endif %}</td><td>{{ supplier.purchase_orders.count }}</td><td>{{ supplier.lead_time_days }} days</td></tr>{% empty %}<tr><td colspan="4" class="retail-empty">No suppliers added yet.</td></tr>{% endfor %}
-        </tbody></table></div>
-    </section>
-    <section class="retail-panel retail-panel-spaced" id="order-form"><div class="retail-section-heading"><div><h2>New purchase order</h2><p>Add one or more business products; receipt updates stock and records inventory movements.</p></div></div>
-        {% if not suppliers %}<p class="retail-empty">Add a supplier before creating a purchase order.</p>{% else %}
-        <form method="post" class="retail-form-grid" data-retail-order-form>{% csrf_token %}<input type="hidden" name="form_type" value="order">
-            {% for field in order_form %}<label>{{ field.label }}{{ field }}{% for error in field.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}</label>{% endfor %}
-            <div class="retail-order-lines full-width"><h3>Order items</h3>{{ item_formset.management_form }}{% if item_formset.non_form_errors %}<p class="retail-form-error">{{ item_formset.non_form_errors }}</p>{% endif %}
-                <div data-retail-order-lines>{% for form in item_formset %}<div class="retail-order-line" data-order-line>
-                    {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
-                    {% for field in form.visible_fields %}<label>{{ field.label }}{{ field }}{% for error in field.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}</label>{% endfor %}
-                    {% if form.DELETE %}<label class="retail-delete-line">{{ form.DELETE }} Remove</label>{% endif %}
-                </div>{% endfor %}</div>
-                <template data-order-empty-form><div class="retail-order-line" data-order-line>{% for field in item_formset.empty_form.visible_fields %}<label>{{ field.label }}{{ field }}{% for error in field.errors %}<small class="retail-form-error">{{ error }}</small>{% endfor %}</label>{% endfor %}<label class="retail-delete-line"><input type="checkbox" name="items-__prefix__-DELETE" id="id_items-__prefix__-DELETE"> Remove</label></div></template>
-                <button class="retail-button retail-button-secondary" type="button" data-add-order-line>Add item</button>
+    </details>
+    {% endif %}
+    <section class="purchasing-supplier-grid">
+        {% for supplier in suppliers %}
+        <article class="purchasing-supplier-card">
+            <div class="purchasing-supplier-card-head"><span class="purchasing-supplier-icon"><i class="fas fa-truck-field" aria-hidden="true"></i></span><div><h3>{{ supplier.name }}</h3><span>{{ supplier.lead_time_days }} day{{ supplier.lead_time_days|pluralize }} lead time</span></div></div>
+            <div class="purchasing-supplier-details">
+                <div><span>Last order</span><strong>{% if supplier.last_order_at %}{{ supplier.last_order_at|date:"j M Y" }}{% else %}No orders yet{% endif %}</strong></div>
+                <div><span>Amount outstanding</span><strong>{{ user.business.currency }} {{ supplier.amount_outstanding|default:0|floatformat:2 }}</strong></div>
             </div>
-            <button class="retail-button retail-button-primary full-width" type="submit">Create purchase order</button>
-        </form>{% endif %}
+            <div class="purchasing-supplier-actions">
+                {% if supplier.phone %}<a href="tel:{{ supplier.phone }}"><i class="fas fa-phone" aria-hidden="true"></i> Call</a><a href="https://wa.me/{{ supplier.phone|cut:' '|cut:'+' }}" target="_blank" rel="noopener"><i class="fab fa-whatsapp" aria-hidden="true"></i> WhatsApp</a>{% endif %}
+                <a class="purchasing-view-link" href="{% url 'retail:supplier_detail' supplier.pk %}">Supplier details</a>
+            </div>
+        </article>
+        {% empty %}<div class="retail-panel purchasing-empty"><h2>No suppliers yet</h2><p>Add your suppliers to track lead times, order history and prices.</p>{% if can_manage %}<a class="retail-button retail-button-primary" href="#add-supplier">Add supplier</a>{% endif %}</div>{% endfor %}
     </section>
-    <section class="retail-panel retail-panel-spaced" id="purchase-orders"><div class="retail-section-heading"><div><h2>Purchase orders</h2><p>Recent purchasing activity and receiving status.</p></div></div>
-        <div class="retail-table-wrap"><table class="retail-table"><thead><tr><th>PO #</th><th>Supplier</th><th>Created</th><th>Products</th><th>Total</th><th>Status / action</th></tr></thead><tbody>
-            {% for order in orders %}<tr><td><strong>{{ order.order_number }}</strong></td><td>{{ order.supplier.name }}</td><td>{{ order.created_at|date:"j M Y" }}</td><td>{% for item in order.items.all %}<small>{{ item.product.name }} · {{ item.quantity }}</small>{% endfor %}</td><td>{{ user.business.currency }} {{ order.total|floatformat:2 }}</td><td><span class="retail-status">{{ order.get_status_display }}</span>{% if order.status == "DRAFT" or order.status == "SENT" or order.status == "PARTIAL" %}
-                <form method="post" action="{% url 'retail:purchase_order_receive' order.id %}" data-purchase-receive-form>{% csrf_token %}
-                    {% include "partials/barcode_scanner.html" with scanner_mode="receiving" scanner_business_id=user.business_id only %}
-                    {% for item in order.items.all %}<label class="retail-receive-line">{{ item.product.name }} · {{ item.received_quantity }}/{{ item.quantity }} received
-                        <input type="number" name="received_{{ item.id }}" data-product-id="{{ item.product_id }}" min="0" max="{{ item.remaining_quantity }}" value="0" aria-label="Quantity of {{ item.product.name }} received now">
-                    </label>{% endfor %}
-                    <button class="retail-table-action" type="submit">Save received quantities</button>
-                </form>{% endif %}</td></tr>
-            {% empty %}<tr><td colspan="6" class="retail-empty">No purchase orders recorded.</td></tr>{% endfor %}
-        </tbody></table></div>
-    </section>
+    {% endif %}
 </div>
 {% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/barcode-scanner.css' %}">{% endblock %}
-{% block extra_js %}<script src="{% static 'js/barcode-scanner.js' %}" defer></script><script src="{% static 'js/barcode-workflows.js' %}" defer></script>{% endblock %}
