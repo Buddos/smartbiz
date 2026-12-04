@@ -1,7 +1,7 @@
 from django.db import models
 from django.core.validators import MinValueValidator
 from django.utils import timezone
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 import uuid
 from businesses.models import Business
 from products.models import Product
@@ -215,9 +215,25 @@ class Sale(models.Model):
         super().save(*args, **kwargs)
 
     def recalculate(self):
-        items = self.sale_items.all()
-        self.subtotal = items.aggregate(total=models.Sum("subtotal"))["total"] or 0
-        self.tax = items.aggregate(total=models.Sum("tax_amount"))["total"] or 0
+        items = list(self.sale_items.all())
+        self.subtotal = sum((item.subtotal for item in items), Decimal("0"))
+        tax_configuration = self.metadata.get("tax") if isinstance(self.metadata, dict) else None
+        if isinstance(tax_configuration, dict) and tax_configuration.get("enabled") and self.subtotal:
+            discount = min(max(Decimal(str(self.discount or 0)), Decimal("0")), self.subtotal)
+            inclusive_tax = bool(tax_configuration.get("inclusive"))
+            for item in items:
+                tax_rate = Decimal(str(item.tax_rate or 0))
+                if tax_rate <= 0:
+                    continue
+                allocated_discount = discount * item.subtotal / self.subtotal
+                taxable_base = max(Decimal("0"), item.subtotal - allocated_discount)
+                if inclusive_tax:
+                    tax_amount = taxable_base * tax_rate / (Decimal("100") + tax_rate)
+                else:
+                    tax_amount = taxable_base * tax_rate / Decimal("100")
+                item.tax_amount = tax_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                SaleItem.objects.filter(pk=item.pk).update(tax_amount=item.tax_amount)
+        self.tax = sum((item.tax_amount for item in items), Decimal("0"))
         self.save()
     
     @property

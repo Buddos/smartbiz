@@ -2,9 +2,10 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from datetime import timedelta
+from decimal import Decimal
 
 from accounts.models import User
-from businesses.models import Business
+from businesses.models import Business, BusinessSettings
 from products.models import Product
 from customers.models import Customer
 from retail.models import RetailCreditDue
@@ -13,6 +14,171 @@ from .models import Sale, Payment
 
 
 class SaleCreateFlowTests(TestCase):
+	def test_receipt_uses_saved_business_preferences(self):
+		business = Business.objects.create(
+			name='Receipt Retail Shop',
+			business_type='RETAIL',
+			email='receipt@example.com',
+			phone_number='0700000043',
+			currency='USD',
+		)
+		owner = User.objects.create_user(email='receipt-owner@example.com', password='test', role='OWNER', business=business)
+		settings = BusinessSettings.objects.create(
+			business=business,
+			receipt_header='Thank you from our shop',
+			receipt_footer='Come back soon',
+			receipt_show_logo=False,
+			receipt_paper_size='58mm',
+		)
+		sale = Sale.objects.create(
+			business=business,
+			created_by=owner,
+			subtotal=100,
+			total=100,
+			amount_paid=100,
+			balance_due=0,
+			payment_method='CASH',
+		)
+		payment = Payment.objects.create(
+			sale=sale,
+			business=business,
+			amount=100,
+			payment_method='CASH',
+			payment_status='COMPLETED',
+			created_by=owner,
+		)
+		self.client.force_login(owner)
+
+		response = self.client.get(reverse('sales:receipt', kwargs={'payment_id': payment.id}))
+
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, settings.receipt_header)
+		self.assertContains(response, settings.receipt_footer)
+		self.assertContains(response, 'USD 100.00')
+
+	def test_business_tax_settings_are_applied_to_taxable_sale_items(self):
+		business = Business.objects.create(
+			name='Tax Retail Shop',
+			business_type='RETAIL',
+			email='tax@example.com',
+			phone_number='0700000040',
+		)
+		owner = User.objects.create_user(email='tax-owner@example.com', password='test', role='OWNER', business=business)
+		taxable = Product.objects.create(
+			business=business, name='Taxable item', sku='TAX-001',
+			selling_price=100, current_stock=5, is_taxable=True, created_by=owner,
+		)
+		exempt = Product.objects.create(
+			business=business, name='Exempt item', sku='TAX-002',
+			selling_price=50, current_stock=5, is_taxable=False, created_by=owner,
+		)
+		BusinessSettings.objects.create(
+			business=business,
+			accepted_payment_methods=['CASH'],
+			vat_registered=True,
+			tax_rate=16,
+			tax_inclusive=False,
+		)
+		self.client.force_login(owner)
+
+		response = self.client.post(reverse('sales:create'), {
+			'customer': '', 'customer_name': 'Walk-in Customer', 'customer_phone': '',
+			'customer_email': '', 'payment_method': 'CASH', 'discount': '10',
+			'transaction_code': '', 'notes': '',
+			'sale_items-TOTAL_FORMS': '2', 'sale_items-INITIAL_FORMS': '0',
+			'sale_items-MIN_NUM_FORMS': '1', 'sale_items-MAX_NUM_FORMS': '1000',
+			'sale_items-0-product': taxable.name, 'sale_items-0-quantity': '1',
+			'sale_items-0-unit_price': '100',
+			'sale_items-1-product': exempt.name, 'sale_items-1-quantity': '1',
+			'sale_items-1-unit_price': '50',
+		})
+
+		sale = Sale.objects.get(business=business)
+		self.assertRedirects(response, reverse('sales:detail', kwargs={'sale_id': sale.id}))
+		self.assertEqual(sale.tax, Decimal('14.93'))
+		self.assertEqual(sale.total, Decimal('154.93'))
+		self.assertEqual(sale.sale_items.get(product=taxable).tax_rate, 16)
+		self.assertEqual(sale.sale_items.get(product=exempt).tax_rate, 0)
+
+	def test_staff_cannot_exceed_business_discount_approval_limit(self):
+		business = Business.objects.create(
+			name='Discount Retail Shop',
+			business_type='RETAIL',
+			email='discount@example.com',
+			phone_number='0700000041',
+		)
+		staff = User.objects.create_user(email='discount-staff@example.com', password='test', role='STAFF', business=business)
+		product = Product.objects.create(
+			business=business, name='Item', sku='DISC-001',
+			selling_price=100, current_stock=5, created_by=staff,
+		)
+		BusinessSettings.objects.create(
+			business=business,
+			accepted_payment_methods=['CASH'],
+			discount_approval_limit=10,
+		)
+		self.client.force_login(staff)
+
+		response = self.client.post(reverse('sales:create'), {
+			'customer': '', 'customer_name': 'Walk-in Customer', 'customer_phone': '',
+			'customer_email': '', 'payment_method': 'CASH', 'discount': '11',
+			'transaction_code': '', 'notes': '',
+			'sale_items-TOTAL_FORMS': '1', 'sale_items-INITIAL_FORMS': '0',
+			'sale_items-MIN_NUM_FORMS': '1', 'sale_items-MAX_NUM_FORMS': '1000',
+			'sale_items-0-product': product.name, 'sale_items-0-quantity': '1',
+			'sale_items-0-unit_price': '100',
+		})
+
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, 'approval limit')
+		self.assertFalse(Sale.objects.filter(business=business).exists())
+
+	def test_out_of_stock_sales_follow_business_setting_and_payment_methods_are_enforced(self):
+		business = Business.objects.create(
+			name='Stock Policy Shop',
+			business_type='RETAIL',
+			email='stock-policy@example.com',
+			phone_number='0700000042',
+		)
+		owner = User.objects.create_user(email='stock-owner@example.com', password='test', role='OWNER', business=business)
+		product = Product.objects.create(
+			business=business, name='Empty product', sku='EMPTY-001',
+			selling_price=100, current_stock=0, created_by=owner,
+		)
+		BusinessSettings.objects.create(
+			business=business,
+			accepted_payment_methods=['CASH'],
+			allow_out_of_stock_sales=False,
+		)
+		self.client.force_login(owner)
+		payload = {
+			'customer': '', 'customer_name': 'Walk-in Customer', 'customer_phone': '',
+			'customer_email': '', 'payment_method': 'CASH', 'discount': '0',
+			'transaction_code': '', 'notes': '',
+			'sale_items-TOTAL_FORMS': '1', 'sale_items-INITIAL_FORMS': '0',
+			'sale_items-MIN_NUM_FORMS': '1', 'sale_items-MAX_NUM_FORMS': '1000',
+			'sale_items-0-product': product.name, 'sale_items-0-quantity': '1',
+			'sale_items-0-unit_price': '100',
+		}
+
+		blocked = self.client.post(reverse('sales:create'), payload)
+		self.assertEqual(blocked.status_code, 200)
+		self.assertContains(blocked, 'Only 0 unit(s) remain')
+		self.assertFalse(Sale.objects.filter(business=business).exists())
+
+		settings = business.settings
+		settings.allow_out_of_stock_sales = True
+		settings.save()
+		payload['payment_method'] = 'M-PESA'
+		disabled_method = self.client.post(reverse('sales:create'), payload)
+		self.assertEqual(disabled_method.status_code, 200)
+		self.assertFalse(Sale.objects.filter(business=business).exists())
+
+		payload['payment_method'] = 'CASH'
+		allowed = self.client.post(reverse('sales:create'), payload)
+		sale = Sale.objects.get(business=business)
+		self.assertRedirects(allowed, reverse('sales:detail', kwargs={'sale_id': sale.id}))
+
 	def test_valid_sale_saves_and_redirects_to_detail(self):
 		business = Business.objects.create(
 			name='Test Retail Shop',

@@ -21,7 +21,6 @@ from .services import (
     run_sales_forecast,
 )
 from sales.models import Sale
-from expenses.models import Expense
 
 
 @login_required
@@ -32,10 +31,9 @@ def intelligence_home(request):
     insight_queryset = AIInsight.objects.filter(business=business).filter(
         Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now())
     )
+    category = request.GET.get("category", "all").lower()
     if request.user.role == "ACCOUNTANT":
         insight_queryset = insight_queryset.filter(insight_type__in={"SALES", "EXPENSE"})
-
-    category = request.GET.get("category", "all").lower()
     category_types = {
         "sales": {"SALES"},
         "stock": {"INVENTORY", "PRODUCT"},
@@ -47,7 +45,9 @@ def intelligence_home(request):
 
     status_filter = request.GET.get("status", "new").lower()
     if status_filter == "new":
-        insight_queryset = insight_queryset.filter(status="active")
+        insight_queryset = insight_queryset.filter(
+            status="active",
+        ).filter(Q(remind_at__isnull=True) | Q(remind_at__lte=timezone.now()))
     elif status_filter == "accepted":
         insight_queryset = insight_queryset.filter(status="actioned")
     elif status_filter == "dismissed":
@@ -73,10 +73,17 @@ def intelligence_home(request):
     recs = AIRecommendation.objects.filter(
         business=business,
     ).exclude(status="DISMISSED").order_by("-due_date", "-created_at") if business else []
+    if request.user.role == "ACCOUNTANT":
+        recs = recs.filter(category__in={"Sales", "Expense", "Money", "Financial"})
     accepted_recommendations = recs.filter(status="ACCEPTED")[:12]
     done_recommendations = recs.filter(status="DONE")[:12]
     forecast = ForecastResult.objects.filter(business=business).first() if business else None
     quality = get_data_quality_flags(business) if business else {"warnings": []}
+    if request.user.role == "ACCOUNTANT":
+        quality["warnings"] = [
+            warning for warning in quality["warnings"]
+            if "negative stock" not in warning.casefold()
+        ]
     for insight in insights:
         recommendation = insight.recommendations.order_by("-created_at").first()
         if not insight.recommendation:
@@ -122,10 +129,18 @@ def intelligence_home(request):
             sale_date__date__gte=previous_week_start,
             sale_date__date__lt=this_week_start,
         ).exclude(payment_status="REFUNDED").aggregate(total=Sum("total"))["total"] or 0
+        last_week_insights = AIInsight.objects.filter(
+            business=business,
+            created_at__date__gte=this_week_start,
+            created_at__date__lt=today,
+        )
+        if request.user.role == "ACCOUNTANT":
+            last_week_insights = last_week_insights.filter(insight_type__in={"SALES", "EXPENSE"})
         monday_summary = {
             "this_sales": this_sales,
             "prior_sales": prior_sales,
-            "insights": list(insights[:3]),
+            "wins": last_week_insights.filter(severity_score__lt=0.5).order_by("-score")[:3],
+            "fixes": last_week_insights.filter(severity_score__gte=0.5).order_by("-score")[:3],
         }
     return render(request, "ai_engine/home.html", {
         "insights": insights,
@@ -278,12 +293,14 @@ def assistant_question_view(request):
 
 @login_required
 @business_required
-@role_required(["OWNER", "MANAGER", "ADMIN", "SUPER_ADMIN"])
+@role_required(["OWNER", "MANAGER", "ACCOUNTANT"])
 @require_GET
 def insight_data_view(request, insight_id):
     insight = get_object_or_404(
         AIInsight, id=insight_id, business=request.user.business,
     )
+    if request.user.role == "ACCOUNTANT" and insight.insight_type not in {"SALES", "EXPENSE"}:
+        return JsonResponse({"error": _("This insight is not available for your role.")}, status=403)
     return JsonResponse({
         "title": insight.title,
         "observation": insight.observation,
@@ -372,6 +389,8 @@ def recommendation_status(request, rec_id, status):
     rec = get_object_or_404(AIRecommendation, id=rec_id, business=request.user.business)
     if request.user.role not in {"OWNER", "MANAGER", "ACCOUNTANT"} and not request.user.is_superuser:
         return redirect("ai_engine:home")
+    if request.user.role == "ACCOUNTANT" and rec.category not in {"Sales", "Expense", "Money", "Financial"}:
+        return redirect("ai_engine:home")
     if status in dict(AIRecommendation.STATUS):
         rec.status = status
         rec.save(update_fields=["status", "updated_at"])
@@ -444,6 +463,8 @@ def insight_remind_view(request, insight_id):
     insight = get_object_or_404(AIInsight, id=insight_id, business=request.user.business)
     if request.user.role not in {"OWNER", "MANAGER", "ACCOUNTANT"}:
         return redirect("ai_engine:home")
+    if request.user.role == "ACCOUNTANT" and insight.insight_type not in {"SALES", "EXPENSE"}:
+        return redirect("ai_engine:home")
     insight.remind_at = timezone.now() + timedelta(days=1)
     insight.save(update_fields=["remind_at"])
     messages.success(request, "We'll remind you about this insight tomorrow.")
@@ -453,15 +474,50 @@ def insight_remind_view(request, insight_id):
 @login_required
 @business_required
 @require_POST
+def insight_status_view(request, insight_id, status):
+    insight = get_object_or_404(AIInsight, id=insight_id, business=request.user.business)
+    if request.user.role not in {"OWNER", "MANAGER", "ACCOUNTANT"}:
+        return redirect("ai_engine:home")
+    if request.user.role == "ACCOUNTANT" and insight.insight_type not in {"SALES", "EXPENSE"}:
+        return redirect("ai_engine:home")
+    target_status = {"READ": "read", "NEW": "active"}.get(status.upper())
+    if not target_status:
+        return redirect("ai_engine:home")
+    insight.status = target_status
+    insight.save(update_fields=["status"])
+    if status.upper() == "READ":
+        AIInsightFeedback.objects.create(
+            insight=insight,
+            business=request.user.business,
+            user=request.user,
+            action="READ",
+            model_version=insight.source_model,
+        )
+    messages.success(request, "Insight status updated.")
+    return redirect("ai_engine:home")
+
+
+@login_required
+@business_required
+@require_POST
 def insight_undo_dismiss_view(request, insight_id):
     insight = get_object_or_404(AIInsight, id=insight_id, business=request.user.business)
+    if request.user.role not in {"OWNER", "MANAGER", "ACCOUNTANT"}:
+        return redirect("ai_engine:home")
+    if request.user.role == "ACCOUNTANT" and insight.insight_type not in {"SALES", "EXPENSE"}:
+        return redirect("ai_engine:home")
     insight.status = "active"
     insight.dismissed_reason = ""
     insight.dismissed_at = None
     insight.save(update_fields=["status", "dismissed_reason", "dismissed_at"])
-    latest = insight.feedback.filter(action="DISMISSED").order_by("-created_at").first()
-    if latest:
-        latest.delete()
+    AIInsightFeedback.objects.create(
+        insight=insight,
+        business=request.user.business,
+        user=request.user,
+        action="UNDONE",
+        model_version=insight.source_model,
+        note="Dismissal undone",
+    )
     messages.success(request, "Dismissal undone.")
     return redirect("ai_engine:home")
 
@@ -471,6 +527,10 @@ def insight_undo_dismiss_view(request, insight_id):
 @require_POST
 def recommendation_outcome_view(request, rec_id):
     rec = get_object_or_404(AIRecommendation, id=rec_id, business=request.user.business)
+    if request.user.role not in {"OWNER", "MANAGER", "ACCOUNTANT"}:
+        return redirect("ai_engine:home")
+    if request.user.role == "ACCOUNTANT" and rec.category not in {"Sales", "Expense", "Money", "Financial"}:
+        return redirect("ai_engine:home")
     outcome = request.POST.get("outcome", "").upper()
     if outcome not in {"YES", "NO", "NOT_SURE"}:
         messages.error(request, "Choose whether this action helped.")

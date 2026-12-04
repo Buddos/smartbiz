@@ -11,7 +11,7 @@ import pandas as pd
 from django.conf import settings
 from django.db import transaction
 from django.core.mail import send_mail
-from django.db.models import F, Sum, Count
+from django.db.models import F, Sum, Count, Min
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -45,6 +45,15 @@ def get_data_quality_flags(business, as_of=None):
         sale_date__date__gte=period_start,
         sale_date__date__lte=as_of,
     )
+    first_sale = Sale.objects.filter(
+        business=business,
+        order_status="COMPLETED",
+        sale_date__date__lte=as_of,
+    ).aggregate(first=Min("sale_date"))["first"]
+    history_days = (
+        (as_of - timezone.localtime(first_sale).date()).days + 1
+        if first_sale else 0
+    )
     sales_days = sales.annotate(day=TruncDate("sale_date")).values("day").distinct().count()
     days_without_sales = max(0, 30 - sales_days)
     missing_costs = Product.objects.filter(
@@ -64,9 +73,9 @@ def get_data_quality_flags(business, as_of=None):
         warnings.append(
             _("Cost prices are missing for %(count)s products or sale items.") % {"count": missing_costs}
         )
-    if sales_days < 14:
+    if history_days < 14:
         warnings.append(
-            _("Sales history covers only %(count)s of the last 14 days.") % {"count": sales_days}
+            _("Sales history is under 14 days old (%(count)s days).") % {"count": history_days}
         )
     if days_without_sales:
         warnings.append(

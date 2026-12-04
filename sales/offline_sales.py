@@ -8,7 +8,7 @@ from django.db.models import Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from businesses.models import BusinessBranch
+from businesses.models import BusinessBranch, BusinessSettings
 from customers.models import Customer
 from inventory.models import InventoryAlert
 from products.models import Product
@@ -55,8 +55,14 @@ def _uuid(value, label):
         raise OfflineSaleError(f"{label} is invalid.")
 
 
-def _tax_configuration(business):
-    return {"enabled": False, "rate": Decimal("0"), "inclusive": False}
+def _tax_configuration(settings):
+    if not settings:
+        return {"enabled": False, "rate": Decimal("0"), "inclusive": False}
+    return {
+        "enabled": settings.vat_registered,
+        "rate": settings.tax_rate,
+        "inclusive": settings.tax_inclusive,
+    }
 
 
 def _outstanding_credit(customer):
@@ -93,6 +99,10 @@ def sync_one_offline_sale(*, user, business, payload):
             "price_mismatches": offline_metadata.get("price_mismatches", []),
         }
 
+    business_settings, _ = BusinessSettings.objects.get_or_create(
+        business=business,
+        defaults={"accepted_payment_methods": ["CASH", "M-PESA", "CARD", "BANK", "CREDIT"]},
+    )
     if str(payload.get("cashier_id", "")) != str(user.pk):
         raise OfflineSaleError("This sale was recorded by a different cashier. Sign in as that cashier to sync it.")
     device_id = str(payload.get("device_id", ""))
@@ -145,6 +155,11 @@ def sync_one_offline_sale(*, user, business, payload):
     payment_method = str(payload.get("payment_method", "")).upper()
     if payment_method not in {"CASH", "M-PESA", "CREDIT"}:
         raise OfflineSaleError("Offline sales can only use cash, manual M-Pesa reference, or credit.")
+    accepted_methods = business_settings.accepted_payment_methods or [
+        "CASH", "M-PESA", "CARD", "BANK", "CREDIT",
+    ]
+    if payment_method not in accepted_methods:
+        raise OfflineSaleError("This payment method is not enabled in Business Settings.")
     reference = str(payload.get("payment_reference", "")).strip()
     if len(reference) > 100:
         raise OfflineSaleError("M-Pesa reference cannot be longer than 100 characters.")
@@ -153,7 +168,7 @@ def sync_one_offline_sale(*, user, business, payload):
     if payment_method == "CREDIT" and customer is None:
         raise OfflineSaleError("A saved customer is required for an offline credit sale.")
 
-    tax = _tax_configuration(business)
+    tax = _tax_configuration(business_settings)
     products = {
         product.pk: product
         for product in Product.objects.select_for_update().filter(
@@ -201,9 +216,26 @@ def sync_one_offline_sale(*, user, business, payload):
             "subtotal": line_subtotal,
         })
 
+    if not business_settings.allow_out_of_stock_sales:
+        for product_id, quantity in stock_quantities.items():
+            if quantity > products[product_id].current_stock:
+                raise OfflineSaleError(
+                    f"Only {products[product_id].current_stock} unit(s) of "
+                    f"{products[product_id].name} are in stock."
+                )
+
     discount = _decimal(payload.get("discount", "0"), "Discount")
     if discount > subtotal:
         raise OfflineSaleError("Discount cannot exceed the sale subtotal.")
+    if (
+        user.role == "STAFF"
+        and subtotal
+        and discount / subtotal * Decimal("100") > business_settings.discount_approval_limit
+    ):
+        raise OfflineSaleError(
+            f"This discount exceeds the {business_settings.discount_approval_limit}% "
+            "approval limit. Ask an owner or manager to complete the sale."
+        )
     inclusive_tax = tax["enabled"] and tax["inclusive"]
     total = (
         subtotal + (Decimal("0") if inclusive_tax else tax_total) - discount

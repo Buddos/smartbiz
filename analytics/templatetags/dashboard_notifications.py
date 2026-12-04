@@ -24,20 +24,27 @@ def dashboard_notifications(context):
             "can_view_ai_insights": False,
         }
 
-    can_view_inventory_alerts = user.is_superuser or user.has_permission("manage_inventory")
-    can_view_ai_insights = user.is_superuser or user.has_permission("view_ai_insights")
+    can_view_inventory_alerts = user.is_superuser or (
+        user.role in {"OWNER", "MANAGER"} and user.has_permission("manage_inventory")
+    )
+    can_view_ai_insights = user.is_superuser or user.role in {"OWNER", "MANAGER", "ACCOUNTANT"}
     unread_insights = BusinessInsight.objects.filter(
         business=business,
         is_read=False,
         is_dismissed=False,
-    )
+    ) if user.role in {"OWNER", "MANAGER"} or user.is_superuser else BusinessInsight.objects.none()
     ai_insights = AIInsight.objects.filter(
         business=business,
         status="active",
     ).filter(
         Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now())
+    ) if can_view_ai_insights else AIInsight.objects.none()
+    if user.role == "ACCOUNTANT":
+        ai_insights = ai_insights.filter(insight_type__in={"SALES", "EXPENSE"})
+    active_alerts = (
+        InventoryAlert.objects.filter(business=business, status="ACTIVE")
+        if can_view_inventory_alerts else InventoryAlert.objects.none()
     )
-    active_alerts = InventoryAlert.objects.filter(business=business, status="ACTIVE")
     insight_url = f"{reverse('ai_engine:home')}#insights" if can_view_ai_insights else None
     alert_url = reverse("inventory:alerts") if can_view_inventory_alerts else None
     items = [

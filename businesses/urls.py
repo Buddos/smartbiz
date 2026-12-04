@@ -10,6 +10,9 @@ urlpatterns = [
     # Business Settings
     path('settings/', views.business_settings_view, name='settings'),
     path('settings/save/', views.business_settings_save, name='settings_save'),
+    path('settings/export/', views.business_data_export_view, name='settings_export'),
+    path('settings/deletion-request/', views.business_deletion_request_view, name='settings_deletion_request'),
+    path('settings/security/sessions/<uuid:session_id>/revoke/', views.revoke_security_session_view, name='settings_revoke_session'),
     path('settings/capabilities/save/', views.capabilities_save, name='capabilities_save'),
     
     # Business Management (Admin)

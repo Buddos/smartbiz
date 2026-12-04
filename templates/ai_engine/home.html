@@ -10,16 +10,20 @@
       <h1>AI Insights</h1>
       <p>What needs attention in your shop today.</p>
     </div>
-    <details class="insights-how">
-      <summary>How this works</summary>
-      <div>
-        <p><strong>Rule:</strong> a fixed business limit is checked against your records.</p>
-        <p><strong>Statistics:</strong> your own history is compared with another period.</p>
-        <p><strong>Forecast:</strong> a model estimates a likely future trend.</p>
-        <p>SmartBiz says when data is missing and lowers confidence instead of guessing.</p>
-        <p>Insight data stays within this shop and your account role.</p>
-      </div>
-    </details>
+    <div class="insights-heading-actions">
+      <form method="post" action="{% url 'ai_engine:generate' %}">{% csrf_token %}<button type="submit">Refresh insights</button></form>
+      <form method="post" action="{% url 'ai_engine:forecast' %}">{% csrf_token %}<button type="submit">Update forecast</button></form>
+      <details class="insights-how">
+        <summary>How this works</summary>
+        <div>
+          <p><strong>Rule:</strong> a fixed business limit is checked against your records.</p>
+          <p><strong>Statistics:</strong> your own history is compared with another period.</p>
+          <p><strong>Forecast:</strong> a model estimates a likely future trend.</p>
+          <p>SmartBiz says when data is missing and lowers confidence instead of guessing.</p>
+          <p>Insight data stays within this shop and your account role.</p>
+        </div>
+      </details>
+    </div>
   </header>
 
   {% if data_quality_warnings %}
@@ -37,6 +41,10 @@
     <div class="insights-weekly-metrics">
       <strong>{{ user.business.currency }} {{ monday_summary.this_sales|floatformat:0 }}</strong>
       <span>Last week · Previously {{ user.business.currency }} {{ monday_summary.prior_sales|floatformat:0 }}</span>
+    </div>
+    <div class="insights-weekly-highlights">
+      <div><strong>Wins</strong>{% for insight in monday_summary.wins %}<span>{{ insight.title }}</span>{% empty %}<span>No recorded wins to highlight.</span>{% endfor %}</div>
+      <div><strong>Things to fix</strong>{% for insight in monday_summary.fixes %}<span>{{ insight.title }}</span>{% empty %}<span>No priority issues recorded.</span>{% endfor %}</div>
     </div>
   </section>
   {% endif %}
@@ -57,8 +65,6 @@
 
   <nav class="insights-filters" aria-label="Insight filters">
     <div class="insights-filter-group">
-      {% for value,label in category_filters %}
-      {% endfor %}
       <a href="?category=all&amp;status={{ selected_status }}" class="{% if selected_category == 'all' %}active{% endif %}">All</a>
       <a href="?category=sales&amp;status={{ selected_status }}" class="{% if selected_category == 'sales' %}active{% endif %}">Sales</a>
       {% if user.role != 'ACCOUNTANT' %}
@@ -95,11 +101,17 @@
             <dt>Data observed</dt><dd>{{ insight.observation }}{% if insight.transaction_count %} · {{ insight.transaction_count }} transactions{% endif %}</dd>
             <dt>What it may mean</dt><dd>{{ insight.interpretation|default:"This summary is based on recorded shop activity." }}</dd>
             <dt>Suggested action</dt><dd>{{ insight.recommendation }}</dd>
+            <dt>Confidence</dt><dd>{{ insight.confidence_details.reason }}</dd>
             <dt>Limitations</dt><dd>{% for limitation in insight.confidence_details.limitations %}{{ limitation }}{% if not forloop.last %} {% endif %}{% endfor %}</dd>
           </dl>
           <a href="{{ insight.data_link }}">View the data</a>
         </details>
-        {% if selected_status != 'dismissed' and selected_status != 'done' %}
+        {% if insight.status == 'active' %}
+        <form method="post" action="{% url 'ai_engine:insight_status' insight.id 'READ' %}" class="insights-read-action">{% csrf_token %}<button type="submit">Mark as read</button></form>
+        {% elif insight.status == 'read' %}
+        <form method="post" action="{% url 'ai_engine:insight_status' insight.id 'NEW' %}" class="insights-undo">{% csrf_token %}<button type="submit">Mark as new</button></form>
+        {% endif %}
+        {% if insight.status == 'active' and selected_status != 'dismissed' and selected_status != 'done' %}
         <div class="insights-card-actions">
           <form method="post" action="{% url 'ai_engine:insight_feedback' insight.id 'ACCEPTED' %}">{% csrf_token %}<button class="insights-do" type="submit"><i class="fa-solid fa-check" aria-hidden="true"></i> Do it</button></form>
           <form method="post" action="{% url 'ai_engine:insight_remind' insight.id %}">{% csrf_token %}<button class="insights-remind" type="submit">Remind me tomorrow</button></form>
@@ -110,7 +122,6 @@
               <option value="not_relevant">Not relevant</option>
               <option value="already_done">Already done</option>
               <option value="wrong_data">Wrong data</option>
-              <option value="incorrect">Wrong data</option>
               <option value="other">Other</option>
             </select>
             <input name="note" maxlength="300" aria-label="Dismissal note" placeholder="Note">
@@ -119,6 +130,8 @@
         </div>
         {% elif selected_status == 'dismissed' %}
         <form method="post" action="{% url 'ai_engine:insight_undo_dismiss' insight.id %}" class="insights-undo">{% csrf_token %}<button type="submit">Undo dismissal</button></form>
+        {% elif insight.status == 'actioned' %}
+        <span class="insights-outcome-result">Accepted</span>
         {% endif %}
       </div>
     </article>
@@ -158,4 +171,10 @@
   </section>
   {% endif %}
 </main>
+{% if forecast %}
+<aside class="insights-forecast">
+  <div><span>Planning estimate</span><strong>{{ forecast.horizon_days }}-day {{ forecast.metric }} forecast</strong><small>{{ forecast.notes }}</small></div>
+  <p>{% if forecast.metric == 'units' %}{{ forecast.predicted_value|floatformat:1 }} units{% else %}{{ user.business.currency }} {{ forecast.predicted_value|floatformat:2 }}{% endif %}<small>{{ forecast.model_name }}</small></p>
+</aside>
+{% endif %}
 {% endblock %}

@@ -17,13 +17,14 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q, Sum, Count, Avg
 from django.utils import timezone
 from django.urls import reverse
+from businesses.models import BusinessSettings
 from django.contrib.staticfiles import finders
 from django.views.decorators.http import require_GET, require_POST
 from django.views.decorators.csrf import csrf_exempt
 import csv
 import json
 from datetime import timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from .models import (
     CustomerMpesaCredit,
@@ -218,6 +219,10 @@ def sale_list_view(request):
 def sale_create_view(request):
     """Create a retail sale from the business product catalog."""
     business = request.user.business
+    business_settings, _ = BusinessSettings.objects.get_or_create(
+        business=business,
+        defaults={"accepted_payment_methods": ["CASH", "M-PESA", "CARD", "BANK", "CREDIT"]},
+    )
     invoice_mode = request.GET.get('mode') == 'invoice' or request.POST.get('mode') == 'invoice'
 
     if request.method == 'POST':
@@ -230,7 +235,10 @@ def sale_create_view(request):
                 business=business,
                 name=quick_customer_name,
                 phone=quick_customer_phone,
-                defaults={'is_active': True},
+                defaults={
+                    'is_active': True,
+                    'credit_limit': business_settings.default_credit_limit,
+                },
             )
             mutable = request.POST.copy()
             mutable['customer'] = str(customer.pk)
@@ -250,6 +258,17 @@ def sale_create_view(request):
                 ).exists()
             )
         )
+        split_payments = []
+        split_payments_raw = request.POST.get('split_payments', '').strip()
+        if split_payments_raw:
+            try:
+                split_payments = json.loads(split_payments_raw)
+            except json.JSONDecodeError:
+                form.add_error(None, 'Payment details are invalid. Please review the payment split.')
+            if not isinstance(split_payments, list):
+                split_payments = []
+                form.add_error(None, 'Payment details are invalid. Please review the payment split.')
+
         if manual_mpesa_duplicate:
             form.add_error(
                 'transaction_code',
@@ -309,7 +328,7 @@ def sale_create_view(request):
                             'product',
                             'This product is no longer available. Refresh and try again.',
                         )
-                    elif quantity > product.current_stock:
+                    elif quantity > product.current_stock and not business_settings.allow_out_of_stock_sales:
                         item_form.add_error(
                             'quantity',
                             f'Only {product.current_stock} unit(s) remain; '
@@ -327,19 +346,94 @@ def sale_create_view(request):
                     )
                     if form.cleaned_data.get('discount', Decimal('0')) > subtotal:
                         form.add_error('discount', 'Discount cannot exceed the sale subtotal.')
+                    elif (
+                        subtotal > 0
+                        and form.cleaned_data.get('discount', Decimal('0')) / subtotal * Decimal("100")
+                        > business_settings.discount_approval_limit
+                        and request.user.role not in {"OWNER", "MANAGER", "ADMIN"}
+                    ):
+                        form.add_error(
+                            "discount",
+                            f"This discount exceeds the {business_settings.discount_approval_limit}% "
+                            "approval limit. Ask an owner or manager to complete the sale.",
+                        )
+                    accepted_methods = set(business_settings.accepted_payment_methods or {
+                        "CASH", "M-PESA", "CARD", "BANK", "CREDIT",
+                    })
+                    if split_payments:
+                        split_total = Decimal('0')
+                        for payment_entry in split_payments:
+                            try:
+                                split_amount = Decimal(str(payment_entry.get("amount", "0")))
+                                split_method = str(payment_entry.get("method", "")).upper()
+                                invalid_payment = split_amount <= 0 or split_method not in accepted_methods
+                            except (AttributeError, TypeError, ValueError, InvalidOperation):
+                                form.add_error(None, "Payment details are invalid. Please review the payment split.")
+                                break
+                            if invalid_payment:
+                                form.add_error(
+                                    None,
+                                    "Each payment must have a positive amount and use a method enabled in Business Settings.",
+                                )
+                                break
+                            split_total += split_amount
+                        else:
+                            discount = form.cleaned_data.get('discount', Decimal('0'))
+                            tax = Decimal('0')
+                            if business_settings.vat_registered:
+                                for item in formset.forms:
+                                    if (
+                                        not item.cleaned_data
+                                        or item.cleaned_data.get('DELETE', False)
+                                        or not item.cleaned_data['product'].is_taxable
+                                    ):
+                                        continue
+                                    line_subtotal = (
+                                        item.cleaned_data['quantity'] * item.cleaned_data['unit_price']
+                                    )
+                                    taxable_base = max(
+                                        Decimal('0'),
+                                        line_subtotal - (
+                                            discount * line_subtotal / subtotal if subtotal else Decimal('0')
+                                        ),
+                                    )
+                                    line_tax = taxable_base * business_settings.tax_rate / (
+                                        Decimal('100') + business_settings.tax_rate
+                                        if business_settings.tax_inclusive
+                                        else Decimal('100')
+                                    )
+                                    tax += line_tax.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                            estimated_total = subtotal - discount + (
+                                Decimal('0') if business_settings.tax_inclusive else tax
+                            )
+                            if split_total > estimated_total:
+                                form.add_error(None, 'Payment amounts cannot exceed the sale total.')
+                    elif form.cleaned_data.get("payment_method") not in accepted_methods:
+                        form.add_error(
+                            "payment_method",
+                            "This payment method is not enabled in Business Settings.",
+                        )
 
                 if not form.errors and not any(formset.errors):
                     sale = form.save(commit=False)
                     sale.business = business
                     sale.created_by = request.user
                     sale.metadata = _sale_metadata_from_form(form, sale.metadata)
+                    sale.metadata["tax"] = {
+                        "enabled": business_settings.vat_registered,
+                        "rate": str(business_settings.tax_rate),
+                        "inclusive": business_settings.tax_inclusive,
+                    }
                     sale.save()
                     if sale.payment_method == 'CREDIT' and sale.customer_id:
                         try:
-                            due_days = int(request.POST.get('credit_due_days', '7'))
+                            due_days = int(request.POST.get(
+                                'credit_due_days',
+                                business_settings.default_credit_period_days,
+                            ))
                         except (TypeError, ValueError):
                             due_days = 7
-                        due_days = due_days if due_days in {7, 14, 30} else 7
+                        due_days = due_days if due_days in {7, 14, 30} else business_settings.default_credit_period_days
                         RetailCreditDue.objects.update_or_create(
                             sale=sale,
                             defaults={
@@ -348,27 +442,23 @@ def sale_create_view(request):
                             },
                         )
                     formset.instance = sale
-                    formset.save()
+                    sale_items = formset.save(commit=False)
+                    for sale_item in sale_items:
+                        sale_item.tax_rate = (
+                            business_settings.tax_rate
+                            if business_settings.vat_registered and sale_item.product.is_taxable
+                            else Decimal("0")
+                        )
+                        sale_item.save()
+                    for deleted_item in formset.deleted_objects:
+                        deleted_item.delete()
                     sale.recalculate()
-
-                    split_payments_raw = request.POST.get('split_payments', '').strip()
-                    split_payments = []
-                    if split_payments_raw:
-                        try:
-                            split_payments = json.loads(split_payments_raw)
-                        except json.JSONDecodeError:
-                            split_payments = []
 
                     split_total = Decimal('0')
                     if isinstance(split_payments, list) and split_payments:
                         for payment_entry in split_payments:
-                            try:
-                                split_amount = Decimal(str(payment_entry.get('amount', '0')))
-                            except Exception:
-                                split_amount = Decimal('0')
+                            split_amount = Decimal(str(payment_entry.get('amount', '0')))
                             split_method = str(payment_entry.get('method', '')).upper()
-                            if split_amount <= 0 or split_method not in {'CASH', 'M-PESA', 'CARD', 'BANK', 'CREDIT'}:
-                                continue
                             split_total += split_amount
                             Payment.objects.create(
                                 sale=sale,
@@ -551,6 +641,15 @@ def sale_create_view(request):
             is_active=True,
         ).select_related('category').order_by('name'),
         'can_view_financials': request.user.role in {'OWNER', 'MANAGER', 'ACCOUNTANT'} or request.user.is_superuser,
+        'accepted_payment_methods': business_settings.accepted_payment_methods
+        or ["CASH", "M-PESA", "CARD", "BANK", "CREDIT"],
+        'default_credit_period_days': business_settings.default_credit_period_days,
+        'discount_approval_limit': business_settings.discount_approval_limit,
+        'allow_out_of_stock_sales': business_settings.allow_out_of_stock_sales,
+        'pos_tax_enabled': business_settings.vat_registered,
+        'pos_tax_rate': business_settings.tax_rate,
+        'pos_tax_inclusive': business_settings.tax_inclusive,
+        'currency': business.currency or "KES",
         'scanner_mode': 'pos',
         'scanner_business_id': str(business.pk),
         'scanner_user_id': str(request.user.pk),
@@ -973,10 +1072,10 @@ def mpesa_settings_save_view(request):
     passkey = request.POST.get("passkey", "")
     if not shortcode or len(shortcode) > 20 or not shortcode.isdigit():
         messages.error(request, "Enter a valid numeric M-Pesa shortcode.")
-        return redirect("businesses:settings")
+        return redirect(f"{reverse('businesses:settings')}?section=payments")
     if shortcode_type not in {"TILL", "PAYBILL"} or environment not in {"sandbox", "production"}:
         messages.error(request, "Choose a valid shortcode type and Daraja environment.")
-        return redirect("businesses:settings")
+        return redirect(f"{reverse('businesses:settings')}?section=payments")
     configuration, _ = MpesaBusinessSettings.objects.get_or_create(
         business=business,
         defaults={"shortcode": shortcode, "shortcode_type": shortcode_type, "environment": environment},
@@ -989,10 +1088,10 @@ def mpesa_settings_save_view(request):
             configuration.set_passkey(passkey)
         except DarajaError as error:
             messages.error(request, str(error))
-            return redirect("businesses:settings")
+            return redirect(f"{reverse('businesses:settings')}?section=payments")
     configuration.save()
     messages.success(request, "M-Pesa settings saved. The passkey is encrypted and will not be shown again.")
-    return redirect("businesses:settings")
+    return redirect(f"{reverse('businesses:settings')}?section=payments")
 
 
 @login_required
@@ -1401,6 +1500,8 @@ def payment_receipt_view(request, payment_id):
         'payment': payment,
         'sale': sale,
         'business': request.user.business,
+        'settings': getattr(request.user.business, 'settings', None),
+        'currency': request.user.business.currency or 'KES',
         'title': f'Receipt - {payment.payment_number}',
     })
 
@@ -1518,11 +1619,15 @@ def pos_quick_customer_view(request):
     phone = request.POST.get('phone', '').strip()
     if not name:
         return JsonResponse({'error': 'Customer name is required.'}, status=400)
+    business_settings = BusinessSettings.objects.filter(business=request.user.business).first()
     customer, _ = Customer.objects.get_or_create(
         business=request.user.business,
         name=name,
         phone=phone,
-        defaults={'is_active': True},
+        defaults={
+            'is_active': True,
+            'credit_limit': business_settings.default_credit_limit if business_settings else Decimal('0'),
+        },
     )
     return JsonResponse({
         'id': str(customer.pk),
@@ -1559,6 +1664,7 @@ def pos_repeat_last_sale_view(request):
                 'name': item.product_name,
                 'quantity': item.quantity,
                 'unit_price': str(item.unit_price),
+                'taxable': item.product.is_taxable,
             }
             for item in sale.sale_items.select_related('product')
         ],

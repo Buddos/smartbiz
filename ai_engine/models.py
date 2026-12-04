@@ -157,7 +157,13 @@ class FeatureSnapshot(models.Model):
 
 
 class AIInsightFeedback(models.Model):
-    ACTIONS = [("ACCEPTED", "Accepted"), ("DISMISSED", "Dismissed"), ("EDITED", "Edited")]
+    ACTIONS = [
+        ("READ", "Read"),
+        ("ACCEPTED", "Accepted"),
+        ("DISMISSED", "Dismissed"),
+        ("UNDONE", "Dismissal undone"),
+        ("EDITED", "Edited"),
+    ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     insight = models.ForeignKey(AIInsight, on_delete=models.CASCADE, related_name="feedback")

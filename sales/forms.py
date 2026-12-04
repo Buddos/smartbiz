@@ -38,6 +38,19 @@ class SaleForm(forms.ModelForm):
                 f"{customer.name} - {customer.phone or 'No phone'}"
                 f" - {customer.email or 'No email'}"
             )
+            accepted_methods = getattr(
+                getattr(self.business, "settings", None),
+                "accepted_payment_methods",
+                [],
+            )
+            if accepted_methods and self.instance._state.adding:
+                self.fields["payment_method"].choices = [
+                    choice for choice in Sale.PAYMENT_METHOD_CHOICES
+                    if choice[0] in accepted_methods
+                ]
+                current = self.initial.get("payment_method", "CASH")
+                if current not in accepted_methods:
+                    self.initial["payment_method"] = accepted_methods[0]
 
     def clean(self):
         cleaned_data = super().clean()

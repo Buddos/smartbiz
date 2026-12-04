@@ -2,23 +2,44 @@
 {% block extra_css %}
 <style>
   .receipt-paper{max-width:420px;margin:auto;padding:24px;background:white;border:1px solid #dde6e1;border-radius:12px;}
-  @media print{body>*{visibility:hidden}.receipt-paper,.receipt-paper *{visibility:visible}.receipt-paper{position:absolute;inset:0;border:0}}
+  {% if settings.receipt_paper_size == "58mm" %}
+  .receipt-paper{max-width:58mm}
+  @media print{.receipt-paper{width:58mm;max-width:58mm;padding:2mm}}
+  {% elif settings.receipt_paper_size == "A4" %}
+  .receipt-paper{max-width:210mm}
+  @media print{.receipt-paper{width:210mm;max-width:210mm;padding:15mm}}
+  {% else %}
+  .receipt-paper{max-width:80mm}
+  @media print{.receipt-paper{width:80mm;max-width:80mm;padding:3mm}}
+  {% endif %}
+  @media print{body>*{visibility:hidden}.receipt-paper,.receipt-paper *{visibility:visible}.receipt-paper{position:absolute;inset:0;border:0;border-radius:0}}
 </style>
 {% endblock %}
 {% block page %}
 <div class="mb-4 flex justify-end gap-2"><button class="btn-outline" onclick="window.print()">Print receipt</button><a class="btn-outline" href="{% url 'sales:invoice_pdf' sale.id %}">PDF</a></div>
 <div class="receipt-paper text-sm">
-  <div class="text-center"><h1 class="text-lg font-bold">{{ business.name }}</h1><p class="text-gray-500">{{ sale.sale_number }}</p></div>
+  <div class="text-center">
+    {% if settings.receipt_show_logo and business.logo %}<img src="{{ business.logo.url }}" alt="{{ business.name }}" class="mx-auto mb-2 max-h-16 max-w-32 object-contain">{% endif %}
+    <h1 class="text-lg font-bold">{{ settings.receipt_header|default:business.name }}</h1>
+    {% if business.phone %}<p>{{ business.phone }}</p>{% endif %}
+    {% if business.address %}<p>{{ business.address }}</p>{% endif %}
+    <p class="text-gray-500">{{ sale.sale_number }}</p>
+  </div>
   <hr class="my-4">
   <p>{{ sale.sale_date|date:"d M Y, g:i A" }}</p>
   <p>Customer: {{ sale.customer_name|default:"Walk-in Customer" }}</p>
   {% for item in sale.sale_items.all %}
-  <div class="mt-3 flex justify-between gap-3"><span>{{ item.quantity }} × {{ item.product_name }}</span><strong>KES {{ item.total|floatformat:2 }}</strong></div>
+  <div class="mt-3 flex justify-between gap-3"><span>{{ item.quantity }} × {{ item.product_name }}</span><strong>{{ currency }} {{ item.total|floatformat:2 }}</strong></div>
   {% endfor %}
   <hr class="my-4">
-  <div class="flex justify-between"><span>Total</span><strong>KES {{ sale.total|floatformat:2 }}</strong></div>
-  <div class="mt-1 flex justify-between"><span>Paid</span><strong>KES {{ payment.amount|floatformat:2 }}</strong></div>
+  <div class="flex justify-between"><span>Subtotal</span><strong>{{ currency }} {{ sale.subtotal|floatformat:2 }}</strong></div>
+  {% if sale.tax %}<div class="mt-1 flex justify-between"><span>Tax</span><strong>{{ currency }} {{ sale.tax|floatformat:2 }}</strong></div>{% endif %}
+  {% if sale.discount %}<div class="mt-1 flex justify-between"><span>Discount</span><strong>- {{ currency }} {{ sale.discount|floatformat:2 }}</strong></div>{% endif %}
+  <div class="mt-1 flex justify-between"><span>Total</span><strong>{{ currency }} {{ sale.total|floatformat:2 }}</strong></div>
+  <div class="mt-1 flex justify-between"><span>Paid</span><strong>{{ currency }} {{ payment.amount|floatformat:2 }}</strong></div>
+  {% if sale.balance_due %}<div class="mt-1 flex justify-between"><span>Balance</span><strong>{{ currency }} {{ sale.balance_due|floatformat:2 }}</strong></div>{% endif %}
   <p class="mt-3 text-center text-gray-500">{{ payment.payment_method }} · {{ payment.payment_number }}</p>
+  {% if settings.receipt_footer %}<p class="mt-3 text-center">{{ settings.receipt_footer }}</p>{% endif %}
   {% if sale.metadata.offline_sync %}<p class="mt-2 text-center font-bold text-amber-800">Offline receipt · synchronized</p>{% endif %}
 </div>
 {% endblock %}

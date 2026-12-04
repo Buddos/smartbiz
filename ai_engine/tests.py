@@ -472,13 +472,41 @@ class PrivateAssistantTests(TestCase):
 		)
 		insight.refresh_from_db()
 		self.assertEqual(insight.status, "active")
-		self.assertFalse(AIInsightFeedback.objects.filter(insight=insight, action="DISMISSED").exists())
+		self.assertTrue(AIInsightFeedback.objects.filter(insight=insight, action="DISMISSED").exists())
+		self.assertTrue(AIInsightFeedback.objects.filter(insight=insight, action="UNDONE").exists())
+
+		self.client.post(f"/ai/recommendations/{action.id}/DONE/")
+		action.refresh_from_db()
+		self.assertEqual(action.status, "DONE")
+		self.client.post(
+			f"/ai/recommendations/{action.id}/outcome/",
+			{"outcome": "YES"},
+		)
+		action.refresh_from_db()
+		self.assertEqual(action.outcome, "YES")
+
+		self.client.post(f"/ai/insights/{insight.id}/status/READ/")
+		insight.refresh_from_db()
+		self.assertEqual(insight.status, "read")
+		self.client.post(f"/ai/insights/{insight.id}/status/NEW/")
+		insight.refresh_from_db()
+		self.assertEqual(insight.status, "active")
+
+		self.client.post(f"/ai/insights/{insight.id}/remind/")
+		insight.refresh_from_db()
+		self.assertGreater(insight.remind_at, timezone.now())
 
 	def test_role_permissions_and_tenant_isolation(self):
 		accountant = User.objects.create_user(
 			email="insight-accountant@example.com",
 			password="StrongPass1@",
 			role="ACCOUNTANT",
+			business=self.business,
+		)
+		manager = User.objects.create_user(
+			email="insight-manager@example.com",
+			password="StrongPass1@",
+			role="MANAGER",
 			business=self.business,
 		)
 		staff = User.objects.create_user(
@@ -512,6 +540,10 @@ class PrivateAssistantTests(TestCase):
 		self.assertContains(response, "Electricity is higher")
 		self.assertNotContains(response, "Oil is out")
 		self.assertNotContains(response, "Private electricity")
+
+		self.client.force_login(manager)
+		response = self.client.get("/ai/")
+		self.assertContains(response, "Oil is out")
 
 		self.client.force_login(staff)
 		response = self.client.get("/ai/")

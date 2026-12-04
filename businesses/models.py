@@ -152,15 +152,36 @@ class BusinessSettings(models.Model):
     invoice_terms = models.TextField(blank=True)
     
     # Receipt Settings
+    receipt_header = models.CharField(max_length=200, blank=True)
     receipt_footer = models.TextField(blank=True)
+    receipt_show_logo = models.BooleanField(default=True)
+    receipt_paper_size = models.CharField(
+        max_length=4,
+        choices=[("58mm", "58mm"), ("80mm", "80mm"), ("A4", "A4")],
+        default="80mm",
+    )
     show_stock_on_receipt = models.BooleanField(default=False)
+    vat_registered = models.BooleanField(default=False)
+    discount_approval_limit = models.DecimalField(max_digits=7, decimal_places=2, default=20)
+    allow_out_of_stock_sales = models.BooleanField(default=False)
+    accepted_payment_methods = models.JSONField(
+        default=list,
+        blank=True,
+    )
+    default_credit_period_days = models.PositiveSmallIntegerField(default=7)
+    default_credit_limit = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     
     # Notification Settings
+    in_app_notifications = models.BooleanField(default=True)
     email_notifications = models.BooleanField(default=True)
     sms_notifications = models.BooleanField(default=False)
     alert_low_stock = models.BooleanField(default=True)
     alert_daily_summary = models.BooleanField(default=True)
     alert_weekly_summary = models.BooleanField(default=True)
+    low_stock_days_threshold = models.PositiveSmallIntegerField(default=3)
+    expense_increase_threshold = models.DecimalField(max_digits=5, decimal_places=2, default=35)
+    quiet_hours_start = models.TimeField(null=True, blank=True)
+    quiet_hours_end = models.TimeField(null=True, blank=True)
     
     # Tax Settings
     tax_enabled = models.BooleanField(default=True)

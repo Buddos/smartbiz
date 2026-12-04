@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
-from businesses.models import Business, BusinessBranch
+from businesses.models import Business, BusinessBranch, BusinessSettings
 from inventory.models import InventoryAlert
 from products.models import Product
 from sales.models import Sale
@@ -73,6 +73,10 @@ class OfflineRetailSalesTests(TestCase):
         self.assertEqual(Sale.objects.filter(business=self.business).count(), 1)
 
     def test_negative_stock_is_accepted_and_alerted_and_price_is_flagged(self):
+        BusinessSettings.objects.create(
+            business=self.business,
+            allow_out_of_stock_sales=True,
+        )
         payload = self.payload(quantity=2, expected_total="160")
         payload["lines"][0]["unit_price"] = "80"
 
@@ -91,6 +95,32 @@ class OfflineRetailSalesTests(TestCase):
         sale = Sale.objects.get(client_sale_id=payload["client_sale_id"])
         self.assertTrue(sale.metadata["offline_sync"]["price_mismatches"])
         self.assertEqual(sale.tax, 0)
+
+    def test_out_of_stock_offline_sale_is_blocked_by_default(self):
+        payload = self.payload(quantity=2, expected_total="200")
+
+        with self.assertRaisesMessage(OfflineSaleError, "unit(s) of Offline Test Product are in stock"):
+            sync_one_offline_sale(user=self.user, business=self.business, payload=payload)
+
+    def test_offline_tax_uses_business_settings(self):
+        self.product.is_taxable = True
+        self.product.save(update_fields=["is_taxable"])
+        BusinessSettings.objects.create(
+            business=self.business,
+            vat_registered=True,
+            tax_rate=16,
+            tax_inclusive=False,
+        )
+
+        result = sync_one_offline_sale(
+            user=self.user,
+            business=self.business,
+            payload=self.payload(expected_total="116"),
+        )
+
+        sale = Sale.objects.get(pk=result["sale_id"])
+        self.assertEqual(sale.tax, 16)
+        self.assertEqual(sale.total, 116)
 
     def test_batch_keeps_valid_sale_when_another_sale_fails(self):
         valid = self.payload()

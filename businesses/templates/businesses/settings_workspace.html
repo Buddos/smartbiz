@@ -1,0 +1,194 @@
+{% extends 'layouts/app.html' %}
+{% load static %}
+{% block title %}Business settings | {{ business.name }}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/business-settings.css' %}">{% endblock %}
+{% block page %}
+<main class="settings-workspace">
+  <header class="settings-heading">
+    <div><p class="settings-eyebrow">Manage your shop</p><h1>Business settings</h1><p>Choose a section. Each section saves independently.</p></div>
+    {% if section == "sales" %}<span class="settings-preview-currency">{{ business.currency }}</span>{% endif %}
+  </header>
+  <div class="settings-layout">
+    <nav class="settings-nav" aria-label="Settings sections">
+      {% if can_manage_settings %}<a href="?section=profile" class="{% if section == 'profile' %}active{% endif %}">Business profile</a>{% endif %}
+      <a href="?section=branches" class="{% if section == 'branches' %}active{% endif %}">Branches</a>
+      <a href="?section=sales" class="{% if section == 'sales' %}active{% endif %}">Sales and receipts</a>
+      {% if can_manage_settings %}<a href="?section=payments" class="{% if section == 'payments' %}active{% endif %}">Payments</a>{% endif %}
+      <a href="?section=notifications" class="{% if section == 'notifications' %}active{% endif %}">Notifications</a>
+      {% if can_manage_settings %}
+      <a href="?section=security" class="{% if section == 'security' %}active{% endif %}">Security</a>
+      <a href="?section=data" class="{% if section == 'data' %}active{% endif %}">Data</a>
+      <a href="?section=language" class="{% if section == 'language' %}active{% endif %}">Language</a>
+      <a href="?section=plan" class="{% if section == 'plan' %}active{% endif %}">Plan and billing</a>
+      {% endif %}
+    </nav>
+
+    <div class="settings-content">
+      {% if section == "profile" %}
+      <section class="settings-panel">
+        <h2>Business profile</h2><p class="settings-intro">These details identify your shop on invoices and business records.</p>
+        <form method="post" enctype="multipart/form-data" action="{% url 'businesses:settings_save' %}" class="settings-form">
+          {% csrf_token %}<input type="hidden" name="section" value="profile">
+          {% for field in profile_form %}
+          <label class="settings-field"><span>{{ field.label }}{% if field.field.required %} <b>*</b>{% endif %}</span>{{ field }}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}{% for error in field.errors %}<small class="settings-error">{{ error }}</small>{% endfor %}</label>
+          {% endfor %}
+          <button class="settings-save" type="submit">Save business profile</button>
+        </form>
+      </section>
+
+      {% elif section == "branches" %}
+      <section class="settings-panel">
+        <div class="settings-panel-heading"><div><h2>Branches</h2><p class="settings-intro">Set a default branch and keep location details current.</p></div>
+          {% if can_manage_settings %}<a class="settings-secondary" href="{% url 'businesses:branch_create' %}">Add branch</a>{% endif %}
+        </div>
+        <div class="settings-branch-list">
+          {% for branch in branches %}
+          <article class="settings-branch">
+            <div><h3>{{ branch.name }} {% if branch.is_main %}<span class="settings-default">Default</span>{% endif %}</h3><p>{{ branch.address }}{% if branch.city %}, {{ branch.city }}{% endif %}</p>
+              <small>Staff: branch assignment is not currently tracked</small></div>
+            {% if can_manage_settings %}<a href="{% url 'businesses:branch_update' branch.id %}">Edit</a>{% endif %}
+          </article>
+          {% empty %}<p class="settings-empty">No branches yet. Your business uses its main location.</p>{% endfor %}
+        </div>
+      </section>
+
+      {% elif section == "sales" %}
+      <section class="settings-panel">
+        <h2>Sales and receipts</h2><p class="settings-intro">Set the defaults used for checkout and printed receipts.</p>
+        <form method="post" action="{% url 'businesses:settings_save' %}" class="settings-form">
+          {% csrf_token %}<input type="hidden" name="section" value="sales">
+          <div class="settings-field-grid">
+          {% for field in sales_form %}
+            {% if field.name != "receipt_show_logo" and field.name != "show_stock_on_receipt" and field.name != "vat_registered" and field.name != "tax_inclusive" and field.name != "allow_out_of_stock_sales" %}
+            <label class="settings-field"><span>{{ field.label }}</span>{{ field }}{% for error in field.errors %}<small class="settings-error">{{ error }}</small>{% endfor %}</label>
+            {% endif %}
+          {% endfor %}
+          </div>
+          <div class="settings-toggles">
+            {% for field in sales_form %}
+              {% if field.name == "receipt_show_logo" or field.name == "show_stock_on_receipt" or field.name == "vat_registered" or field.name == "tax_inclusive" or field.name == "allow_out_of_stock_sales" %}
+              <label>{{ field }}<span>{{ field.label }}</span></label>
+              {% endif %}
+            {% endfor %}
+          </div>
+          <div class="settings-receipt-preview" data-receipt-preview data-currency="{{ business.currency }}">
+            <div class="settings-receipt-logo" data-preview-logo>{% if business.logo %}<img src="{{ business.logo.url }}" alt="Business logo">{% else %}<span>{{ business.name|first }}</span>{% endif %}</div>
+            <strong data-preview-name>{{ sales_form.receipt_header.value|default:business.name }}</strong>
+            <small>Receipt · {{ business.phone_number }}</small>
+            <hr><div class="settings-preview-line"><span>Sample item × 1</span><span>{{ business.currency }} 100.00</span></div>
+            <div class="settings-preview-line"><span>Subtotal</span><span>{{ business.currency }} 100.00</span></div>
+            <div class="settings-preview-line"><b>Total</b><b>{{ business.currency }} 100.00</b></div>
+            <small data-preview-footer>{{ sales_form.receipt_footer.value|default:"Thank you for shopping with us." }}</small>
+          </div>
+          <button class="settings-save" type="submit">Save sales and receipt settings</button>
+        </form>
+      </section>
+
+      {% elif section == "payments" %}
+      <section class="settings-panel">
+        <h2>Payments</h2><p class="settings-intro">Choose the methods accepted at checkout and set default credit terms.</p>
+        <form method="post" action="{% url 'businesses:settings_save' %}" class="settings-form">
+          {% csrf_token %}<input type="hidden" name="section" value="payments">
+          <fieldset class="settings-methods"><legend>Accepted payment methods</legend>{{ payment_form.accepted_payment_methods }}{% for error in payment_form.accepted_payment_methods.errors %}<small class="settings-error">{{ error }}</small>{% endfor %}</fieldset>
+          <div class="settings-field-grid">
+            {% for field in payment_form %}{% if field.name != "accepted_payment_methods" %}<label class="settings-field"><span>{{ field.label }}</span>{{ field }}{% for error in field.errors %}<small class="settings-error">{{ error }}</small>{% endfor %}</label>{% endif %}{% endfor %}
+          </div>
+          <button class="settings-save" type="submit">Save payment settings</button>
+        </form>
+        <div class="settings-divider"></div>
+        <h3>M-Pesa till or Paybill</h3><p class="settings-intro">The shortcode and encrypted Daraja credentials are managed in the M-Pesa connection settings.</p>
+        {% if mpesa_settings %}<p class="settings-status">Configured · {{ mpesa_settings.get_shortcode_type_display }} {{ mpesa_settings.shortcode }} · {{ mpesa_settings.get_environment_display }}</p>{% else %}<p class="settings-status">Not configured</p>{% endif %}
+        <form method="post" action="{% url 'sales:mpesa_settings_save' %}" class="settings-form settings-mpesa-form">
+          {% csrf_token %}
+          <label class="settings-field"><span>Shortcode</span><input class="settings-input" name="shortcode" inputmode="numeric" maxlength="20" required value="{{ mpesa_settings.shortcode|default:'' }}"></label>
+          <label class="settings-field"><span>Shortcode type</span><select class="settings-input" name="shortcode_type"><option value="PAYBILL" {% if not mpesa_settings or mpesa_settings.shortcode_type == 'PAYBILL' %}selected{% endif %}>Paybill</option><option value="TILL" {% if mpesa_settings.shortcode_type == 'TILL' %}selected{% endif %}>Till</option></select></label>
+          <label class="settings-field"><span>Daraja environment</span><select class="settings-input" name="environment"><option value="sandbox" {% if not mpesa_settings or mpesa_settings.environment == 'sandbox' %}selected{% endif %}>Sandbox</option><option value="production" {% if mpesa_settings.environment == 'production' %}selected{% endif %}>Production</option></select></label>
+          <label class="settings-field"><span>Passkey</span><input class="settings-input" type="password" name="passkey" autocomplete="new-password" placeholder="{% if mpesa_settings.encrypted_passkey %}Saved securely; leave blank to keep it{% else %}Enter Daraja passkey{% endif %}"></label>
+          <button class="settings-secondary" type="submit">Save M-Pesa settings</button>
+        </form>
+      </section>
+
+      {% elif section == "notifications" %}
+      <section class="settings-panel">
+        <h2>Notifications</h2><p class="settings-intro">Choose where alerts go and when they should be quiet.</p>
+        <form method="post" action="{% url 'businesses:settings_save' %}" class="settings-form">
+          {% csrf_token %}<input type="hidden" name="section" value="notifications">
+          <div class="settings-toggles">
+            {% for field in notifications_form %}{% if field.name != "low_stock_days_threshold" and field.name != "expense_increase_threshold" and field.name != "quiet_hours_start" and field.name != "quiet_hours_end" %}<label>{{ field }}<span>{{ field.label }}</span></label>{% endif %}{% endfor %}
+          </div>
+          <div class="settings-field-grid">
+            {% for field in notifications_form %}{% if field.name == "low_stock_days_threshold" or field.name == "expense_increase_threshold" or field.name == "quiet_hours_start" or field.name == "quiet_hours_end" %}<label class="settings-field"><span>{{ field.label }}</span>{{ field }}{% for error in field.errors %}<small class="settings-error">{{ error }}</small>{% endfor %}</label>{% endif %}{% endfor %}
+          </div>
+          <button class="settings-save" type="submit">Save notification settings</button>
+        </form>
+      </section>
+
+      {% elif section == "security" %}
+      <section class="settings-panel">
+        <h2>Security</h2><p class="settings-intro">Change your password and review other active sign-in sessions.</p>
+        <h3>Change password</h3>
+        <form method="post" action="{% url 'businesses:settings_save' %}" class="settings-form">
+          {% csrf_token %}<input type="hidden" name="section" value="security">
+          {% for field in password_form %}<label class="settings-field"><span>{{ field.label }}</span>{{ field }}{% for error in field.errors %}<small class="settings-error">{{ error }}</small>{% endfor %}</label>{% endfor %}
+          <button class="settings-save" type="submit">Update password</button>
+        </form>
+        <div class="settings-divider"></div>
+        <h3>Two-factor authentication</h3><p class="settings-status">Not available yet. SmartBiz does not currently support two-factor sign-in.</p>
+        <div class="settings-divider"></div>
+        <h3>Other active sessions</h3>
+        {% for session in security_sessions %}
+        <article class="settings-session"><div><strong>{{ session.ip_address }}</strong><small>{{ session.user_agent|truncatechars:80 }} · Last active {{ session.last_activity|date:"j M Y, H:i" }}</small></div>
+          <form method="post" action="{% url 'businesses:settings_revoke_session' session.id %}">{% csrf_token %}<button type="submit" class="settings-danger">Sign out</button></form></article>
+        {% empty %}<p class="settings-empty">No other active sessions were found.</p>{% endfor %}
+      </section>
+
+      {% elif section == "data" %}
+      <section class="settings-panel">
+        <h2>Data</h2><p class="settings-intro">Import, export or request an account action. Exports are logged.</p>
+        <div class="settings-data-action"><div><h3>Import products</h3><p>Upload product rows using the existing CSV import workflow.</p></div><a class="settings-secondary" href="{% url 'products:bulk_upload' %}">Import products</a></div>
+        <div class="settings-data-action"><div><h3>Export all business data</h3><p>Download a tenant-scoped JSON archive of products, sales, customers, expenses and inventory records.</p></div><form method="post" action="{% url 'businesses:settings_export' %}">{% csrf_token %}<button class="settings-secondary" type="submit">Export all</button></form></div>
+        <div class="settings-data-action"><div><h3>Clear demo data</h3><p>Remove demo records only. Real business records are not deleted.</p></div><form method="post" action="{% url 'retail:clear_demo_data' %}" onsubmit="return confirm('Clear demo data for this business? Real business records will remain.');">{% csrf_token %}<button class="settings-danger" type="submit">Clear demo data</button></form></div>
+        <div class="settings-divider"></div>
+        <h3>Request account deletion</h3><p class="settings-intro">This submits a request for review; it does not immediately delete your business or records.</p>
+        <form method="post" action="{% url 'businesses:settings_deletion_request' %}" class="settings-form">{% csrf_token %}<label class="settings-field"><span>Reason (optional)</span><textarea class="settings-input" name="reason" rows="2" maxlength="1000"></textarea></label><button class="settings-danger" type="submit">Submit deletion request</button></form>
+      </section>
+
+      {% elif section == "language" %}
+      <section class="settings-panel">
+        <h2>Language</h2><p class="settings-intro">Choose the language used in your workspace.</p>
+        <form method="post" action="{% url 'businesses:settings_save' %}" class="settings-form">
+          {% csrf_token %}<input type="hidden" name="section" value="language">
+          <label class="settings-field"><span>Workspace language</span><select name="language" class="settings-input"><option value="en" selected>English</option><option value="sw" disabled>Kiswahili · coming later</option></select></label>
+          <button class="settings-save" type="submit">Save language</button>
+        </form>
+      </section>
+
+      {% elif section == "plan" %}
+      <section class="settings-panel">
+        <h2>Plan and billing</h2><p class="settings-intro">Your current plan information is read-only here.</p>
+        <dl class="settings-plan">
+          <div><dt>Plan</dt><dd>{{ business.get_subscription_tier_display }}</dd></div>
+          <div><dt>Status</dt><dd>{% if business.is_subscription_active %}Active{% else %}Expired{% endif %}</dd></div>
+          <div><dt>Expires</dt><dd>{{ business.subscription_expires|date:"j M Y"|default:"No expiry date" }}</dd></div>
+        </dl>
+      </section>
+      {% endif %}
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block extra_js %}
+{{ block.super }}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const preview = document.querySelector("[data-receipt-preview]");
+  if (!preview) return;
+  const header = document.querySelector('[name="receipt_header"]');
+  const footer = document.querySelector('[name="receipt_footer"]');
+  const showLogo = document.querySelector('[name="receipt_show_logo"]');
+  if (header) header.addEventListener("input", () => document.querySelector("[data-preview-name]").textContent = header.value || "{{ business.name|escapejs }}");
+  if (footer) footer.addEventListener("input", () => document.querySelector("[data-preview-footer]").textContent = footer.value || "Thank you for shopping with us.");
+  if (showLogo) showLogo.addEventListener("change", () => document.querySelector("[data-preview-logo]").hidden = !showLogo.checked);
+});
+</script>
+{% endblock %}

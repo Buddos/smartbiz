@@ -22,7 +22,14 @@
 </style>
 {% endblock %}
 {% block page %}
-<form id="pos-sale-form" method="post" class="pos-shell" novalidate>
+<form id="pos-sale-form" method="post" class="pos-shell"
+      data-currency="{{ currency|default:'KES' }}"
+      data-tax-enabled="{{ pos_tax_enabled|yesno:'true,false' }}"
+      data-tax-rate="{{ pos_tax_rate|default:0 }}"
+      data-tax-inclusive="{{ pos_tax_inclusive|yesno:'true,false' }}"
+      data-discount-limit="{{ discount_approval_limit|default:20 }}"
+      data-allow-out-of-stock="{{ allow_out_of_stock_sales|yesno:'true,false' }}"
+      novalidate>
   <div hidden data-offline-sales-panel data-offline-checkout>
     View pending sales
     <div data-offline-status></div>
@@ -38,19 +45,27 @@
   </div>
   {% csrf_token %}
   {{ formset.management_form }}
+  {% if form.errors or formset.errors or formset.non_form_errors %}
+  <div role="alert" class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+    <strong class="mb-1 block">Please review this sale:</strong>
+    {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+    {% for field in form %}{% for error in field.errors %}<p>{{ error }}</p>{% endfor %}{% endfor %}
+    {% for error in formset.non_form_errors %}<p>{{ error }}</p>{% endfor %}
+    {% for item_form in formset %}{% for field in item_form %}{% for error in field.errors %}<p>{{ error }}</p>{% endfor %}{% endfor %}{% endfor %}
+  </div>
+  {% endif %}
   <input type="hidden" name="customer" id="pos-customer-id" value="">
   <input type="hidden" name="customer_name" id="pos-customer-name" value="Walk-in Customer">
   <input type="hidden" name="customer_phone" id="pos-customer-phone" value="">
   <input type="hidden" name="customer_email" id="pos-customer-email" value="">
-  <input type="hidden" name="payment_method" id="pos-payment-method" value="CASH">
+  <input type="hidden" name="payment_method" id="pos-payment-method" value="{{ accepted_payment_methods.0|default:'CASH' }}">
   <input type="hidden" name="discount" id="pos-discount" value="0">
   <input type="hidden" name="notes" id="pos-notes" value="">
   <input type="hidden" name="transaction_code" id="pos-mpesa-reference" value="">
   <input type="hidden" name="split_payments" id="pos-split-payments" value="">
-  <input type="hidden" name="credit_due_days" id="pos-credit-due-days" value="7">
+  <input type="hidden" name="credit_due_days" id="pos-credit-due-days" value="{{ default_credit_period_days|default:7 }}">
   <input type="hidden" name="quick_customer_name" id="pos-quick-customer-name" value="">
   <input type="hidden" name="quick_customer_phone" id="pos-quick-customer-phone" value="">
-  <input type="hidden" name="manager_discount_pin" id="pos-manager-discount-pin" value="">
 
   <div class="mb-4 flex items-center justify-between">
     <div>
@@ -95,7 +110,7 @@
           <button type="button" class="pos-product pos-frequent card p-3 text-left hover:border-primary-300"
                   data-product-id="{{ product.id }}" data-name="{{ product.name }}" data-sku="{{ product.sku }}"
                   data-category="{{ product.category_id }}" data-price="{{ product.selling_price }}"
-                  data-stock="{{ product.current_stock }}" data-stock-badge="{% if product.current_stock <= 0 %}Out{% elif product.is_low_stock %}Low{% else %}In{% endif %}">
+                    data-stock="{{ product.current_stock }}" data-taxable="{{ product.is_taxable|yesno:'true,false' }}" data-stock-badge="{% if product.current_stock <= 0 %}Out{% elif product.is_low_stock %}Low{% else %}In{% endif %}">
             <div class="flex items-start justify-between gap-2">
               <strong class="line-clamp-2">{{ product.name }}</strong>
               {% if product.current_stock <= 0 %}
@@ -106,7 +121,7 @@
               <span class="pos-stock-in rounded-full px-2 py-0.5 text-xs font-bold">In</span>
               {% endif %}
             </div>
-            <span class="mt-2 block font-bold">KES {{ product.selling_price|floatformat:2 }}</span>
+            <span class="mt-2 block font-bold">{{ currency|default:'KES' }} {{ product.selling_price|floatformat:2 }}</span>
           </button>
           {% endfor %}
         </div>
@@ -123,6 +138,7 @@
                 data-product-id="{{ product.id }}" data-name="{{ product.name }}" data-sku="{{ product.sku }}"
                 data-barcode="{{ product.barcode }}" data-category="{{ product.category_id }}"
                 data-price="{{ product.selling_price }}" data-stock="{{ product.current_stock }}"
+                data-taxable="{{ product.is_taxable|yesno:'true,false' }}"
                 data-stock-badge="{% if product.current_stock <= 0 %}Out{% elif product.is_low_stock %}Low{% else %}In{% endif %}">
         </button>
         {% endfor %}
@@ -159,7 +175,7 @@
           <div>
             <label class="mb-1 block text-xs font-semibold text-gray-600">Type</label>
             <select id="discount-type" class="input-field w-full">
-              <option value="KES">KES</option>
+              <option value="KES">{{ currency|default:'KES' }}</option>
               <option value="percent">%</option>
             </select>
           </div>
@@ -169,22 +185,22 @@
           <textarea id="sale-note" class="input-field w-full" rows="2"></textarea>
         </div>
         <div class="space-y-1 border-t pt-3 text-sm">
-          <div class="flex justify-between"><span>Subtotal</span><strong id="subtotal">KES 0.00</strong></div>
-          <div class="flex justify-between"><span>Discount</span><strong id="discount-summary">KES 0.00</strong></div>
-          <div class="flex justify-between"><span>Tax</span><strong id="tax-summary">KES 0.00</strong></div>
+          <div class="flex justify-between"><span>Subtotal</span><strong id="subtotal">{{ currency|default:'KES' }} 0.00</strong></div>
+          <div class="flex justify-between"><span>Discount</span><strong id="discount-summary">{{ currency|default:'KES' }} 0.00</strong></div>
+          <div class="flex justify-between"><span>Tax</span><strong id="tax-summary">{{ currency|default:'KES' }} 0.00</strong></div>
           <div class="mt-2 flex items-end justify-between border-t pt-3">
             <span class="font-bold">TOTAL</span>
-            <strong id="grand-total" class="text-3xl">KES 0.00</strong>
+            <strong id="grand-total" class="text-3xl">{{ currency|default:'KES' }} 0.00</strong>
           </div>
         </div>
-        <button type="button" id="charge-button" class="btn-primary w-full py-4 text-lg">Charge KES 0.00</button>
+        <button type="button" id="charge-button" class="btn-primary w-full py-4 text-lg">Charge {{ currency|default:'KES' }} 0.00</button>
       </div>
     </aside>
   </div>
 
   <button type="button" id="mobile-cart-bar" class="pos-mobile-bar fixed bottom-0 left-0 right-0 z-30 items-center justify-between bg-primary-700 px-4 py-3 text-white shadow-2xl">
     <strong>Cart (<span id="cart-count-mobile">0</span>)</strong>
-    <strong id="mobile-total">KES 0.00</strong>
+    <strong id="mobile-total">{{ currency|default:'KES' }} 0.00</strong>
     <span class="rounded-lg bg-white px-4 py-2 font-bold text-primary-700">Charge</span>
   </button>
 
@@ -192,7 +208,7 @@
     <div class="absolute bottom-0 left-0 right-0 max-h-[88vh] overflow-y-auto rounded-t-2xl bg-white p-4">
       <div class="mb-3 flex items-center justify-between"><h2 class="text-lg font-bold">Cart</h2><button type="button" data-close-cart class="text-gray-500"><i class="fa-solid fa-xmark"></i></button></div>
       <div id="cart-lines-mobile" class="divide-y"></div>
-      <button type="button" id="charge-button-mobile" class="btn-primary mt-4 w-full py-4 text-lg">Charge KES 0.00</button>
+      <button type="button" id="charge-button-mobile" class="btn-primary mt-4 w-full py-4 text-lg">Charge {{ currency|default:'KES' }} 0.00</button>
     </div>
   </div>
 
@@ -204,14 +220,14 @@
       </div>
       <div class="mb-4 text-center">
         <div class="text-sm text-gray-500">Balance due</div>
-        <div id="payment-total" class="text-3xl font-bold">KES 0.00</div>
+        <div id="payment-total" class="text-3xl font-bold">{{ currency|default:'KES' }} 0.00</div>
       </div>
       <div id="payment-methods" class="grid grid-cols-3 gap-2">
-        <button type="button" class="pos-payment-method active rounded-lg border p-3" data-method="CASH"><i class="fa-solid fa-money-bill-wave block mb-1"></i>Cash</button>
-        <button type="button" class="pos-payment-method rounded-lg border p-3" data-method="M-PESA"><i class="fa-solid fa-mobile-screen block mb-1"></i>M-Pesa</button>
-        <button type="button" class="pos-payment-method rounded-lg border p-3" data-method="CARD"><i class="fa-solid fa-credit-card block mb-1"></i>Card</button>
-        <button type="button" class="pos-payment-method rounded-lg border p-3" data-method="BANK"><i class="fa-solid fa-building-columns block mb-1"></i>Bank</button>
-        <button type="button" class="pos-payment-method rounded-lg border p-3" data-method="CREDIT"><i class="fa-solid fa-file-invoice-dollar block mb-1"></i>Credit</button>
+        {% if "CASH" in accepted_payment_methods %}<button type="button" class="pos-payment-method rounded-lg border p-3" data-method="CASH"><i class="fa-solid fa-money-bill-wave block mb-1"></i>Cash</button>{% endif %}
+        {% if "M-PESA" in accepted_payment_methods %}<button type="button" class="pos-payment-method rounded-lg border p-3" data-method="M-PESA"><i class="fa-solid fa-mobile-screen block mb-1"></i>M-Pesa</button>{% endif %}
+        {% if "CARD" in accepted_payment_methods %}<button type="button" class="pos-payment-method rounded-lg border p-3" data-method="CARD"><i class="fa-solid fa-credit-card block mb-1"></i>Card</button>{% endif %}
+        {% if "BANK" in accepted_payment_methods %}<button type="button" class="pos-payment-method rounded-lg border p-3" data-method="BANK"><i class="fa-solid fa-building-columns block mb-1"></i>Bank</button>{% endif %}
+        {% if "CREDIT" in accepted_payment_methods %}<button type="button" class="pos-payment-method rounded-lg border p-3" data-method="CREDIT"><i class="fa-solid fa-file-invoice-dollar block mb-1"></i>Credit</button>{% endif %}
       </div>
 
       <div id="cash-panel" class="mt-4">
@@ -223,7 +239,7 @@
           <button type="button" class="btn-outline quick-cash" data-cash="1000">1,000</button>
           <button type="button" class="btn-outline quick-cash" data-cash="2000">2,000</button>
         </div>
-        <div class="mt-3 flex justify-between rounded-lg bg-gray-50 p-3"><span>Change due</span><strong id="change-due">KES 0.00</strong></div>
+        <div class="mt-3 flex justify-between rounded-lg bg-gray-50 p-3"><span>Change due</span><strong id="change-due">{{ currency|default:'KES' }} 0.00</strong></div>
       </div>
       <div id="mpesa-panel" class="mt-4 hidden space-y-3">
         <div><label class="mb-1 block text-sm font-semibold">Phone</label><input id="mpesa-phone" type="tel" class="input-field w-full"></div>
@@ -279,16 +295,32 @@
 (() => {
   const storageKey = "smartbiz-pos-cart-{{ user.business_id }}-{{ user.id }}";
   const holdKey = "smartbiz-pos-held-{{ user.business_id }}-{{ user.id }}";
-  const state = { cart: new Map(), category: "", discount: 0, discountType: "KES", paymentMethod: "CASH", splitPayments: [] };
-  const money = value => `KES ${new Intl.NumberFormat("en-KE",{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(value)||0)}`;
+  const form=document.getElementById("pos-sale-form");
+  const currency=form.dataset.currency||"KES";
+  const taxEnabled=form.dataset.taxEnabled==="true";
+  const taxRate=Number(form.dataset.taxRate)||0;
+  const taxInclusive=form.dataset.taxInclusive==="true";
+  const discountLimit=Number(form.dataset.discountLimit)||0;
+  const allowOutOfStock=form.dataset.allowOutOfStock==="true";
+  const availableMethods=[...document.querySelectorAll(".pos-payment-method")].map(button=>button.dataset.method);
+  const defaultMethod=availableMethods[0]||"CASH";
+  const state = { cart: new Map(), category: "", discount: 0, discountType: "KES", paymentMethod: defaultMethod, splitPayments: [] };
+  const money = value => `${currency} ${new Intl.NumberFormat("en-KE",{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(value)||0)}`;
   const round = value => Math.round((Number(value)+Number.EPSILON)*100)/100;
 
   function totals() {
     const subtotal = [...state.cart.values()].reduce((sum,line)=>sum+line.price*line.quantity,0);
     let discount = state.discountType==="percent" ? subtotal*(state.discount/100) : state.discount;
     discount = Math.min(round(discount), round(subtotal));
-    const total = round(subtotal-discount);
-    return {subtotal:round(subtotal),discount:round(discount),tax:0,total};
+    const tax=taxEnabled&&taxRate?[...state.cart.values()].reduce((sum,line)=>{
+      if(!line.taxable)return sum;
+      const lineSubtotal=line.price*line.quantity;
+      const taxableBase=Math.max(0,lineSubtotal-(subtotal?discount*lineSubtotal/subtotal:0));
+      const lineTax=taxInclusive?taxableBase*taxRate/(100+taxRate):taxableBase*taxRate/100;
+      return sum+round(lineTax);
+    },0):0;
+    const total = round(subtotal-discount+(taxInclusive?0:tax));
+    return {subtotal:round(subtotal),discount:round(discount),tax,total};
   }
 
   function saveCart() {
@@ -299,7 +331,14 @@
     try {
       const saved=JSON.parse(localStorage.getItem(storageKey)||"null");
       if(saved?.cart) {
-        state.cart=new Map(saved.cart.map(line=>[line.id,line]));
+        state.cart=new Map(saved.cart.map(line=>{
+          const source=[...document.querySelectorAll("#pos-all-products .pos-product")]
+            .find(product=>product.dataset.productId===String(line.id));
+          return [line.id,{
+            ...line,
+            taxable:typeof line.taxable==="boolean"?line.taxable:source?.dataset.taxable==="true",
+          }];
+        }));
         state.discount=Number(saved.discount)||0;
         state.discountType=saved.discountType||"KES";
       }
@@ -367,20 +406,29 @@
     document.querySelectorAll(".cart-qty").forEach(input=>input.onchange=()=>{
       const line=state.cart.get(input.dataset.id); if(!line)return;
       const quantity=Math.max(1,parseInt(input.value||"1",10)||1);
-      if(quantity>line.stock && line.stock>=0 && !confirm(`Only ${line.stock} unit(s) are in stock. Add ${quantity} anyway?`)) {renderCart();return;}
+      if(quantity>line.stock && line.stock>=0) {
+        if(!allowOutOfStock){alert(`Only ${line.stock} unit(s) are in stock.`);renderCart();return;}
+        if(!confirm(`Only ${line.stock} unit(s) are in stock. Add ${quantity} anyway?`)){renderCart();return;}
+      }
       line.quantity=quantity;renderCart();
     });
   }
 
   function addProduct(button) {
     const stock=parseInt(button.dataset.stock||"0",10);
-    if(stock<=0 && !confirm(`${button.dataset.name} is out of stock. Add it anyway?`)) return;
+    if(stock<=0) {
+      if(!allowOutOfStock){alert(`${button.dataset.name} is out of stock. Selling out-of-stock items is disabled in Business Settings.`);return;}
+      if(!confirm(`${button.dataset.name} is out of stock. Add it anyway?`)) return;
+    }
     const id=button.dataset.productId;
     const existing=state.cart.get(id);
     if(existing) {
-      if(existing.quantity+1>stock && stock>=0 && !confirm(`Only ${stock} unit(s) are in stock. Add another anyway?`)) return;
+      if(existing.quantity+1>stock && stock>=0) {
+        if(!allowOutOfStock){alert(`Only ${stock} unit(s) are in stock.`);return;}
+        if(!confirm(`Only ${stock} unit(s) are in stock. Add another anyway?`))return;
+      }
       existing.quantity+=1;
-    } else state.cart.set(id,{id,name:button.dataset.name,sku:button.dataset.sku,price:Number(button.dataset.price),stock,quantity:1});
+    } else state.cart.set(id,{id,name:button.dataset.name,sku:button.dataset.sku,price:Number(button.dataset.price),stock,taxable:button.dataset.taxable==="true",quantity:1});
     renderCart();
   }
 
@@ -398,8 +446,8 @@
       const tile=document.createElement("button");
       tile.type="button";tile.className="pos-product card p-3 text-left";tile.dataset.productId=source.dataset.productId;
       tile.dataset.name=source.dataset.name;tile.dataset.sku=source.dataset.sku;tile.dataset.price=source.dataset.price;
-      tile.dataset.stock=source.dataset.stock;
-      tile.innerHTML=`<strong class="block line-clamp-2">${source.dataset.name}</strong><span class="mt-2 block text-sm font-bold">KES ${Number(source.dataset.price).toFixed(2)}</span>`;
+      tile.dataset.stock=source.dataset.stock;tile.dataset.taxable=source.dataset.taxable;
+      tile.innerHTML=`<strong class="block line-clamp-2">${source.dataset.name}</strong><span class="mt-2 block text-sm font-bold">${money(source.dataset.price)}</span>`;
       tile.onclick=()=>addProduct(tile);list.append(tile);
     });
   }
@@ -421,9 +469,10 @@
   document.getElementById("discount-type").addEventListener("change",event=>{
     state.discountType=event.target.value;
     const subtotal=totals().subtotal;
-    if("{{ user.role }}"==="STAFF" && ((state.discountType==="percent" && state.discount>10)||(state.discountType==="KES" && subtotal>0 && state.discount/subtotal>0.10))) {
-      const pin=prompt("Manager PIN required for discounts above 10%");
-      if(!pin){state.discount=0;document.getElementById("discount-input").value="0";} else document.getElementById("pos-manager-discount-pin").value=pin;
+    const discountPercent=state.discountType==="percent"?state.discount:(subtotal?state.discount/subtotal*100:0);
+    if("{{ user.role }}"==="STAFF" && discountPercent>discountLimit) {
+      alert(`Discounts above ${discountLimit}% require an owner or manager to complete this sale.`);
+      state.discount=0;document.getElementById("discount-input").value="0";
     }
     renderCart();
   });
@@ -434,7 +483,7 @@
     document.getElementById("pos-customer-phone").value=option?.dataset.phone||"";
     const warning=document.getElementById("credit-warning");
     if(option?.value && (Number(option.dataset.overdue||0)>0||Number(option.dataset.balance||0)>0)) {
-      warning.textContent=`Outstanding credit KES ${Number(option.dataset.balance||0).toFixed(2)} · Overdue KES ${Number(option.dataset.overdue||0).toFixed(2)} · Limit KES ${Number(option.dataset.limit||0).toFixed(2)}`;
+      warning.textContent=`Outstanding credit ${money(option.dataset.balance||0)} · Overdue ${money(option.dataset.overdue||0)} · Limit ${money(option.dataset.limit||0)}`;
       warning.classList.remove("hidden");
     } else warning.classList.add("hidden");
   });
@@ -482,19 +531,22 @@
     const limit=Number(option.dataset.limit||0),balance=Number(option.dataset.balance||0),overdue=Number(option.dataset.overdue||0),total=totals().total;
     const available=Math.max(0,limit-balance);
     box.className=total>available?"rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-700":"rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-800";
-    box.textContent=`Available credit KES ${available.toFixed(2)} · Overdue KES ${overdue.toFixed(2)}${total>available?" · Credit limit exceeded":""}`;
+    box.textContent=`Available credit ${money(available)} · Overdue ${money(overdue)}${total>available?" · Credit limit exceeded":""}`;
     return total<=available;
   }
   document.querySelectorAll(".credit-day").forEach(button=>button.onclick=()=>{
     document.querySelectorAll(".credit-day").forEach(item=>item.classList.remove("active"));button.classList.add("active");
     document.getElementById("pos-credit-due-days").value=button.dataset.days;
   });
+  const defaultCreditDays=String(document.getElementById("pos-credit-due-days").value);
+  const defaultCreditButton=document.querySelector(`.credit-day[data-days="${defaultCreditDays}"]`);
+  if(defaultCreditButton)defaultCreditButton.classList.add("active");
 
   document.getElementById("add-split-payment").onclick=()=>{
-    const amount=prompt("Amount for this split payment (KES)",totals().total.toFixed(2));
+    const amount=prompt(`Amount for this split payment (${currency})`,totals().total.toFixed(2));
     if(!amount)return;
     state.splitPayments.push({method:state.paymentMethod,amount:Number(amount),phone:document.getElementById("mpesa-phone").value,reference:document.getElementById("mpesa-receipt").value||document.getElementById("card-bank-reference").value});
-    document.getElementById("split-payments-list").innerHTML=state.splitPayments.map((p,i)=>`<div class="flex justify-between rounded border p-2 text-sm"><span>${p.method} · KES ${Number(p.amount).toFixed(2)}</span><button type="button" data-split-remove="${i}">Remove</button></div>`).join("");
+    document.getElementById("split-payments-list").innerHTML=state.splitPayments.map((p,i)=>`<div class="flex justify-between rounded border p-2 text-sm"><span>${p.method} · ${money(p.amount)}</span><button type="button" data-split-remove="${i}">Remove</button></div>`).join("");
     document.querySelectorAll("[data-split-remove]").forEach(button=>button.onclick=()=>{state.splitPayments.splice(Number(button.dataset.splitRemove),1);button.closest("div").remove();});
   };
 
@@ -550,9 +602,9 @@
     const url=new URL("{% url 'sales:pos_repeat_last' %}",location.origin);if(customer)url.searchParams.set("customer",customer);
     const response=await fetch(url,{headers:{Accept:"application/json"}});
     if(!response.ok)return alert("No previous sale found.");
-    const sale=await response.json();
+    const sale = await response.json();
     state.cart=new Map();
-    sale.lines.forEach(line=>state.cart.set(line.product_id,{id:line.product_id,name:line.name,price:Number(line.unit_price),stock:999,quantity:line.quantity}));
+    sale.lines.forEach(line=>state.cart.set(line.product_id,{id:line.product_id,name:line.name,price:Number(line.unit_price),stock:999,taxable:line.taxable===true,quantity:line.quantity}));
     state.discount=Number(sale.discount)||0;renderCart();
   };
 
@@ -567,6 +619,7 @@
     const barcode=prompt("Scan or enter barcode");
     if(barcode){document.getElementById("pos-search").value=barcode;filterProducts();}
   };
+  setPaymentMethod(defaultMethod);
 
   document.addEventListener("smartbiz:barcode-found",event=>{
     const source=[...document.querySelectorAll("#pos-all-products .pos-product")]
@@ -579,6 +632,7 @@
       tile.dataset.sku=source.dataset.sku;
       tile.dataset.price=source.dataset.price;
       tile.dataset.stock=source.dataset.stock;
+      tile.dataset.taxable=source.dataset.taxable;
       addProduct(tile);
     }
   });
