@@ -16,7 +16,19 @@ class BusinessMiddleware:
             return self.get_response(request)
 
         if request.user.is_authenticated:
-            request.current_business = getattr(request.user, 'business', None)
+            biz_id = getattr(request.user, 'business_id', None)
+            if biz_id:
+                biz_cache_key = f'mw_business:{biz_id}'
+                biz = cache.get(biz_cache_key)
+                if biz is None:
+                    biz = request.user.business
+                    if biz is not None:
+                        cache.set(biz_cache_key, biz, 60)
+                elif not request.user._state.fields_cache.get('business'):
+                    request.user._state.fields_cache['business'] = biz
+                request.current_business = biz
+            else:
+                request.current_business = None
 
             session_key = request.session.session_key
             if session_key:

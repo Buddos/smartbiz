@@ -69,6 +69,7 @@ if __import__("importlib.util").util.find_spec("django_extensions") is not None:
     INSTALLED_APPS.append("django_extensions")
 
 MIDDLEWARE = [
+    "django.middleware.gzip.GZipMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
