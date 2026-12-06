@@ -1,0 +1,902 @@
+{% load static humanize %}
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Business Owner Dashboard | {{ business.name }}</title>
+  <link rel="icon" href="{% static 'images/favicon.ico' %}" type="image/x-icon">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@600;700&display=swap"
+    rel="stylesheet">
+
+  <style>
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      background: #F4F7F6;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      color: #0F172A;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .owner-shell {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 260px 1fr;
+    }
+
+    .owner-shell *,
+    .owner-shell *::before,
+    .owner-shell *::after {
+      box-sizing: border-box;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+
+    /* Dedicated Business Owner Sidebar */
+    .owner-sidebar {
+      background: linear-gradient(180deg, #02241E 0%, #04342C 100%);
+      color: #FFFFFF;
+      padding: 22px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+    }
+
+    .owner-brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 4px 8px 18px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      text-decoration: none;
+      color: #FFFFFF;
+    }
+
+    .owner-brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: rgba(225, 245, 238, 0.16);
+      border: 1px solid rgba(225, 245, 238, 0.24);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .owner-brand-title {
+      font-family: 'Space Grotesk', 'Inter', sans-serif !important;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    .owner-brand-sub {
+      font-size: 11.5px;
+      color: #A7F3D0;
+      font-weight: 500;
+    }
+
+    .owner-nav-group {
+      margin-top: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .owner-nav-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: rgba(226, 232, 240, 0.5);
+      padding: 0 12px 6px;
+      font-weight: 600;
+    }
+
+    .owner-nav-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      color: rgba(241, 245, 249, 0.82);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .owner-nav-link-inner {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .owner-nav-link:hover {
+      background: rgba(255, 255, 255, 0.09);
+      color: #FFFFFF;
+    }
+
+    .owner-nav-link.active {
+      background: rgba(225, 245, 238, 0.16);
+      color: #FFFFFF;
+      font-weight: 600;
+      box-shadow: inset 3px 0 0 #34D399;
+    }
+
+    .owner-nav-count {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      color: #E2E8F0;
+    }
+
+    .owner-sidebar-footer {
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      padding-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    /* Main Workspace */
+    .owner-main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .owner-topbar {
+      background: #FFFFFF;
+      border-bottom: 1px solid #E2E8F0;
+      padding: 14px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .owner-topbar h1 {
+      font-family: 'Space Grotesk', 'Inter', sans-serif !important;
+      font-size: 20px;
+      font-weight: 700;
+      margin: 0;
+      color: #0F172A;
+    }
+
+    .owner-topbar p {
+      font-size: 12.5px;
+      color: #64748B;
+      margin: 2px 0 0;
+    }
+
+    .owner-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: #F2FAF7;
+      border: 1px solid #CDECE1;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #04342C;
+    }
+
+    .owner-content {
+      padding: 24px 28px 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .owner-alert {
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 500;
+      border: 1px solid transparent;
+    }
+
+    .owner-alert-success {
+      background: #ECFDF5;
+      border-color: #A7F3D0;
+      color: #065F46;
+    }
+
+    .owner-alert-error {
+      background: #FEF2F2;
+      border-color: #FECACA;
+      color: #991B1B;
+    }
+
+    .owner-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .owner-kpi-card {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 14px;
+      padding: 18px 20px;
+    }
+
+    .owner-kpi-label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #64748B;
+      margin-bottom: 6px;
+    }
+
+    .owner-kpi-value {
+      font-family: 'Space Grotesk', 'Inter', sans-serif !important;
+      font-size: 24px;
+      font-weight: 700;
+      color: #0F172A;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .owner-panel {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 16px;
+      padding: 22px 24px;
+    }
+
+    .owner-panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .owner-panel-head h2 {
+      font-family: 'Space Grotesk', 'Inter', sans-serif !important;
+      font-size: 17px;
+      font-weight: 700;
+      color: #0F172A;
+      margin: 0;
+    }
+
+    .owner-panel-head p {
+      font-size: 13px;
+      color: #64748B;
+      margin: 2px 0 0;
+    }
+
+    .owner-roles-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .owner-role-card {
+      border: 1px solid #E2E8F0;
+      border-left: 4px solid #DC2626;
+      border-radius: 12px;
+      padding: 16px 18px;
+      background: #FFFDFD;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .owner-role-card.is-owner {
+      border-left-color: #0F6E56;
+      background: #F9FCFB;
+    }
+
+    .owner-role-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .owner-role-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #0F172A;
+    }
+
+    .owner-role-code {
+      font-family: 'JetBrains Mono', monospace !important;
+      font-size: 11px;
+      color: #64748B;
+      margin-top: 2px;
+    }
+
+    .owner-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: #E1F5EE;
+      color: #04342C;
+      white-space: nowrap;
+    }
+
+    .owner-badge-inactive {
+      background: #FEF2F2;
+      color: #991B1B;
+    }
+
+    .owner-rule-list {
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .owner-rule-list li {
+      font-size: 13px;
+      color: #334155;
+      line-height: 1.45;
+    }
+
+    .owner-role-count {
+      margin-top: auto;
+      padding-top: 8px;
+      border-top: 1px solid #E2E8F0;
+      font-size: 12px;
+      font-weight: 600;
+      color: #0F6E56;
+    }
+
+    .owner-form-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .owner-input,
+    .owner-select {
+      height: 38px;
+      padding: 0 11px;
+      border: 1px solid #CBD5E1;
+      border-radius: 8px;
+      font-size: 13.5px;
+      color: #0F172A;
+      background: #FFFFFF;
+      width: 100%;
+    }
+
+    .owner-select-sm {
+      height: 32px;
+      padding: 0 8px;
+      font-size: 12.5px;
+      width: auto;
+    }
+
+    .owner-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      height: 38px;
+      padding: 0 14px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+
+    .owner-btn-primary {
+      background: #0F6E56;
+      color: #FFFFFF;
+    }
+
+    .owner-btn-primary:hover {
+      background: #04342C;
+    }
+
+    .owner-btn-outline {
+      background: #FFFFFF;
+      border-color: #CBD5E1;
+      color: #334155;
+    }
+
+    .owner-btn-outline:hover {
+      border-color: #0F6E56;
+      color: #04342C;
+    }
+
+    .owner-btn-sm {
+      height: 32px;
+      padding: 0 11px;
+      font-size: 12px;
+      border-radius: 7px;
+    }
+
+    .owner-table-wrap {
+      overflow-x: auto;
+    }
+
+    .owner-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .owner-table th {
+      text-align: left;
+      padding: 10px 12px;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #64748B;
+      border-bottom: 1px solid #E2E8F0;
+      background: #F8FAFC;
+    }
+
+    .owner-table td {
+      padding: 12px;
+      border-bottom: 1px solid #F1F5F9;
+      font-size: 13.5px;
+      color: #334155;
+      vertical-align: middle;
+    }
+
+    .owner-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    @media (max-width: 1024px) {
+      .owner-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .owner-roles-grid,
+      .owner-form-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 860px) {
+      .owner-shell {
+        grid-template-columns: 1fr;
+      }
+
+      .owner-sidebar {
+        position: static;
+        height: auto;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .owner-kpi-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .owner-content {
+        padding: 16px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="owner-shell">
+    <!-- Dedicated Business Owner Sidebar (Independent of Retail Sidebar) -->
+    <aside class="owner-sidebar" aria-label="Business Owner Navigation">
+      <div>
+        <a href="{% url 'businesses:owner_dashboard' %}?tab=overview" class="owner-brand">
+          <div class="owner-brand-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M13 2L3 14H12L11 22L21 10H12L13 2Z" fill="#E1F5EE" stroke="#E1F5EE" stroke-width="1.5"
+                stroke-linejoin="round" />
+            </svg>
+          </div>
+          <div>
+            <div class="owner-brand-title">{{ business.name }}</div>
+            <div class="owner-brand-sub">Business Owner Control</div>
+          </div>
+        </a>
+
+        <nav class="owner-nav-group">
+          <div class="owner-nav-label">Owner Workspace</div>
+
+          <a href="{% url 'businesses:owner_dashboard' %}?tab=overview"
+            class="owner-nav-link {% if active_tab == 'overview' %}active{% endif %}">
+            <span class="owner-nav-link-inner">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="7" height="7"></rect>
+                <rect x="14" y="3" width="7" height="7"></rect>
+                <rect x="14" y="14" width="7" height="7"></rect>
+                <rect x="3" y="14" width="7" height="7"></rect>
+              </svg>
+              <span>Overview</span>
+            </span>
+          </a>
+
+          <a href="{% url 'businesses:owner_dashboard' %}?tab=rules"
+            class="owner-nav-link {% if active_tab == 'rules' %}active{% endif %}">
+            <span class="owner-nav-link-inner">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+              <span>Role Guardrails</span>
+            </span>
+          </a>
+
+          <a href="{% url 'businesses:owner_dashboard' %}?tab=team"
+            class="owner-nav-link {% if active_tab == 'team' %}active{% endif %}">
+            <span class="owner-nav-link-inner">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+              </svg>
+              <span>Team &amp; Roles</span>
+            </span>
+            <span class="owner-nav-count">{{ team_count }}</span>
+          </a>
+
+        <a href="{% url 'businesses:owner_dashboard' %}?tab=branches" class="owner-nav-link {% if active_tab == 'branches' %}active{% endif %}">
+          <span class="owner-nav-link-inner">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="19" y1="12" x2="5" y2="12"></line>
+              <polyline points="12 19 5 12 12 5"></polyline>
+            </svg>
+            <span>Main (Back to Dashboard)</span>
+          </span>
+        </a>
+
+        <a href="{% url 'businesses:owner_dashboard' %}?tab=settings" class="owner-nav-link {% if active_tab == 'settings' %}active{% endif %}">
+          <span class="owner-nav-link-inner">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+            <span>Sign Out</span>
+          </span>
+        </a>
+      </div>
+    </aside>
+
+    <div class="owner-sidebar-footer">
+      <a href="{% url 'dashboard' %}" class="owner-nav-link" style="background:rgba(225,245,238,0.14); color:#FFFFFF; font-weight:600;">
+        <span class="owner-nav-link-inner">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+          <span>Main (Back to Dashboard)</span>
+        </span>
+      </a>
+      <a href="{% url 'accounts:logout' %}" class="owner-nav-link">
+        <span class="owner-nav-link-inner">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+          <span>Sign Out</span>
+        </span>
+      </a>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="owner-main">
+    <header class="owner-topbar">
+      <div>
+        <h1>
+          {% if active_tab == 'rules' %}Role Guardrails (Non-Breachable Rules)
+          {% elif active_tab == 'team' %}Team &amp; Role Management
+          {% elif active_tab == 'branches' %}Branches Management
+          {% elif active_tab == 'settings' %}Workspace Settings
+          {% else %}Business Owner Overview{% endif %}
+        </h1>
+        <p>{{ business.name }} &bull; Business Owner Governance</p>
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <a href="{% url 'dashboard' %}" class="owner-btn owner-btn-outline owner-btn-sm">Main &bull; Back to Dashboard</a>
+        <div class="owner-pill">
+          <span>{{ request.user.get_full_name|default:request.user.email }}</span>
+          <span class="owner-badge">OWNER</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <a href="{% url 'dashboard' %}" class="owner-btn owner-btn-outline owner-btn-sm">Main &bull; Back to
+            Dashboard</a>
+          <div class="owner-pill">
+            <span>{{ request.user.get_full_name|default:request.user.email }}</span>
+            <span class="owner-badge">OWNER</span>
+          </div>
+        </div>
+      </header>
+
+      <div class="owner-content">
+        {% if messages %}
+        {% for message in messages %}
+        <div
+          class="owner-alert {% if message.tags == 'error' %}owner-alert-error{% else %}owner-alert-success{% endif %}">
+          {{ message }}
+        </div>
+        {% endfor %}
+        {% endif %}
+
+        {% if active_tab == 'overview' %}
+        <section class="owner-kpi-grid">
+          <div class="owner-kpi-card">
+            <div class="owner-kpi-label">Today's Sales</div>
+            <div class="owner-kpi-value">KES {{ today_sales|floatformat:0|intcomma }}</div>
+          </div>
+          <div class="owner-kpi-card">
+            <div class="owner-kpi-label">Today's Expenses</div>
+            <div class="owner-kpi-value">KES {{ today_expenses|floatformat:0|intcomma }}</div>
+          </div>
+          <div class="owner-kpi-card">
+            <div class="owner-kpi-label">Active Branches</div>
+            <div class="owner-kpi-value">{{ branches_count }}</div>
+          </div>
+          <div class="owner-kpi-card">
+            <div class="owner-kpi-label">Team Members</div>
+            <div class="owner-kpi-value">{{ team_count }}</div>
+          </div>
+        </section>
+        {% endif %}
+
+        {% if active_tab == 'rules' %}
+        <section class="owner-panel">
+          <div class="owner-panel-head">
+            <div>
+              <h2>Role Guardrails — Rules Not to Breach</h2>
+              <p>Strict operational boundaries enforced across each workspace role</p>
+            </div>
+          </div>
+
+          <div class="owner-roles-grid">
+            {% for role in roles_matrix %}
+            <article class="owner-role-card {% if role.scope_type == 'owner' %}is-owner{% endif %}">
+              <div class="owner-role-top">
+                <div>
+                  <div class="owner-role-title">{{ role.name }}</div>
+                  <div class="owner-role-code">{{ role.code }}</div>
+                </div>
+                <span class="owner-badge">{{ role.scope }}</span>
+              </div>
+              <ul class="owner-rule-list">
+                {% for rule in role.breach_rules %}
+                <li>{{ rule }}</li>
+                {% endfor %}
+              </ul>
+              <div class="owner-role-count">{{ role.count }} member{{ role.count|pluralize }}</div>
+            </article>
+            {% endfor %}
+          </div>
+        </section>
+        {% endif %}
+
+        {% if active_tab == 'overview' or active_tab == 'team' %}
+        <section class="owner-panel">
+          <div class="owner-panel-head">
+            <div>
+              <h2>Create Team Member</h2>
+              <p>Assigned users keep their defined role (Manager, Staff Member, or Accountant) on sign-in</p>
+            </div>
+          </div>
+
+          <form method="POST" action="{% url 'businesses:owner_dashboard' %}?tab={{ active_tab }}">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create_team_member">
+            <div class="owner-form-grid">
+              <input type="text" name="first_name" class="owner-input" placeholder="First name" required>
+              <input type="text" name="last_name" class="owner-input" placeholder="Last name" required>
+              <input type="email" name="email" class="owner-input" placeholder="Email address" required>
+              <input type="tel" name="phone_number" class="owner-input" placeholder="Phone number (optional)">
+              <input type="password" name="password" class="owner-input" placeholder="Password (min 8 chars)"
+                minlength="8" required>
+              <select name="role" class="owner-select" aria-label="Team member role">
+                {% for code, label in team_role_choices %}
+                <option value="{{ code }}">{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div style="margin-top:14px;">
+              <button type="submit" class="owner-btn owner-btn-primary">Create Team Member</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="owner-panel">
+          <div class="owner-panel-head">
+            <div>
+              <h2>Business Team &amp; Role Assignments</h2>
+              <p>Manage team roles and account activation</p>
+            </div>
+          </div>
+
+          <div class="owner-table-wrap">
+            <table class="owner-table">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for member in team_members %}
+                <tr>
+                  <td><strong>{{ member.get_full_name|default:member.email }}</strong></td>
+                  <td>{{ member.email }}</td>
+                  <td>
+                    {% if member.id == request.user.id %}
+                    <span class="owner-badge">{{ member.get_role_display }}</span>
+                    {% else %}
+                    <form method="POST" action="{% url 'businesses:owner_dashboard' %}?tab={{ active_tab }}"
+                      class="owner-inline">
+                      {% csrf_token %}
+                      <input type="hidden" name="action" value="update_team_role">
+                      <input type="hidden" name="user_id" value="{{ member.id }}">
+                      <select name="role" class="owner-select owner-select-sm" aria-label="Role for {{ member.email }}">
+                        {% for code, label in team_role_choices %}
+                        <option value="{{ code }}" {% if member.role == code %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                      </select>
+                      <button type="submit" class="owner-btn owner-btn-outline owner-btn-sm">Save</button>
+                    </form>
+                    {% endif %}
+                  </td>
+                  <td>
+                    {% if member.is_active %}
+                    <span class="owner-badge">Active</span>
+                    {% else %}
+                    <span class="owner-badge owner-badge-inactive">Deactivated</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    {% if member.id != request.user.id %}
+                    <form method="POST" action="{% url 'businesses:owner_dashboard' %}?tab={{ active_tab }}"
+                      class="owner-inline">
+                      {% csrf_token %}
+                      <input type="hidden" name="action" value="toggle_team_active">
+                      <input type="hidden" name="user_id" value="{{ member.id }}">
+                      <button type="submit" class="owner-btn owner-btn-outline owner-btn-sm">
+                        {% if member.is_active %}Deactivate{% else %}Activate{% endif %}
+                      </button>
+                    </form>
+                    {% else %}
+                    <span style="color:#64748B;">Owner</span>
+                    {% endif %}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        {% endif %}
+      </div>
+
+      {% if active_tab == 'branches' %}
+        <section class="owner-panel">
+          <div class="owner-panel-head">
+            <div>
+              <h2>Add Business Branch</h2>
+              <p>Create additional shop locations under {{ business.name }}</p>
+            </div>
+          </div>
+          <form method="POST" action="{% url 'businesses:owner_dashboard' %}?tab=branches">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create_branch">
+            <div class="owner-form-grid">
+              <input type="text" name="branch_name" class="owner-input" placeholder="Branch name (e.g., Westlands)" required>
+              <input type="text" name="branch_city" class="owner-input" placeholder="City / Town">
+              <input type="tel" name="branch_phone" class="owner-input" placeholder="Phone number">
+              <input type="text" name="branch_address" class="owner-input" placeholder="Street address" style="grid-column: span 2;">
+              <button type="submit" class="owner-btn owner-btn-primary">Add Branch</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="owner-panel">
+          <div class="owner-panel-head">
+            <div>
+              <h2>Active Branches</h2>
+              <p>Locations configured for your business workspace</p>
+            </div>
+          </div>
+          <div class="owner-table-wrap">
+            <table class="owner-table">
+              <thead>
+                <tr>
+                  <th>Branch Name</th>
+                  <th>City</th>
+                  <th>Phone</th>
+                  <th>Type</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for branch in branches %}
+                  <tr>
+                    <td><strong>{{ branch.name }}</strong></td>
+                    <td>{{ branch.city|default:"-" }}</td>
+                    <td>{{ branch.phone_number|default:"-" }}</td>
+                    <td>
+                      {% if branch.is_main %}
+                        <span class="owner-badge">Main Branch</span>
+                      {% else %}
+                        <span class="owner-badge" style="background:#F1F5F9; color:#334155;">Branch</span>
+                      {% endif %}
+                    </td>
+                    <td>
+                      {% if not branch.is_main %}
+                        <form method="POST" action="{% url 'businesses:owner_dashboard' %}?tab=branches" class="owner-inline">
+                          {% csrf_token %}
+                          <input type="hidden" name="action" value="delete_branch">
+                          <input type="hidden" name="branch_id" value="{{ branch.id }}">
+                          <button type="submit" class="owner-btn owner-btn-outline owner-btn-sm">Delete</button>
+                        </form>
+                      {% else %}
+                        <span style="color:#64748B;">Protected</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% empty %}
+                  <tr>
+                    <td colspan="5" style="text-align:center; color:#64748B; padding:20px;">No branches created yet.</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
+
+      {% if active_tab == 'settings' %}
+        <section class="owner-panel">
+          <div class="owner-panel-head">
+            <div>
+              <h2>Business Profile &amp; Workspace Settings</h2>
+              <p>Update your business details, currency, and tax registration</p>
+            </div>
+          </div>
+          <form method="POST" action="{% url 'businesses:owner_dashboard' %}?tab=settings">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="save_workspace_settings">
+            <div class="owner-form-grid">
+              <input type="text" name="name" class="owner-input" value="{{ business.name }}" placeholder="Business name" required>
+              <input type="email" name="email" class="owner-input" value="{{ business.email }}" placeholder="Business email">
+              <input type="tel" name="phone_number" class="owner-input" value="{{ business.phone_number }}" placeholder="Business phone">
+              <input type="text" name="city" class="owner-input" value="{{ business.city }}" placeholder="City">
+              <input type="text" name="county" class="owner-input" value="{{ business.county }}" placeholder="County">
+              <input type="text" name="tax_id" class="owner-input" value="{{ business.tax_id }}" placeholder="KRA PIN / Tax ID">
+              <input type="text" name="currency" class="owner-input" value="{{ business.currency }}" placeholder="Currency (e.g. KES)">
+              <input type="text" name="address" class="owner-input" value="{{ business.address }}" placeholder="Business address" style="grid-column: span 2;">
+            </div>
+            <div style="margin-top:14px;">
+              <button type="submit" class="owner-btn owner-btn-primary">Save Workspace Settings</button>
+            </div>
+          </form>
+        </section>
+      {% endif %}
+    </div>
+  </div>
+</body>
+
+</html>

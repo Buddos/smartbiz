@@ -1,5 +1,7 @@
 import os
 import shutil
+import socket
+import sys
 import urllib.parse
 from pathlib import Path
 
@@ -61,8 +63,10 @@ INSTALLED_APPS = [
     "reports.apps.ReportsConfig",
     "retail.apps.RetailConfig",
     "realtime.apps.RealtimeConfig",
-    'django_extensions',
 ]
+
+if __import__("importlib.util").util.find_spec("django_extensions") is not None:
+    INSTALLED_APPS.append("django_extensions")
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -120,25 +124,68 @@ WEBSOCKET_ALLOWED_ORIGINS = [
     if origin.strip()
 ]
 
-database_url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
+database_url = (os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or "").strip()
+if database_url.startswith("DATABASE_URL="):
+    database_url = database_url[len("DATABASE_URL="):].strip()
 
-if database_url:
-    url = urllib.parse.urlparse(database_url)
-    query_params = urllib.parse.parse_qs(url.query)
+use_sqlite_override = os.environ.get("USE_SQLITE", "").lower() in ("true", "1", "t")
+running_tests = len(sys.argv) > 1 and sys.argv[1] == "test"
+
+if database_url and not use_sqlite_override and not running_tests:
+    # Handle unescaped '@' in passwords by splitting authority on the last '@'
+    scheme, _, rest = database_url.partition("://")
+    authority, _, path_and_query = rest.partition("/")
+    if "@" in authority:
+        userinfo, hostport = authority.rsplit("@", 1)
+        user_part, _, pass_part = userinfo.partition(":")
+        db_user = urllib.parse.unquote(user_part)
+        db_password = urllib.parse.unquote(pass_part)
+        host, _, port_str = hostport.partition(":")
+    else:
+        url = urllib.parse.urlparse(database_url)
+        db_user = url.username or ""
+        db_password = url.password or ""
+        host = url.hostname or ""
+        port_str = str(url.port or 5432)
+
+    path_part, _, query_str = path_and_query.partition("?")
+    query_params = urllib.parse.parse_qs(query_str)
     options = {}
     if "sslmode" in query_params:
         options["sslmode"] = query_params["sslmode"][0]
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": url.path.lstrip("/"),
-            "USER": url.username or "",
-            "PASSWORD": url.password or "",
-            "HOST": url.hostname or "",
-            "PORT": str(url.port or 5432),
-            "OPTIONS": options,
+    elif "supabase." in host:
+        options["sslmode"] = "require"
+
+    port = int(port_str) if port_str else 5432
+    use_postgres = True
+    if DEBUG and not os.environ.get("VERCEL"):
+        try:
+            socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError:
+            use_postgres = False
+
+    if use_postgres:
+        DATABASES = {
+            "default": {
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": path_part.lstrip("/") or "postgres",
+                "USER": db_user,
+                "PASSWORD": db_password,
+                "HOST": host,
+                "PORT": str(port),
+                "CONN_MAX_AGE": 60,
+                "CONN_HEALTH_CHECKS": True,
+                "DISABLE_SERVER_SIDE_CURSORS": port == 6543,
+                "OPTIONS": options,
+            }
         }
-    }
+    else:
+        DATABASES = {
+            "default": {
+                "ENGINE": "django.db.backends.sqlite3",
+                "NAME": BASE_DIR / "db.sqlite3",
+            }
+        }
 else:
     # SQLite configuration:
     # On Vercel serverless functions, the deployment directory (/var/task) is read-only.

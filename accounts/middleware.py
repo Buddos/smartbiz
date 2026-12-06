@@ -1,31 +1,37 @@
+from django.core.cache import cache
 from django.utils import timezone
-from django.shortcuts import redirect
-from django.urls import reverse
 from .models import UserActivity, UserSession
+
+_SKIP_PREFIXES = ('/static/', '/media/', '/favicon.ico')
+
 
 class BusinessMiddleware:
     """Middleware to set current business in request."""
-    
+
     def __init__(self, get_response):
         self.get_response = get_response
-    
+
     def __call__(self, request):
+        if any(request.path.startswith(p) for p in _SKIP_PREFIXES):
+            return self.get_response(request)
+
         if request.user.is_authenticated:
-            # Set business in request
-            if hasattr(request.user, 'business'):
-                request.current_business = request.user.business
-            else:
-                request.current_business = None
-            
-            # Update last activity
-            UserSession.objects.filter(
-                user=request.user,
-                session_key=request.session.session_key,
-                is_active=True
-            ).update(last_activity=timezone.now())
-        
-        response = self.get_response(request)
-        return response
+            request.current_business = getattr(request.user, 'business', None)
+
+            session_key = request.session.session_key
+            if session_key:
+                cache_key = f'user_session_ping:{session_key}'
+                if not cache.get(cache_key):
+                    UserSession.objects.filter(
+                        user=request.user,
+                        session_key=session_key,
+                        is_active=True,
+                    ).update(last_activity=timezone.now())
+                    cache.set(cache_key, 1, 120)
+        else:
+            request.current_business = None
+
+        return self.get_response(request)
 
 class AuditLogMiddleware:
     """Middleware to log user actions."""

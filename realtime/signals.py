@@ -62,6 +62,7 @@ def _connect_model(model, resource):
 
 def connect_realtime_signals():
     from accounts.models import User
+    from ai_engine.models import AIInsight, AIRecommendation, ForecastResult
     from businesses.models import BusinessSettings
     from customers.models import Customer, CustomerFeedback
     from expenses.models import Expense, ExpenseCategory, RecurringExpense
@@ -76,6 +77,9 @@ def connect_realtime_signals():
 
     resources = (
         (User, "team"),
+        (AIInsight, "ai_insights"),
+        (AIRecommendation, "ai_recommendations"),
+        (ForecastResult, "ai_forecasts"),
         (BusinessSettings, "business_settings"),
         (Category, "menu"),
         (Product, "menu"),

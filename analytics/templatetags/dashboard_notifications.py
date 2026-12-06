@@ -1,4 +1,5 @@
 from django import template
+from django.core.cache import cache
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
@@ -28,23 +29,36 @@ def dashboard_notifications(context):
         user.role in {"OWNER", "MANAGER"} and user.has_permission("manage_inventory")
     )
     can_view_ai_insights = user.is_superuser or user.role in {"OWNER", "MANAGER", "ACCOUNTANT"}
-    unread_insights = BusinessInsight.objects.filter(
-        business=business,
-        is_read=False,
-        is_dismissed=False,
-    ) if user.role in {"OWNER", "MANAGER"} or user.is_superuser else BusinessInsight.objects.none()
-    ai_insights = AIInsight.objects.filter(
+
+    cache_key = f"dash_notif:{business.id}:{user.role}:{int(user.is_superuser)}"
+    cached_payload = cache.get(cache_key)
+    if cached_payload is not None:
+        return cached_payload
+
+    unread_insights = list(
+        BusinessInsight.objects.filter(
+            business=business,
+            is_read=False,
+            is_dismissed=False,
+        ).order_by("-generated_at")
+    ) if (user.role in {"OWNER", "MANAGER"} or user.is_superuser) else []
+
+    ai_qs = AIInsight.objects.filter(
         business=business,
         status="active",
     ).filter(
         Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now())
     ) if can_view_ai_insights else AIInsight.objects.none()
-    if user.role == "ACCOUNTANT":
-        ai_insights = ai_insights.filter(insight_type__in={"SALES", "EXPENSE"})
-    active_alerts = (
+    if user.role == "ACCOUNTANT" and can_view_ai_insights:
+        ai_qs = ai_qs.filter(insight_type__in={"SALES", "EXPENSE"})
+    ai_insights = list(ai_qs.order_by("-created_at")) if can_view_ai_insights else []
+
+    active_alerts = list(
         InventoryAlert.objects.filter(business=business, status="ACTIVE")
-        if can_view_inventory_alerts else InventoryAlert.objects.none()
-    )
+        .select_related("product")
+        .order_by("-created_at")
+    ) if can_view_inventory_alerts else []
+
     insight_url = f"{reverse('ai_engine:home')}#insights" if can_view_ai_insights else None
     alert_url = reverse("inventory:alerts") if can_view_inventory_alerts else None
     items = [
@@ -55,7 +69,7 @@ def dashboard_notifications(context):
             "icon": "fa-lightbulb",
             "url": insight_url,
         }
-        for insight in unread_insights.order_by("-generated_at")
+        for insight in unread_insights
     ]
     items.extend(
         {
@@ -70,7 +84,7 @@ def dashboard_notifications(context):
             "icon": "fa-lightbulb",
             "url": insight_url,
         }
-        for insight in ai_insights.order_by("-created_at")
+        for insight in ai_insights
     )
     items.extend(
         {
@@ -80,13 +94,15 @@ def dashboard_notifications(context):
             "icon": "fa-triangle-exclamation",
             "url": alert_url,
         }
-        for alert in active_alerts.select_related("product").order_by("-created_at")
+        for alert in active_alerts
     )
     items.sort(key=lambda item: item["timestamp"], reverse=True)
 
-    return {
+    payload = {
         "items": items,
-        "unread_count": unread_insights.count() + ai_insights.count() + active_alerts.count(),
+        "unread_count": len(unread_insights) + len(ai_insights) + len(active_alerts),
         "can_view_inventory_alerts": can_view_inventory_alerts,
         "can_view_ai_insights": can_view_ai_insights,
     }
+    cache.set(cache_key, payload, 45)
+    return payload

@@ -3,11 +3,13 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
+from accounts.platform_admin_views import platform_admin_dashboard_view
 from retail.views import retail_dashboard_view
 from smartbiz.views import home, onboarding, privacy_policy, terms_conditions
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("platform-admin/", platform_admin_dashboard_view, name="platform_admin_dashboard"),
     path("", home, name="home"),
     path("onboarding/", onboarding, name="onboarding"),
     path("privacy-policy/", privacy_policy, name="privacy_policy"),

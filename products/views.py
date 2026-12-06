@@ -3,6 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.http import HttpResponse, JsonResponse
+from django.urls import reverse
 from django.db import models
 from django.db.models import F, Q, Sum
 from django.views.decorators.http import require_POST
@@ -700,6 +701,88 @@ def get_product_by_barcode(request):
     except Product.DoesNotExist:
         return JsonResponse({'error': 'Product not found'}, status=404)
 
+
+@login_required
+@business_required
+@permission_required('manage_products')
+def api_quick_create_by_barcode(request):
+    """Create a product directly from a scanned barcode in real time."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    barcode = request.POST.get('barcode', '').strip()
+    name = request.POST.get('name', '').strip()
+    if not barcode:
+        return JsonResponse({'error': 'Barcode is required.'}, status=400)
+    if not name:
+        return JsonResponse({'error': 'Product name is required.'}, status=400)
+
+    existing = Product.objects.filter(
+        business=request.user.business,
+        barcode=barcode,
+    ).first()
+    if existing:
+        return JsonResponse({
+            'error': f'Barcode already belongs to {existing.name}.',
+            'product': {
+                'id': str(existing.id),
+                'name': existing.name,
+                'selling_price': float(existing.selling_price),
+                'current_stock': existing.current_stock,
+                'detail_url': reverse('products:detail', kwargs={'product_id': existing.id}),
+            },
+        }, status=409)
+
+    try:
+        selling_price = Decimal(request.POST.get('selling_price') or '0')
+        purchase_price = Decimal(request.POST.get('purchase_price') or '0')
+        current_stock = int(request.POST.get('current_stock') or '0')
+    except (ValueError, TypeError, ArithmeticError):
+        return JsonResponse({'error': 'Enter valid numbers for price and stock.'}, status=400)
+
+    if selling_price < 0 or purchase_price < 0 or current_stock < 0:
+        return JsonResponse({'error': 'Prices and stock cannot be negative.'}, status=400)
+
+    category = None
+    category_id = request.POST.get('category_id', '').strip()
+    if category_id:
+        category = Category.objects.filter(
+            id=category_id,
+            business=request.user.business,
+        ).first()
+
+    base_sku = f"BC-{barcode[-8:]}" if len(barcode) >= 4 else f"BC-{barcode}"
+    sku = base_sku
+    suffix = 1
+    while Product.objects.filter(business=request.user.business, sku=sku).exists():
+        sku = f"{base_sku}-{suffix}"
+        suffix += 1
+
+    product = Product.objects.create(
+        business=request.user.business,
+        category=category,
+        name=name,
+        sku=sku,
+        barcode=barcode,
+        purchase_price=purchase_price,
+        selling_price=selling_price,
+        current_stock=current_stock,
+        is_active=True,
+        status='ACTIVE',
+        created_by=request.user,
+    )
+    return JsonResponse({
+        'id': str(product.id),
+        'name': product.name,
+        'sku': product.sku,
+        'barcode': product.barcode,
+        'category_name': product.category.name if product.category else 'Uncategorized',
+        'selling_price': float(product.selling_price),
+        'current_stock': product.current_stock,
+        'detail_url': reverse('products:detail', kwargs={'product_id': product.id}),
+        'update_url': reverse('products:update', kwargs={'product_id': product.id}),
+    }, status=201)
+
 @login_required
 @business_required
 @permission_required('manage_products')
@@ -736,3 +819,85 @@ def update_stock(request):
         })
     except Product.DoesNotExist:
         return JsonResponse({'error': 'Product not found'}, status=404)
+
+
+@login_required
+@business_required
+@permission_required('manage_products')
+def api_quick_create_by_barcode(request):
+    """Create a product directly from a scanned barcode in real time."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    barcode = request.POST.get('barcode', '').strip()
+    name = request.POST.get('name', '').strip()
+    if not barcode:
+        return JsonResponse({'error': 'Barcode is required.'}, status=400)
+    if not name:
+        return JsonResponse({'error': 'Product name is required.'}, status=400)
+
+    existing = Product.objects.filter(
+        business=request.user.business,
+        barcode=barcode,
+    ).first()
+    if existing:
+        return JsonResponse({
+            'error': f'Barcode already belongs to {existing.name}.',
+            'product': {
+                'id': str(existing.id),
+                'name': existing.name,
+                'selling_price': float(existing.selling_price),
+                'current_stock': existing.current_stock,
+                'detail_url': reverse('products:detail', kwargs={'product_id': existing.id}),
+            },
+        }, status=409)
+
+    try:
+        selling_price = Decimal(request.POST.get('selling_price') or '0')
+        purchase_price = Decimal(request.POST.get('purchase_price') or '0')
+        current_stock = int(request.POST.get('current_stock') or '0')
+    except (ValueError, TypeError, ArithmeticError):
+        return JsonResponse({'error': 'Enter valid numbers for price and stock.'}, status=400)
+
+    if selling_price < 0 or purchase_price < 0 or current_stock < 0:
+        return JsonResponse({'error': 'Prices and stock cannot be negative.'}, status=400)
+
+    category = None
+    category_id = request.POST.get('category_id', '').strip()
+    if category_id:
+        category = Category.objects.filter(
+            id=category_id,
+            business=request.user.business,
+        ).first()
+
+    base_sku = f"BC-{barcode[-8:]}" if len(barcode) >= 4 else f"BC-{barcode}"
+    sku = base_sku
+    suffix = 1
+    while Product.objects.filter(business=request.user.business, sku=sku).exists():
+        sku = f"{base_sku}-{suffix}"
+        suffix += 1
+
+    product = Product.objects.create(
+        business=request.user.business,
+        category=category,
+        name=name,
+        sku=sku,
+        barcode=barcode,
+        purchase_price=purchase_price,
+        selling_price=selling_price,
+        current_stock=current_stock,
+        is_active=True,
+        status='ACTIVE',
+        created_by=request.user,
+    )
+    return JsonResponse({
+        'id': str(product.id),
+        'name': product.name,
+        'sku': product.sku,
+        'barcode': product.barcode,
+        'category_name': product.category.name if product.category else 'Uncategorized',
+        'selling_price': float(product.selling_price),
+        'current_stock': product.current_stock,
+        'detail_url': reverse('products:detail', kwargs={'product_id': product.id}),
+        'update_url': reverse('products:update', kwargs={'product_id': product.id}),
+    }, status=201)

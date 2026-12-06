@@ -37,8 +37,18 @@ def registration_view(request):
             user.is_active = True
             user.is_email_verified = True
             user.save(update_fields=['is_active', 'is_email_verified'])
-            messages.success(request, 'Registration successful. You can now sign in.')
-            return redirect('accounts:login')
+            login(request, user)
+            if not request.session.session_key:
+                request.session.save()
+            UserSession.objects.create(
+                user=user,
+                session_key=request.session.session_key,
+                ip_address=request.META.get('REMOTE_ADDR'),
+                user_agent=request.META.get('HTTP_USER_AGENT', ''),
+                expires_at=timezone.now() + timezone.timedelta(days=1),
+            )
+            messages.success(request, 'Account created! Now let us set up your shop.')
+            return redirect('businesses:setup')
     else:
         form = UserRegistrationForm()
     
@@ -48,7 +58,7 @@ def login_view(request):
     """Handle user login."""
     if request.user.is_authenticated:
         if request.user.is_superuser or request.user.role in {'SUPER_ADMIN', 'ADMIN'}:
-            return redirect('admin:index')
+            return redirect('platform_admin_dashboard')
         return redirect('dashboard')
     
     if request.method == 'POST':
@@ -90,7 +100,9 @@ def login_view(request):
                     if next_url:
                         return redirect(next_url)
                     if user.is_superuser or user.role in {'SUPER_ADMIN', 'ADMIN'}:
-                        return redirect('admin:index')
+                        return redirect('platform_admin_dashboard')
+                    if not user.business:
+                        return redirect('businesses:setup')
                     return redirect('dashboard')
                 else:
                     messages.error(request, 'Your account has been deactivated.')

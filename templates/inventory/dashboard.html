@@ -9,9 +9,14 @@
 </style>
 {% endblock %}
 {% block page %}
-<div class="mb-5 flex items-center justify-between">
+<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
   <div><p class="retail-eyebrow">Inventory</p><h1 class="text-2xl font-bold">Stock control</h1></div>
-  <a class="btn-outline" href="{% url 'inventory:export' %}"><i class="fas fa-file-export mr-2"></i>Export</a>
+  <div class="flex items-center gap-2">
+    {% if can_adjust %}
+    <a class="btn-primary" href="{% url 'inventory:adjustment' %}"><i class="fas fa-boxes-stacked mr-2"></i>Add stock</a>
+    {% endif %}
+    <a class="btn-outline" href="{% url 'inventory:export' %}"><i class="fas fa-file-export mr-2"></i>Export</a>
+  </div>
 </div>
 
 <section class="inventory-summary grid gap-3 mb-5">

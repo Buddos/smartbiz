@@ -31,5 +31,6 @@ urlpatterns = [
     
     # API Endpoints
     path('api/barcode/', views.get_product_by_barcode, name='api_barcode'),
+    path('api/quick-create/', views.api_quick_create_by_barcode, name='api_quick_create'),
     path('api/update-stock/', views.update_stock, name='api_update_stock'),
 ]

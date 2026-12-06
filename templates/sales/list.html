@@ -1,123 +1,447 @@
 {% extends 'layouts/app.html' %}
+{% load humanize %}
+{% block title %}Sales | {{ user.business.name }}{% endblock %}
 {% block extra_css %}
 <style>
-  .sales-summary { grid-template-columns:repeat(5,minmax(0,1fr)); }
-  .sales-tab.active { border-color:#0f6e56; color:#0f6e56; background:#effaf6; }
-  @media (max-width:1024px) { .sales-summary { grid-template-columns:repeat(3,minmax(0,1fr)); } }
-  @media (max-width:640px) { .sales-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } .sales-desktop { display:none; } }
-  @media (min-width:641px) { .sales-mobile { display:none; } }
+  .sales-page,
+  .sales-page * {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  }
+
+  .sales-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 22px;
+  }
+
+  .sales-eyebrow {
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #0F6E56;
+    margin: 0 0 4px;
+  }
+
+  .sales-header h1 {
+    font-size: 24px !important;
+    font-weight: 700 !important;
+    color: #0F172A;
+    margin: 0;
+    letter-spacing: -0.02em;
+  }
+
+  .sales-header p.sales-sub {
+    font-size: 13.5px !important;
+    font-weight: 400 !important;
+    color: #64748B;
+    margin: 4px 0 0;
+  }
+
+  .sales-summary {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  .sales-kpi-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 16px 18px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+  }
+
+  .sales-kpi-label {
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    color: #64748B;
+    display: block;
+    margin-bottom: 6px;
+  }
+
+  .sales-kpi-value {
+    font-size: 20px !important;
+    font-weight: 700 !important;
+    color: #0F172A;
+    font-variant-numeric: tabular-nums;
+    display: block;
+  }
+
+  .sales-tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    background: #EEF2F1;
+    padding: 4px;
+    border-radius: 11px;
+    margin-bottom: 16px;
+  }
+
+  .sales-tab {
+    padding: 7px 14px;
+    border-radius: 8px;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: #475569;
+    text-decoration: none;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .sales-tab:hover {
+    color: #0F172A;
+  }
+
+  .sales-tab.active {
+    background: #FFFFFF;
+    color: #04342C;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  }
+
+  .sales-filter-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 16px;
+    margin-bottom: 18px;
+  }
+
+  .sales-filter-card label {
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    color: #475569;
+    display: block;
+    margin-bottom: 4px;
+  }
+
+  .sales-filter-card .input-field {
+    height: 38px;
+    font-size: 13px !important;
+    border-radius: 8px;
+    padding: 0 10px;
+  }
+
+  .sales-table-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+  }
+
+  .sales-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .sales-table th {
+    background: #F8FAFC;
+    padding: 11px 14px;
+    text-align: left;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #64748B;
+    border-bottom: 1px solid #E2E8F0;
+    white-space: nowrap;
+  }
+
+  .sales-table td {
+    padding: 12px 14px;
+    border-bottom: 1px solid #F1F5F9;
+    font-size: 13.5px !important;
+    font-weight: 400 !important;
+    color: #334155;
+    vertical-align: middle;
+  }
+
+  .sales-table tr:hover td {
+    background: #F9FCFB;
+  }
+
+  .sales-invoice-link {
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: #0F6E56;
+    text-decoration: none;
+  }
+
+  .sales-invoice-link:hover {
+    text-decoration: underline;
+  }
+
+  .sales-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    white-space: nowrap;
+  }
+
+  .sales-badge-paid { background: #ECFDF5; color: #065F46; }
+  .sales-badge-warn { background: #FEF3C7; color: #92400E; }
+  .sales-badge-danger { background: #FEF2F2; color: #991B1B; }
+  .sales-badge-neutral { background: #F1F5F9; color: #334155; }
+
+  @media (max-width: 1024px) {
+    .sales-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+
+  @media (max-width: 640px) {
+    .sales-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sales-desktop { display: none; }
+  }
+
+  @media (min-width: 641px) {
+    .sales-mobile { display: none; }
+  }
 </style>
 {% endblock %}
+
 {% block page %}
-<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-5">
-  <h1 class="text-2xl font-bold text-gray-900">Sales</h1>
-  <div class="flex gap-2">
-    {% if not accountant_readonly %}
-    <a class="btn-primary" href="{% url 'sales:create' %}"><i class="fas fa-plus mr-2"></i>New sale</a>
+<div class="sales-page">
+  <header class="sales-header">
+    <div>
+      <p class="sales-eyebrow">Point of Sale &amp; Orders</p>
+      <h1>Sales</h1>
+      <p class="sales-sub">Track invoices, payments, credit balances, and refunds</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      {% if not accountant_readonly %}
+      <a class="retail-button retail-button-primary" href="{% url 'sales:create' %}">
+        <i class="fas fa-plus"></i> Point of Sale
+      </a>
+      {% endif %}
+      <a class="retail-button retail-button-secondary" href="{% url 'retail:cash_drawer' %}">
+        <i class="fas fa-money-bill-transfer"></i> Cash Drawer
+      </a>
+      <a class="retail-button retail-button-secondary" href="{% url 'retail:credit' %}">
+        <i class="fas fa-credit-card"></i> Debts &amp; Credit
+      </a>
+      <a class="retail-button retail-button-secondary" href="{% url 'sales:mpesa_unmatched' %}">
+        <i class="fas fa-mobile-screen-button"></i> Unmatched M-Pesa
+      </a>
+      <a class="retail-button retail-button-secondary" href="{% url 'sales:export' %}?date_from={{ date_from }}&date_to={{ date_to }}&tab={{ tab }}">
+        <i class="fas fa-file-arrow-down"></i> Export
+      </a>
+    </div>
+  </header>
+
+  <section class="sales-summary" aria-label="Sales summary">
+    <div class="sales-kpi-card">
+      <span class="sales-kpi-label">Number of sales</span>
+      <strong class="sales-kpi-value">{{ stats.total_sales|intcomma }}</strong>
+    </div>
+    <div class="sales-kpi-card">
+      <span class="sales-kpi-label">Total sales</span>
+      <strong class="sales-kpi-value">KES {{ stats.total_revenue|floatformat:2|intcomma }}</strong>
+    </div>
+    <div class="sales-kpi-card">
+      <span class="sales-kpi-label">Collected</span>
+      <strong class="sales-kpi-value">KES {{ stats.collected|floatformat:2|intcomma }}</strong>
+    </div>
+    <div class="sales-kpi-card">
+      <span class="sales-kpi-label">Outstanding (credit)</span>
+      <strong class="sales-kpi-value">KES {{ stats.outstanding|floatformat:2|intcomma }}</strong>
+    </div>
+    <div class="sales-kpi-card">
+      <span class="sales-kpi-label">Refunds</span>
+      <strong class="sales-kpi-value">KES {{ stats.refunds|floatformat:2|intcomma }}</strong>
+    </div>
+  </section>
+
+  <nav class="sales-tabs" aria-label="Sales tabs">
+    <a class="sales-tab {% if tab == 'all' %}active{% endif %}" href="?tab=all&period={{ period }}&date_from={{ date_from }}&date_to={{ date_to }}">All</a>
+    <a class="sales-tab {% if tab == 'unpaid' %}active{% endif %}" href="?tab=unpaid&period={{ period }}&date_from={{ date_from }}&date_to={{ date_to }}">Unpaid / Credit</a>
+    <a class="sales-tab {% if tab == 'refunds' %}active{% endif %}" href="?tab=refunds&period={{ period }}&date_from={{ date_from }}&date_to={{ date_to }}">Refunds</a>
+    <a class="sales-tab {% if tab == 'cancelled' %}active{% endif %}" href="?tab=cancelled&period={{ period }}&date_from={{ date_from }}&date_to={{ date_to }}">Cancelled</a>
+  </nav>
+
+  <form method="get" class="sales-filter-card">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <div class="grid gap-3 md:grid-cols-12">
+      <div class="md:col-span-3">
+        <label>Search</label>
+        <input name="search" value="{{ request.GET.search }}" class="input-field w-full" placeholder="Invoice number or customer">
+      </div>
+      <div class="md:col-span-2">
+        <label>Period</label>
+        <select name="period" class="input-field w-full">
+          <option value="month" {% if period == 'month' %}selected{% endif %}>This month</option>
+          <option value="week" {% if period == 'week' %}selected{% endif %}>This week</option>
+          <option value="today" {% if period == 'today' %}selected{% endif %}>Today</option>
+          <option value="custom" {% if period == 'custom' %}selected{% endif %}>Custom</option>
+        </select>
+      </div>
+      <div class="md:col-span-2">
+        <label>From</label>
+        <input type="date" name="date_from" value="{{ date_from }}" class="input-field w-full">
+      </div>
+      <div class="md:col-span-2">
+        <label>To</label>
+        <input type="date" name="date_to" value="{{ date_to }}" class="input-field w-full">
+      </div>
+      <div class="md:col-span-1">
+        <label>Method</label>
+        <select name="payment_method" class="input-field w-full">
+          <option value="">All</option>
+          <option value="CASH" {% if request.GET.payment_method == 'CASH' %}selected{% endif %}>Cash</option>
+          <option value="M-PESA" {% if request.GET.payment_method == 'M-PESA' %}selected{% endif %}>M-Pesa</option>
+          <option value="CARD" {% if request.GET.payment_method == 'CARD' %}selected{% endif %}>Card</option>
+          <option value="BANK" {% if request.GET.payment_method == 'BANK' %}selected{% endif %}>Bank</option>
+          <option value="CREDIT" {% if request.GET.payment_method == 'CREDIT' %}selected{% endif %}>Credit</option>
+        </select>
+      </div>
+      <div class="md:col-span-1">
+        <label>Cashier</label>
+        <select name="cashier" class="input-field w-full">
+          <option value="">All</option>
+          {% for cashier in cashiers %}
+            <option value="{{ cashier.id }}" {% if cashier_filter == cashier.id|stringformat:'s' %}selected{% endif %}>{{ cashier.get_full_name|default:cashier.email }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="md:col-span-1 flex items-end">
+        <button class="retail-button retail-button-primary w-full" style="height:38px;">Apply</button>
+      </div>
+    </div>
+    <div class="mt-3 grid gap-3 md:grid-cols-12">
+      <div class="md:col-span-3">
+        <label>Customer</label>
+        <select name="customer" class="input-field w-full">
+          <option value="">All customers</option>
+          {% for customer in customers %}
+            <option value="{{ customer.id }}" {% if customer_filter == customer.id|stringformat:'s' %}selected{% endif %}>{{ customer.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="md:col-span-3">
+        <label>Status</label>
+        <select name="order_status" class="input-field w-full">
+          <option value="">All status</option>
+          {% for value,label in order_status_choices %}
+            <option value="{{ value }}" {% if order_status_filter == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+  </form>
+
+  <section class="sales-table-card sales-desktop">
+    {% if page_obj.object_list %}
+    <div class="overflow-x-auto">
+      <table class="sales-table">
+        <thead>
+          <tr>
+            <th>Invoice</th>
+            <th>Date / time</th>
+            <th>Customer</th>
+            <th>Items</th>
+            <th>Total</th>
+            <th>Paid</th>
+            <th>Balance</th>
+            <th>Payment</th>
+            <th>Cashier</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for sale in page_obj %}
+          <tr>
+            <td><a class="sales-invoice-link" href="{% url 'sales:detail' sale.id %}?drawer=1">{{ sale.sale_number }}</a></td>
+            <td>
+              <div>{{ sale.sale_date|date:"d M Y" }}</div>
+              <small style="color:#64748B; font-size:12px !important;">{{ sale.sale_date|time:"g:i A" }}</small>
+            </td>
+            <td>{{ sale.customer_name|default:"Walk-in" }}</td>
+            <td>{{ sale.item_count }}</td>
+            <td style="font-weight:700 !important;">KES {{ sale.total|floatformat:2|intcomma }}</td>
+            <td>KES {{ sale.amount_paid|floatformat:2|intcomma }}</td>
+            <td>
+              {% if sale.balance_due > 0 %}
+                <strong style="color:#DC2626; font-weight:600 !important;">KES {{ sale.balance_due|floatformat:2|intcomma }}</strong>
+              {% else %}
+                KES 0.00
+              {% endif %}
+            </td>
+            <td>
+              <span class="sales-badge sales-badge-neutral">{{ sale.get_payment_method_display }}</span>
+              {% for payment in sale.payments.all|slice:':2' %}
+                <small class="block" style="color:#64748B; font-size:11.5px !important; margin-top:2px;">{{ payment.get_payment_status_display }}</small>
+              {% endfor %}
+            </td>
+            <td>{{ sale.created_by.get_full_name|default:sale.created_by.email|default:"-" }}</td>
+            <td>
+              {% if sale.order_status == 'CANCELLED' %}
+                <span class="sales-badge sales-badge-danger">Cancelled</span>
+              {% elif sale.payment_status == 'REFUNDED' or sale.order_status == 'RETURNED' %}
+                <span class="sales-badge sales-badge-warn">Refunded</span>
+              {% elif sale.balance_due > 0 %}
+                <span class="sales-badge sales-badge-warn">Outstanding</span>
+              {% else %}
+                <span class="sales-badge sales-badge-paid">Paid</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="py-14 text-center">
+      <i class="fas fa-receipt text-3xl text-gray-400"></i>
+      <h2 class="mt-3 text-lg font-bold">No sales in this period</h2>
+      <p class="mt-1 text-sm text-gray-500">Record a sale to see transactions and payment breakdowns here.</p>
+      {% if not accountant_readonly %}
+      <a class="retail-button retail-button-primary mt-4 inline-flex" href="{% url 'sales:create' %}">
+        <i class="fas fa-plus"></i> Point of Sale
+      </a>
+      {% endif %}
+    </div>
     {% endif %}
-    <a class="btn-outline" href="{% url 'sales:export' %}?date_from={{ date_from }}&date_to={{ date_to }}&tab={{ tab }}"><i class="fas fa-file-arrow-down mr-2"></i>Export</a>
-  </div>
-</div>
+  </section>
 
-<section class="sales-summary grid gap-3 mb-5">
-  <div class="retail-metric compact"><span>Number of sales</span><strong>{{ stats.total_sales }}</strong></div>
-  <div class="retail-metric compact"><span>Total sales</span><strong>KES {{ stats.total_revenue|floatformat:2 }}</strong></div>
-  <div class="retail-metric compact"><span>Collected</span><strong>KES {{ stats.collected|floatformat:2 }}</strong></div>
-  <div class="retail-metric compact"><span>Outstanding (credit)</span><strong>KES {{ stats.outstanding|floatformat:2 }}</strong></div>
-  <div class="retail-metric compact"><span>Refunds</span><strong>KES {{ stats.refunds|floatformat:2 }}</strong></div>
-</section>
-
-<nav class="mb-3 flex gap-2 overflow-x-auto" aria-label="Sales tabs">
-  <a class="sales-tab {% if tab == 'all' %}active{% endif %} rounded-lg border px-4 py-2 text-sm font-semibold" href="?tab=all&period={{ period }}&date_from={{ date_from }}&date_to={{ date_to }}">All</a>
-  <a class="sales-tab {% if tab == 'unpaid' %}active{% endif %} rounded-lg border px-4 py-2 text-sm font-semibold" href="?tab=unpaid&period={{ period }}&date_from={{ date_from }}&date_to={{ date_to }}">Unpaid / Credit</a>
-  <a class="sales-tab {% if tab == 'refunds' %}active{% endif %} rounded-lg border px-4 py-2 text-sm font-semibold" href="?tab=refunds&period={{ period }}&date_from={{ date_from }}&date_to={{ date_to }}">Refunds</a>
-  <a class="sales-tab {% if tab == 'cancelled' %}active{% endif %} rounded-lg border px-4 py-2 text-sm font-semibold" href="?tab=cancelled&period={{ period }}&date_from={{ date_from }}&date_to={{ date_to }}">Cancelled</a>
-</nav>
-
-<form method="get" class="retail-panel mb-4 p-3">
-  <input type="hidden" name="tab" value="{{ tab }}">
-  <div class="grid gap-2 md:grid-cols-12">
-    <div class="md:col-span-3">
-      <label class="text-xs font-semibold text-gray-600">Search</label>
-      <input name="search" value="{{ request.GET.search }}" class="input-field mt-1 w-full" placeholder="Invoice number or customer">
+  <section class="sales-mobile space-y-3">
+    {% for sale in page_obj %}
+    <a class="retail-panel block p-4" href="{% url 'sales:detail' sale.id %}?drawer=1" style="text-decoration:none; color:inherit;">
+      <div class="flex justify-between">
+        <span class="sales-invoice-link">{{ sale.sale_number }}</span>
+        <strong style="font-weight:700 !important;">KES {{ sale.total|floatformat:2|intcomma }}</strong>
+      </div>
+      <div class="mt-1" style="font-size:13px !important; color:#64748B;">{{ sale.customer_name|default:"Walk-in" }} &bull; {{ sale.sale_date|date:"d M, g:i A" }}</div>
+      <div class="mt-2 flex justify-between" style="font-size:13px !important;">
+        <span>Paid KES {{ sale.amount_paid|floatformat:2|intcomma }}</span>
+        <span>{% if sale.balance_due > 0 %}Balance KES {{ sale.balance_due|floatformat:2|intcomma }}{% else %}{{ sale.get_payment_status_display }}{% endif %}</span>
+      </div>
+    </a>
+    {% empty %}
+    <div class="retail-panel py-10 text-center">
+      <h2 class="font-bold">No sales in this period</h2>
+      {% if not accountant_readonly %}
+      <a class="retail-button retail-button-primary mt-4 inline-flex" href="{% url 'sales:create' %}">Point of Sale</a>
+      {% endif %}
     </div>
-    <div class="md:col-span-2">
-      <label class="text-xs font-semibold text-gray-600">Period</label>
-      <select name="period" class="input-field mt-1 w-full">
-        <option value="month" {% if period == 'month' %}selected{% endif %}>This month</option>
-        <option value="week" {% if period == 'week' %}selected{% endif %}>This week</option>
-        <option value="today" {% if period == 'today' %}selected{% endif %}>Today</option>
-        <option value="custom" {% if period == 'custom' %}selected{% endif %}>Custom</option>
-      </select>
-    </div>
-    <div class="md:col-span-2"><label class="text-xs font-semibold text-gray-600">From</label><input type="date" name="date_from" value="{{ date_from }}" class="input-field mt-1 w-full"></div>
-    <div class="md:col-span-2"><label class="text-xs font-semibold text-gray-600">To</label><input type="date" name="date_to" value="{{ date_to }}" class="input-field mt-1 w-full"></div>
-    <div class="md:col-span-1"><label class="text-xs font-semibold text-gray-600">Method</label><select name="payment_method" class="input-field mt-1 w-full"><option value="">All</option><option value="CASH" {% if request.GET.payment_method == 'CASH' %}selected{% endif %}>Cash</option><option value="M-PESA" {% if request.GET.payment_method == 'M-PESA' %}selected{% endif %}>M-Pesa</option><option value="CARD" {% if request.GET.payment_method == 'CARD' %}selected{% endif %}>Card</option><option value="BANK" {% if request.GET.payment_method == 'BANK' %}selected{% endif %}>Bank</option><option value="CREDIT" {% if request.GET.payment_method == 'CREDIT' %}selected{% endif %}>Credit</option></select></div>
-    <div class="md:col-span-1"><label class="text-xs font-semibold text-gray-600">Cashier</label><select name="cashier" class="input-field mt-1 w-full"><option value="">All</option>{% for cashier in cashiers %}<option value="{{ cashier.id }}" {% if cashier_filter == cashier.id|stringformat:'s' %}selected{% endif %}>{{ cashier.get_full_name|default:cashier.email }}</option>{% endfor %}</select></div>
-    <div class="md:col-span-1 flex items-end"><button class="btn-primary w-full">Apply</button></div>
-  </div>
-  <div class="mt-2 grid gap-2 md:grid-cols-12">
-    <div class="md:col-span-3"><label class="text-xs font-semibold text-gray-600">Customer</label><select name="customer" class="input-field mt-1 w-full"><option value="">All customers</option>{% for customer in customers %}<option value="{{ customer.id }}" {% if customer_filter == customer.id|stringformat:'s' %}selected{% endif %}>{{ customer.name }}</option>{% endfor %}</select></div>
-    <div class="md:col-span-3"><label class="text-xs font-semibold text-gray-600">Status</label><select name="order_status" class="input-field mt-1 w-full"><option value="">All status</option>{% for value,label in order_status_choices %}<option value="{{ value }}" {% if order_status_filter == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
-  </div>
-</form>
+    {% endfor %}
+  </section>
 
-<section class="retail-panel overflow-hidden sales-desktop">
-  {% if page_obj.object_list %}
-  <div class="overflow-x-auto">
-    <table class="w-full text-sm">
-      <thead class="bg-gray-50 text-left text-xs uppercase text-gray-500">
-        <tr><th class="px-4 py-3">Invoice</th><th class="px-3 py-3">Date / time</th><th class="px-3 py-3">Customer</th><th class="px-3 py-3">Items</th><th class="px-3 py-3">Total</th><th class="px-3 py-3">Paid</th><th class="px-3 py-3">Balance</th><th class="px-3 py-3">Payment</th><th class="px-3 py-3">Cashier</th><th class="px-3 py-3">Status</th></tr>
-      </thead>
-      <tbody class="divide-y">
-        {% for sale in page_obj %}
-        <tr class="hover:bg-primary-50/40">
-          <td class="px-4 py-3"><a class="font-bold text-primary-700" href="{% url 'sales:detail' sale.id %}?drawer=1">{{ sale.sale_number }}</a></td>
-          <td class="px-3 py-3">{{ sale.sale_date|date:"d M Y" }}<small class="block text-gray-500">{{ sale.sale_date|time:"g:i A" }}</small></td>
-          <td class="px-3 py-3">{{ sale.customer_name|default:"Walk-in" }}</td>
-          <td class="px-3 py-3">{{ sale.item_count }}</td>
-          <td class="px-3 py-3 font-bold">KES {{ sale.total|floatformat:2 }}</td>
-          <td class="px-3 py-3">KES {{ sale.amount_paid|floatformat:2 }}</td>
-          <td class="px-3 py-3">{% if sale.balance_due > 0 %}<strong class="text-danger-600">KES {{ sale.balance_due|floatformat:2 }}</strong>{% else %}KES 0.00{% endif %}</td>
-          <td class="px-3 py-3"><span class="rounded-full bg-gray-100 px-2 py-1 text-xs font-semibold">{{ sale.get_payment_method_display }}</span>{% for payment in sale.payments.all|slice:':2' %}<small class="block text-gray-500">{{ payment.get_payment_status_display }}</small>{% endfor %}</td>
-          <td class="px-3 py-3">{{ sale.created_by.get_full_name|default:sale.created_by.email|default:"-" }}</td>
-          <td class="px-3 py-3">
-            {% if sale.order_status == 'CANCELLED' %}<span class="rounded-full bg-danger-100 px-2 py-1 text-xs font-bold text-danger-700">Cancelled</span>
-            {% elif sale.payment_status == 'REFUNDED' or sale.order_status == 'RETURNED' %}<span class="rounded-full bg-warning-100 px-2 py-1 text-xs font-bold text-warning-700">Refunded</span>
-            {% elif sale.balance_due > 0 %}<span class="rounded-full bg-warning-100 px-2 py-1 text-xs font-bold text-warning-700">Outstanding</span>
-            {% else %}<span class="rounded-full bg-success-100 px-2 py-1 text-xs font-bold text-success-700">Paid</span>{% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <div class="py-14 text-center">
-    <i class="fas fa-receipt text-3xl text-gray-400"></i>
-    <h2 class="mt-3 text-lg font-bold">No sales in this period</h2>
-    {% if not accountant_readonly %}<a class="btn-primary mt-4 inline-flex" href="{% url 'sales:create' %}">Make a sale</a>{% endif %}
+  {% if page_obj.paginator.num_pages > 1 %}
+  <div class="mt-4 flex justify-center gap-2 items-center">
+    {% if page_obj.has_previous %}
+      <a class="retail-button retail-button-secondary" href="?page={{ page_obj.previous_page_number }}&tab={{ tab }}&period={{ period }}&date_from={{ date_from }}&date_to={{ date_to }}">Previous</a>
+    {% endif %}
+    <span style="font-size:13px !important; color:#475569; padding:0 8px;">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}
+      <a class="retail-button retail-button-secondary" href="?page={{ page_obj.next_page_number }}&tab={{ tab }}&period={{ period }}&date_from={{ date_from }}&date_to={{ date_to }}">Next</a>
+    {% endif %}
   </div>
   {% endif %}
-</section>
-
-<section class="sales-mobile space-y-3">
-  {% for sale in page_obj %}
-  <a class="retail-panel block p-4" href="{% url 'sales:detail' sale.id %}?drawer=1">
-    <div class="flex justify-between"><strong class="text-primary-700">{{ sale.sale_number }}</strong><strong>KES {{ sale.total|floatformat:2 }}</strong></div>
-    <div class="mt-1 text-sm text-gray-600">{{ sale.customer_name|default:"Walk-in" }} · {{ sale.sale_date|date:"d M, g:i A" }}</div>
-    <div class="mt-2 flex justify-between text-sm"><span>Paid KES {{ sale.amount_paid|floatformat:2 }}</span><span>{% if sale.balance_due > 0 %}Balance KES {{ sale.balance_due|floatformat:2 }}{% else %}{{ sale.get_payment_status_display }}{% endif %}</span></div>
-  </a>
-  {% empty %}
-  <div class="retail-panel py-10 text-center"><h2 class="font-bold">No sales in this period</h2>{% if not accountant_readonly %}<a class="btn-primary mt-4 inline-flex" href="{% url 'sales:create' %}">Make a sale</a>{% endif %}</div>
-  {% endfor %}
-</section>
-
-{% if page_obj.paginator.num_pages > 1 %}
-<div class="mt-4 flex justify-center gap-2">
-  {% if page_obj.has_previous %}<a class="btn-outline" href="?page={{ page_obj.previous_page_number }}&tab={{ tab }}&period={{ period }}&date_from={{ date_from }}&date_to={{ date_to }}">Previous</a>{% endif %}
-  <span class="px-3 py-2 text-sm">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-  {% if page_obj.has_next %}<a class="btn-outline" href="?page={{ page_obj.next_page_number }}&tab={{ tab }}&period={{ period }}&date_from={{ date_from }}&date_to={{ date_to }}">Next</a>{% endif %}
 </div>
-{% endif %}
 {% endblock %}

@@ -1,4 +1,6 @@
 {% extends 'layouts/app.html' %}
+{% load static %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/barcode-scanner.css' %}">{% endblock %}
 {% block page %}
 <style>
   .products-scroll { scrollbar-width: thin; }
@@ -19,7 +21,10 @@
   <h1 class="text-2xl font-bold text-gray-900">Products</h1>
   {% if can_manage %}
   <div class="flex flex-wrap gap-2">
-    <a class="btn-primary inline-flex items-center" href="{% url 'products:create' %}">
+    <button type="button" id="open-camera-scanner" class="btn-primary inline-flex items-center">
+      <i class="fa-solid fa-camera mr-2"></i>Scan barcode
+    </button>
+    <a class="btn-outline inline-flex items-center" href="{% url 'products:create' %}">
       <i class="fa-solid fa-plus mr-2"></i>Add product
     </a>
     <a class="btn-outline" href="{% url 'products:bulk_upload' %}">
@@ -189,14 +194,11 @@
       <i class="fa-solid fa-box-open text-xl"></i>
     </div>
     <h2 class="text-lg font-bold">No products yet</h2>
-    <p class="text-gray-500 mt-1">Add your first product or start with sample retail data.</p>
+    <p class="text-gray-500 mt-1">Add your first product or import your catalog from a spreadsheet.</p>
     {% if can_manage %}
     <div class="mt-4 flex justify-center gap-2 flex-wrap">
-      <a class="btn-primary" href="{% url 'products:create' %}">Add</a>
+      <a class="btn-primary" href="{% url 'products:create' %}">Add product</a>
       <a class="btn-outline" href="{% url 'products:bulk_upload' %}">Import</a>
-      <form method="post" action="{% url 'products:load_demo' %}">
-        {% csrf_token %}<button class="btn-outline">Load demo data</button>
-      </form>
     </div>
     {% endif %}
   </div>
@@ -282,7 +284,7 @@
 {% endif %}
 
 <script>
-(() => {
+document.addEventListener('DOMContentLoaded', () => {
   const bulkBar = document.getElementById('bulk-bar');
   const checks = [...document.querySelectorAll('.product-check')];
   const selectAll = document.getElementById('select-all');
@@ -313,10 +315,91 @@
   }));
 
   document.getElementById('scan-search')?.addEventListener('click', () => {
-    const barcode = prompt('Scan or enter barcode');
-    if (barcode) {
-      document.querySelector('[name="search"]').value = barcode;
-      document.querySelector('form.card.mb-4')?.requestSubmit();
+    document.getElementById('live-barcode-modal')?.classList.remove('hidden');
+  });
+  document.getElementById('open-camera-scanner')?.addEventListener('click', () => {
+    document.getElementById('live-barcode-modal')?.classList.remove('hidden');
+  });
+  document.getElementById('close-camera-scanner')?.addEventListener('click', () => {
+    document.querySelector('#live-barcode-modal [data-camera-stop]')?.click();
+    document.getElementById('live-barcode-modal')?.classList.add('hidden');
+  });
+
+  const foundBox = document.getElementById('scanner-found-box');
+  const createBox = document.getElementById('scanner-create-box');
+  const scannerMsg = document.getElementById('scanner-action-msg');
+  let activeFoundProduct = null;
+
+  document.addEventListener('smartbiz:barcode-found', (event) => {
+    const product = event.detail?.product;
+    if (!product) return;
+    activeFoundProduct = product;
+    if (createBox) createBox.classList.add('hidden');
+    if (scannerMsg) scannerMsg.classList.add('hidden');
+    if (foundBox) {
+      document.getElementById('sf-name').textContent = product.name;
+      document.getElementById('sf-meta').textContent = `${product.category_name || 'Uncategorized'} · Stock: ${product.current_stock} · KSh ${Number(product.selling_price || 0).toFixed(2)}`;
+      document.getElementById('sf-view-link').href = product.detail_url || `/products/${product.id}/`;
+      foundBox.classList.remove('hidden');
+    }
+  });
+
+  document.addEventListener('smartbiz:barcode-not-found', (event) => {
+    const barcode = event.detail?.barcode || '';
+    activeFoundProduct = null;
+    if (foundBox) foundBox.classList.add('hidden');
+    if (scannerMsg) scannerMsg.classList.add('hidden');
+    if (createBox) {
+      document.getElementById('sc-barcode').value = barcode;
+      document.getElementById('sc-name').value = '';
+      document.getElementById('sc-selling-price').value = '';
+      document.getElementById('sc-purchase-price').value = '';
+      document.getElementById('sc-stock').value = '1';
+      createBox.classList.remove('hidden');
+      document.getElementById('sc-name').focus();
+    }
+  });
+
+  document.getElementById('sf-add-one')?.addEventListener('click', async () => {
+    if (!activeFoundProduct) return;
+    const body = new URLSearchParams();
+    body.set('product_id', activeFoundProduct.id);
+    body.set('quantity', '1');
+    body.set('action', 'add');
+    const resp = await fetch("{% url 'products:api_update_stock' %}", {
+      method: 'POST',
+      headers: { 'X-CSRFToken': '{{ csrf_token }}' },
+      body,
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      activeFoundProduct.current_stock = data.new_stock;
+      document.getElementById('sf-meta').textContent = `${activeFoundProduct.category_name || 'Uncategorized'} · Stock: ${data.new_stock} · KSh ${Number(activeFoundProduct.selling_price || 0).toFixed(2)}`;
+      if (scannerMsg) {
+        scannerMsg.textContent = `Added +1 stock to ${activeFoundProduct.name}.`;
+        scannerMsg.classList.remove('hidden');
+      }
+    }
+  });
+
+  document.getElementById('scanner-quick-create-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const resp = await fetch("{% url 'products:api_quick_create' %}", {
+      method: 'POST',
+      headers: { 'X-CSRFToken': '{{ csrf_token }}' },
+      body: new URLSearchParams(new FormData(form)),
+    });
+    const data = await resp.json();
+    if (resp.ok) {
+      createBox?.classList.add('hidden');
+      if (scannerMsg) {
+        scannerMsg.textContent = `Added "${data.name}" (${data.category_name}) to your catalog. Scan the next product or close to refresh.`;
+        scannerMsg.classList.remove('hidden');
+      }
+    } else if (scannerMsg) {
+      scannerMsg.textContent = data.error || 'Could not save product.';
+      scannerMsg.classList.remove('hidden');
     }
   });
 
@@ -350,6 +433,74 @@
       body
     });
   });
-})();
+});
 </script>
+
+<!-- Live Camera Barcode Scanner Modal -->
+<div id="live-barcode-modal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="live-barcode-title">
+  <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-xl max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between mb-3">
+      <div>
+        <h2 id="live-barcode-title" class="text-lg font-bold text-gray-900">Real-Time Barcode Scanner</h2>
+        <p class="text-xs text-gray-500">Use your phone camera to identify or add products instantly</p>
+      </div>
+      <button type="button" id="close-camera-scanner" class="btn-outline px-3 py-1">Close</button>
+    </div>
+
+    {% include "partials/barcode_scanner.html" with scanner_mode="catalog" scanner_business_id=user.business_id only %}
+
+    <div id="scanner-action-msg" class="hidden mt-3 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-800"></div>
+
+    <div id="scanner-found-box" class="hidden mt-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
+      <div class="text-xs font-semibold uppercase text-primary-700 mb-1">Product Identified</div>
+      <div id="sf-name" class="text-base font-bold text-gray-900"></div>
+      <div id="sf-meta" class="text-sm text-gray-600 mt-0.5"></div>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button type="button" id="sf-add-one" class="btn-primary text-sm">+1 Stock</button>
+        <a id="sf-view-link" href="#" class="btn-outline text-sm">View / Edit</a>
+      </div>
+    </div>
+
+    <div id="scanner-create-box" class="hidden mt-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
+      <div class="text-xs font-semibold uppercase text-primary-700 mb-2">New Barcode — Add to Catalog</div>
+      <form id="scanner-quick-create-form" class="space-y-3">
+        <div>
+          <label class="text-xs font-semibold text-gray-700">Barcode</label>
+          <input type="text" id="sc-barcode" name="barcode" class="input-field mt-1 w-full bg-gray-100" readonly required>
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-gray-700">Product Name</label>
+          <input type="text" id="sc-name" name="name" class="input-field mt-1 w-full" placeholder="e.g., Cooking Oil 1L" required>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs font-semibold text-gray-700">Category</label>
+            <select name="category_id" class="input-field mt-1 w-full">
+              <option value="">Uncategorized</option>
+              {% for cat in categories %}
+                <option value="{{ cat.id }}">{{ cat.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-gray-700">Initial Stock</label>
+            <input type="number" id="sc-stock" name="current_stock" class="input-field mt-1 w-full" min="0" value="1" required>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs font-semibold text-gray-700">Selling Price (KSh)</label>
+            <input type="number" step="0.01" min="0" id="sc-selling-price" name="selling_price" class="input-field mt-1 w-full" required>
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-gray-700">Purchase Cost (KSh)</label>
+            <input type="number" step="0.01" min="0" id="sc-purchase-price" name="purchase_price" class="input-field mt-1 w-full" placeholder="0.00">
+          </div>
+        </div>
+        <button type="submit" class="btn-primary w-full">Save Product to Catalog</button>
+      </form>
+    </div>
+  </div>
+</div>
+<script src="{% static 'js/barcode-scanner.js' %}" defer></script>
 {% endblock %}

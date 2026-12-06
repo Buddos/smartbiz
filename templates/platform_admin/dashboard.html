@@ -1,0 +1,1320 @@
+{% load static humanize %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Platform Admin Dashboard - SmartBiz AI</title>
+<link rel="icon" href="{% static 'images/favicon.ico' %}" type="image/x-icon">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #F4F7F6;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  :root {
+    --font-mono: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
+  }
+  .pa-alerts {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .pa-alert {
+    padding: 12px 16px;
+    border-radius: 10px;
+    font-size: 13.5px;
+    font-weight: 500;
+    border: 1px solid transparent;
+  }
+  .pa-alert-success {
+    background: #ECFDF5;
+    border-color: #A7F3D0;
+    color: #065F46;
+  }
+  .pa-alert-error {
+    background: #FEF2F2;
+    border-color: #FECACA;
+    color: #991B1B;
+  }
+  .pa-create-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .pa-input {
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+    font-size: 13px;
+    width: 100%;
+    background: #FFFFFF;
+    color: #0F172A;
+  }
+  .pa-input:focus {
+    outline: none;
+    border-color: #0F6E56;
+  }
+  @media (max-width: 860px) {
+    .pa-create-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+  .pa-shell {
+    --pa-teal-950: #02241E;
+    --pa-teal-900: #04342C;
+    --pa-teal-800: #084D3C;
+    --pa-teal-700: #0F6E56;
+    --pa-mint-100: #E1F5EE;
+    --pa-mint-50: #F2FAF7;
+    --pa-clay-500: #D85A30;
+    --pa-bg: #F4F7F6;
+    --pa-card: #FFFFFF;
+    --pa-border: #E2E8F0;
+    --pa-ink: #0F172A;
+    --pa-muted: #475569;
+    --pa-light: #64748B;
+
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: 268px 1fr;
+    background: var(--pa-bg);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--pa-ink);
+  }
+
+  .pa-shell *,
+  .pa-shell *::before,
+  .pa-shell *::after {
+    box-sizing: border-box;
+  }
+
+  /* Sidebar */
+  .pa-sidebar {
+    background: linear-gradient(180deg, var(--pa-teal-950) 0%, var(--pa-teal-900) 100%);
+    color: #FFFFFF;
+    padding: 22px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .pa-brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 4px 8px 18px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    text-decoration: none;
+    color: #FFFFFF;
+  }
+
+  .pa-brand-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: rgba(225, 245, 238, 0.16);
+    border: 1px solid rgba(225, 245, 238, 0.24);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .pa-brand-title {
+    font-family: 'Space Grotesk', 'Inter', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+
+  .pa-brand-sub {
+    font-size: 11px;
+    color: #A7F3D0;
+    font-weight: 500;
+  }
+
+  .pa-nav-group {
+    margin-top: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .pa-nav-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: rgba(226, 232, 240, 0.5);
+    padding: 0 12px 6px;
+    font-weight: 600;
+  }
+
+  .pa-nav-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    color: rgba(241, 245, 249, 0.8);
+    text-decoration: none;
+    font-size: 13.5px;
+    font-weight: 500;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .pa-nav-link-inner {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .pa-nav-count {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    color: #E2E8F0;
+  }
+
+  .pa-nav-link:hover {
+    background: rgba(255, 255, 255, 0.09);
+    color: #FFFFFF;
+  }
+
+  .pa-nav-link.active {
+    background: rgba(225, 245, 238, 0.16);
+    color: #FFFFFF;
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 #34D399;
+  }
+
+  .pa-nav-link.active .pa-nav-count {
+    background: #34D399;
+    color: #02241E;
+  }
+
+  .pa-sidebar-footer {
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    padding-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  /* Main Workspace */
+  .pa-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .pa-topbar {
+    background: #FFFFFF;
+    border-bottom: 1px solid var(--pa-border);
+    padding: 14px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+
+  .pa-topbar-title h1 {
+    font-family: 'Space Grotesk', 'Inter', sans-serif;
+    font-size: 20px;
+    font-weight: 700;
+    margin: 0;
+    color: var(--pa-ink);
+  }
+
+  .pa-topbar-title p {
+    font-size: 12.5px;
+    color: var(--pa-light);
+    margin: 2px 0 0;
+  }
+
+  .pa-topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .pa-search-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .pa-search-input {
+    height: 38px;
+    width: 240px;
+    padding: 0 12px;
+    border: 1.5px solid var(--pa-border);
+    border-radius: 9px;
+    font-size: 13px;
+    outline: none;
+    background: #F8FAFC;
+  }
+
+  .pa-search-input:focus {
+    border-color: var(--pa-teal-700);
+    background: #FFFFFF;
+  }
+
+  .pa-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    cursor: pointer;
+    text-decoration: none;
+    transition: all 0.15s ease;
+  }
+
+  .pa-btn-primary {
+    background: var(--pa-teal-700);
+    color: #FFFFFF;
+  }
+
+  .pa-btn-primary:hover {
+    background: var(--pa-teal-900);
+  }
+
+  .pa-btn-outline {
+    background: #FFFFFF;
+    border-color: var(--pa-border);
+    color: var(--pa-muted);
+  }
+
+  .pa-btn-outline:hover {
+    border-color: var(--pa-teal-700);
+    color: var(--pa-teal-900);
+  }
+
+  .pa-btn-sm {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+    border-radius: 7px;
+  }
+
+  .pa-btn-danger-soft {
+    background: #FEF2F2;
+    border-color: #FECACA;
+    color: #B91C1C;
+  }
+
+  .pa-btn-danger-soft:hover {
+    background: #FEE2E2;
+  }
+
+  .pa-btn-success-soft {
+    background: #ECFDF5;
+    border-color: #A7F3D0;
+    color: #065F46;
+  }
+
+  .pa-btn-success-soft:hover {
+    background: #D1FAE5;
+  }
+
+  .pa-admin-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: var(--pa-mint-50);
+    border: 1px solid #CDECE1;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--pa-teal-900);
+  }
+
+  .pa-content {
+    padding: 24px 28px 48px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+
+  /* KPI Grid */
+  .pa-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .pa-kpi-card {
+    background: var(--pa-card);
+    border: 1px solid var(--pa-border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+  }
+
+  .pa-kpi-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--pa-light);
+    margin-bottom: 8px;
+  }
+
+  .pa-kpi-value {
+    font-family: 'Space Grotesk', 'Inter', sans-serif;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--pa-ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pa-kpi-meta {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--pa-teal-700);
+    font-weight: 500;
+  }
+
+  /* Section Card */
+  .pa-section {
+    background: var(--pa-card);
+    border: 1px solid var(--pa-border);
+    border-radius: 16px;
+    padding: 22px 24px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+  }
+
+  .pa-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+
+  .pa-section-header h2 {
+    font-family: 'Space Grotesk', 'Inter', sans-serif;
+    font-size: 18px;
+    font-weight: 700;
+    margin: 0;
+  }
+
+  .pa-section-header p {
+    font-size: 13px;
+    color: var(--pa-light);
+    margin: 3px 0 0;
+  }
+
+  .pa-two-col {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 20px;
+  }
+
+  /* Roles Matrix Grid */
+  .pa-roles-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .pa-role-card {
+    border: 1px solid var(--pa-border);
+    border-radius: 13px;
+    padding: 18px;
+    background: #F8FAFC;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .pa-role-card.is-platform {
+    grid-column: span 2;
+    background: linear-gradient(135deg, #F2FAF7 0%, #FFFFFF 100%);
+    border-color: #B3E5D6;
+  }
+
+  .pa-role-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .pa-role-name {
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--pa-ink);
+  }
+
+  .pa-role-code {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--pa-light);
+    margin-top: 2px;
+  }
+
+  .pa-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .pa-badge-platform {
+    background: #E0E7FF;
+    color: #3730A3;
+  }
+
+  .pa-badge-business {
+    background: var(--pa-mint-100);
+    color: var(--pa-teal-900);
+  }
+
+  .pa-badge-operations {
+    background: #FEF3C7;
+    color: #92400E;
+  }
+
+  .pa-badge-finance {
+    background: #FAECE7;
+    color: #9A3412;
+  }
+
+  .pa-badge-active {
+    background: #ECFDF5;
+    color: #065F46;
+  }
+
+  .pa-badge-inactive {
+    background: #FEF2F2;
+    color: #991B1B;
+  }
+
+  .pa-badge-online {
+    background: #DCFCE7;
+    color: #166534;
+  }
+
+  .pa-online-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #16A34A;
+  }
+
+  .pa-role-summary {
+    font-size: 13px;
+    color: var(--pa-muted);
+    line-height: 1.5;
+    margin: 0;
+  }
+
+  .pa-role-list {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 12.5px;
+    color: var(--pa-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .pa-role-count {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--pa-border);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--pa-teal-700);
+  }
+
+  /* Tables */
+  .pa-table-wrap {
+    overflow-x: auto;
+  }
+
+  .pa-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  .pa-table th {
+    text-align: left;
+    padding: 10px 12px;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--pa-light);
+    border-bottom: 1px solid var(--pa-border);
+    background: #F8FAFC;
+    white-space: nowrap;
+  }
+
+  .pa-table td {
+    padding: 12px;
+    border-bottom: 1px solid #F1F5F9;
+    vertical-align: middle;
+  }
+
+  .pa-table tr:hover td {
+    background: #FAFCFB;
+  }
+
+  .pa-inline-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .pa-select {
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid var(--pa-border);
+    border-radius: 7px;
+    font-size: 12.5px;
+    background: #FFFFFF;
+    color: var(--pa-ink);
+  }
+
+  @media (max-width: 1100px) {
+    .pa-kpi-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .pa-two-col,
+    .pa-roles-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .pa-role-card.is-platform {
+      grid-column: span 1;
+    }
+  }
+
+  @media (max-width: 860px) {
+    .pa-shell {
+      grid-template-columns: 1fr;
+    }
+
+    .pa-sidebar {
+      position: static;
+      height: auto;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .pa-kpi-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .pa-content {
+      padding: 16px;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="pa-shell">
+  <!-- Sidebar -->
+  <aside class="pa-sidebar">
+    <div>
+      <a href="{% url 'platform_admin_dashboard' %}?tab=overview" class="pa-brand">
+        <div class="pa-brand-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M13 2L3 14H12L11 22L21 10H12L13 2Z" fill="#E1F5EE" stroke="#E1F5EE" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <div class="pa-brand-title">SmartBiz AI</div>
+          <div class="pa-brand-sub">Platform Control Center</div>
+        </div>
+      </a>
+
+      <nav class="pa-nav-group" aria-label="Platform Admin Navigation">
+        <div class="pa-nav-label">Platform Management</div>
+
+        <a href="{% url 'platform_admin_dashboard' %}?tab=overview" class="pa-nav-link {% if active_tab == 'overview' %}active{% endif %}">
+          <span class="pa-nav-link-inner">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+            <span>Overview</span>
+          </span>
+        </a>
+
+        <a href="{% url 'platform_admin_dashboard' %}?tab=roles" class="pa-nav-link {% if active_tab == 'roles' %}active{% endif %}">
+          <span class="pa-nav-link-inner">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+            <span>Roles &amp; Governance</span>
+          </span>
+        </a>
+
+        <a href="{% url 'platform_admin_dashboard' %}?tab=businesses" class="pa-nav-link {% if active_tab == 'businesses' %}active{% endif %}">
+          <span class="pa-nav-link-inner">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+            <span>Businesses</span>
+          </span>
+          <span class="pa-nav-count">{{ kpis.total_businesses }}</span>
+        </a>
+
+        <a href="{% url 'platform_admin_dashboard' %}?tab=users" class="pa-nav-link {% if active_tab == 'users' %}active{% endif %}">
+          <span class="pa-nav-link-inner">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+            <span>Users &amp; Access</span>
+          </span>
+          <span class="pa-nav-count">{{ kpis.total_users }}</span>
+        </a>
+
+        <a href="{% url 'platform_admin_dashboard' %}?tab=sessions" class="pa-nav-link {% if active_tab == 'sessions' %}active{% endif %}">
+          <span class="pa-nav-link-inner">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+            <span>Logged-In Users</span>
+          </span>
+          <span class="pa-nav-count">{{ kpis.active_sessions }}</span>
+        </a>
+
+        <a href="{% url 'platform_admin_dashboard' %}?tab=audit" class="pa-nav-link {% if active_tab == 'audit' %}active{% endif %}">
+          <span class="pa-nav-link-inner">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+            <span>Audit Trail</span>
+          </span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="pa-sidebar-footer">
+      <a href="{% url 'admin:index' %}" class="pa-nav-link">
+        <span class="pa-nav-link-inner">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+          <span>Django Admin</span>
+        </span>
+      </a>
+      <a href="{% url 'accounts:logout' %}" class="pa-nav-link">
+        <span class="pa-nav-link-inner">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+          <span>Sign Out</span>
+        </span>
+      </a>
+    </div>
+  </aside>
+
+  <!-- Main Content -->
+  <div class="pa-main">
+    <header class="pa-topbar">
+      <div class="pa-topbar-title">
+        <h1>
+          {% if active_tab == 'roles' %}Platform Roles &amp; Governance
+          {% elif active_tab == 'businesses' %}Business Tenants Management
+          {% elif active_tab == 'users' %}Users &amp; Access Management
+          {% elif active_tab == 'sessions' %}Logged-In Users &amp; Active Sessions
+          {% elif active_tab == 'audit' %}Platform Audit Trail
+          {% else %}Platform Overview{% endif %}
+        </h1>
+        <p>Overall administration of SmartBiz AI businesses, users, sessions, and governance</p>
+      </div>
+
+      <div class="pa-topbar-actions">
+        <form method="GET" action="{% url 'platform_admin_dashboard' %}" class="pa-search-form">
+          <input type="hidden" name="tab" value="{{ active_tab }}">
+          <input
+            type="search"
+            name="q"
+            class="pa-search-input"
+            placeholder="Search businesses, users, IPs..."
+            value="{{ search_query }}"
+          >
+          <button type="submit" class="pa-btn pa-btn-primary">Search</button>
+          {% if search_query or role_filter or tier_filter or status_filter %}
+            <a href="{% url 'platform_admin_dashboard' %}?tab={{ active_tab }}" class="pa-btn pa-btn-outline">Reset</a>
+          {% endif %}
+        </form>
+
+        <div class="pa-admin-pill">
+          <span>{{ request.user.get_full_name|default:request.user.email }}</span>
+          <span class="pa-badge pa-badge-platform">{{ request.user.get_role_display }}</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="pa-content">
+      {% if messages %}
+        <div class="pa-alerts" role="status">
+          {% for message in messages %}
+            <div class="pa-alert {% if message.tags == 'error' %}pa-alert-error{% else %}pa-alert-success{% endif %}">
+              {{ message }}
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      <!-- KPI Strip (Always visible on Overview, compact context) -->
+      {% if active_tab == 'overview' %}
+        <section class="pa-kpi-grid">
+          <div class="pa-kpi-card">
+            <div class="pa-kpi-label">Registered Businesses</div>
+            <div class="pa-kpi-value">{{ kpis.total_businesses|intcomma }}</div>
+            <div class="pa-kpi-meta">{{ kpis.active_businesses }} active &bull; {{ kpis.verified_businesses }} verified</div>
+          </div>
+
+          <div class="pa-kpi-card">
+            <div class="pa-kpi-label">Platform Users</div>
+            <div class="pa-kpi-value">{{ kpis.total_users|intcomma }}</div>
+            <div class="pa-kpi-meta">{{ kpis.active_users }} active &bull; {{ kpis.suspended_users }} suspended</div>
+          </div>
+
+          <div class="pa-kpi-card">
+            <div class="pa-kpi-label">Gross Platform Sales</div>
+            <div class="pa-kpi-value">KES {{ kpis.platform_revenue|floatformat:0|intcomma }}</div>
+            <div class="pa-kpi-meta">{{ kpis.total_sales|intcomma }} completed transactions</div>
+          </div>
+
+          <div class="pa-kpi-card">
+            <div class="pa-kpi-label">Logged-In Users &amp; AI</div>
+            <div class="pa-kpi-value">{{ kpis.logged_in_users|intcomma }} online</div>
+            <div class="pa-kpi-meta">{{ kpis.active_sessions }} active sessions &bull; {{ kpis.ai_insights|intcomma }} AI insights</div>
+          </div>
+        </section>
+
+        <!-- Overview Quick Summary Grid -->
+        <div class="pa-two-col">
+          <section class="pa-section">
+            <div class="pa-section-header">
+              <div>
+                <h2>Currently Logged-In Users</h2>
+                <p>Live active user sessions across the platform</p>
+              </div>
+              <a href="{% url 'platform_admin_dashboard' %}?tab=sessions" class="pa-btn pa-btn-outline pa-btn-sm">Manage Sessions</a>
+            </div>
+            <div class="pa-table-wrap">
+              <table class="pa-table">
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Role</th>
+                    <th>IP Address</th>
+                    <th>Signed In</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for sess in active_sessions|slice:":6" %}
+                    <tr>
+                      <td>
+                        <strong>{{ sess.user.get_full_name|default:sess.user.email }}</strong>
+                        <div style="font-size:12px; color:#64748B;">{{ sess.user.email }}</div>
+                      </td>
+                      <td><span class="pa-badge pa-badge-business">{{ sess.user.get_role_display }}</span></td>
+                      <td style="font-family:var(--font-mono); font-size:12px;">{{ sess.ip_address|default:"-" }}</td>
+                      <td style="font-size:12px; color:#64748B;">{{ sess.created_at|naturaltime }}</td>
+                    </tr>
+                  {% empty %}
+                    <tr>
+                      <td colspan="4" style="text-align:center; color:#64748B; padding:20px;">No active user sessions right now.</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="pa-section">
+            <div class="pa-section-header">
+              <div>
+                <h2>Recent Businesses</h2>
+                <p>Latest registered retail workspaces</p>
+              </div>
+              <a href="{% url 'platform_admin_dashboard' %}?tab=businesses" class="pa-btn pa-btn-outline pa-btn-sm">All Businesses</a>
+            </div>
+            <div class="pa-table-wrap">
+              <table class="pa-table">
+                <thead>
+                  <tr>
+                    <th>Business</th>
+                    <th>Plan</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for biz in businesses|slice:":6" %}
+                    <tr>
+                      <td>
+                        <strong>{{ biz.name }}</strong>
+                        <div style="font-size:12px; color:#64748B;">{{ biz.user_count }} user{{ biz.user_count|pluralize }}</div>
+                      </td>
+                      <td><span class="pa-badge pa-badge-platform">{{ biz.subscription_tier }}</span></td>
+                      <td>
+                        {% if biz.is_active %}
+                          <span class="pa-badge pa-badge-active">Active</span>
+                        {% else %}
+                          <span class="pa-badge pa-badge-inactive">Suspended</span>
+                        {% endif %}
+                      </td>
+                    </tr>
+                  {% empty %}
+                    <tr>
+                      <td colspan="3" style="text-align:center; color:#64748B; padding:20px;">No businesses registered yet.</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <section class="pa-section">
+          <div class="pa-section-header">
+            <div>
+              <h2>Platform Roles &amp; Responsibilities</h2>
+              <p>Combined Super Admin &amp; Platform Admin governance plus workspace roles</p>
+            </div>
+            <a href="{% url 'platform_admin_dashboard' %}?tab=roles" class="pa-btn pa-btn-outline pa-btn-sm">Full Governance Matrix</a>
+          </div>
+          <div class="pa-roles-grid">
+            {% for role in roles_matrix|slice:":3" %}
+              <article class="pa-role-card {% if role.scope_type == 'platform' %}is-platform{% endif %}">
+                <div class="pa-role-top">
+                  <div>
+                    <div class="pa-role-name">{{ role.name }}</div>
+                    <div class="pa-role-code">{{ role.code }}</div>
+                  </div>
+                  <span class="pa-badge pa-badge-{{ role.scope_type }}">{{ role.scope }}</span>
+                </div>
+                <p class="pa-role-summary">{{ role.summary }}</p>
+                <div class="pa-role-count">{{ role.count }} assigned user{{ role.count|pluralize }}</div>
+              </article>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
+
+      <!-- TAB: ROLES & GOVERNANCE -->
+      {% if active_tab == 'roles' %}
+        <section class="pa-section">
+          <div class="pa-section-header">
+            <div>
+              <h2>Platform Roles &amp; Responsibilities</h2>
+              <p>Combined Super Admin &amp; Platform Admin authority alongside business workspace roles</p>
+            </div>
+          </div>
+
+          <div class="pa-roles-grid">
+            {% for role in roles_matrix %}
+              <article class="pa-role-card {% if role.scope_type == 'platform' %}is-platform{% endif %}">
+                <div class="pa-role-top">
+                  <div>
+                    <div class="pa-role-name">{{ role.name }}</div>
+                    <div class="pa-role-code">{{ role.code }}</div>
+                  </div>
+                  <span class="pa-badge pa-badge-{{ role.scope_type }}">{{ role.scope }}</span>
+                </div>
+                <p class="pa-role-summary">{{ role.summary }}</p>
+                <ul class="pa-role-list">
+                  {% for item in role.responsibilities %}
+                    <li>{{ item }}</li>
+                  {% endfor %}
+                </ul>
+                <div class="pa-role-count">
+                  {{ role.count }} assigned user{{ role.count|pluralize }}
+                </div>
+              </article>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
+
+      <!-- TAB: BUSINESSES -->
+      {% if active_tab == 'businesses' %}
+        <section class="pa-section">
+          <div class="pa-section-header">
+            <div>
+              <h2>Business Tenants Management</h2>
+              <p>Verify businesses, manage subscription tiers, and activate or suspend workspaces</p>
+            </div>
+
+            <form method="GET" action="{% url 'platform_admin_dashboard' %}" class="pa-inline-form">
+              <input type="hidden" name="tab" value="businesses">
+              {% if search_query %}<input type="hidden" name="q" value="{{ search_query }}">{% endif %}
+              <select name="tier" class="pa-select" onchange="this.form.submit()">
+                <option value="">All Tiers</option>
+                {% for code, label in tier_choices %}
+                  <option value="{{ code }}" {% if tier_filter == code %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </form>
+          </div>
+
+          <div class="pa-table-wrap">
+            <table class="pa-table">
+              <thead>
+                <tr>
+                  <th>Business</th>
+                  <th>Contact</th>
+                  <th>Users</th>
+                  <th>Subscription Tier</th>
+                  <th>Verification</th>
+                  <th>Status</th>
+                  <th>Live Dataset</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for biz in businesses %}
+                  <tr>
+                    <td>
+                      <strong>{{ biz.name }}</strong>
+                      <div style="font-size:12px; color:#64748B;">{{ biz.city|default:"Kenya" }} &bull; {{ biz.get_business_size_display }}</div>
+                    </td>
+                    <td>
+                      <div>{{ biz.email }}</div>
+                      <div style="font-size:12px; color:#64748B;">{{ biz.phone_number }}</div>
+                    </td>
+                    <td>{{ biz.user_count }}</td>
+                    <td>
+                      <form method="POST" action="?tab=businesses" class="pa-inline-form">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="update_business_tier">
+                        <input type="hidden" name="business_id" value="{{ biz.id }}">
+                        <select name="subscription_tier" class="pa-select" aria-label="Subscription tier for {{ biz.name }}">
+                          {% for code, label in tier_choices %}
+                            <option value="{{ code }}" {% if biz.subscription_tier == code %}selected{% endif %}>{{ label }}</option>
+                          {% endfor %}
+                        </select>
+                        <button type="submit" class="pa-btn pa-btn-outline pa-btn-sm">Save</button>
+                      </form>
+                    </td>
+                    <td>
+                      <form method="POST" action="?tab=businesses" class="pa-inline-form">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="toggle_business_verified">
+                        <input type="hidden" name="business_id" value="{{ biz.id }}">
+                        {% if biz.is_verified %}
+                          <button type="submit" class="pa-btn pa-btn-success-soft pa-btn-sm">Verified</button>
+                        {% else %}
+                          <button type="submit" class="pa-btn pa-btn-outline pa-btn-sm">Verify</button>
+                        {% endif %}
+                      </form>
+                    </td>
+                    <td>
+                      <form method="POST" action="?tab=businesses" class="pa-inline-form">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="toggle_business_active">
+                        <input type="hidden" name="business_id" value="{{ biz.id }}">
+                        {% if biz.is_active %}
+                          <button type="submit" class="pa-btn pa-btn-danger-soft pa-btn-sm">Suspend</button>
+                        {% else %}
+                          <button type="submit" class="pa-btn pa-btn-success-soft pa-btn-sm">Activate</button>
+                        {% endif %}
+                      </form>
+                    </td>
+                    <td>
+                      {% if biz.has_seeded_data %}
+                        <form method="POST" action="?tab=businesses" class="pa-inline-form">
+                          {% csrf_token %}
+                          <input type="hidden" name="action" value="clean_seeded_data">
+                          <input type="hidden" name="business_id" value="{{ biz.id }}">
+                          <button type="submit" class="pa-btn pa-btn-danger-soft pa-btn-sm">Clean Data</button>
+                        </form>
+                      {% else %}
+                        <form method="POST" action="?tab=businesses" class="pa-inline-form">
+                          {% csrf_token %}
+                          <input type="hidden" name="action" value="populate_live_data">
+                          <input type="hidden" name="business_id" value="{{ biz.id }}">
+                          <button type="submit" class="pa-btn pa-btn-outline pa-btn-sm">Populate Live Data</button>
+                        </form>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% empty %}
+                  <tr>
+                    <td colspan="7" style="text-align:center; color:#64748B; padding:24px;">No businesses match your current filter.</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
+
+      <!-- TAB: USERS & ACCESS -->
+      {% if active_tab == 'users' %}
+        <section class="pa-section">
+          <div class="pa-section-header">
+            <div>
+              <h2>Create Platform User or Admin</h2>
+              <p>Provision new accounts with any platform or business role</p>
+            </div>
+          </div>
+          <form method="POST" action="?tab=users">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create_user">
+            <div class="pa-create-grid">
+              <input type="text" name="first_name" class="pa-input" placeholder="First name" required>
+              <input type="text" name="last_name" class="pa-input" placeholder="Last name" required>
+              <input type="email" name="email" class="pa-input" placeholder="Email address" required>
+              <input type="password" name="password" class="pa-input" placeholder="Password (min 8 chars)" minlength="8" required>
+              <select name="role" class="pa-input" aria-label="New user role">
+                {% for code, label in role_choices %}
+                  <option value="{{ code }}">{{ label }}</option>
+                {% endfor %}
+              </select>
+              <select name="business_id" class="pa-input" aria-label="Assign business (optional)">
+                <option value="">Platform-Level (No Business)</option>
+                {% for b in all_businesses %}
+                  <option value="{{ b.id }}">{{ b.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div style="margin-top:12px;">
+              <button type="submit" class="pa-btn pa-btn-primary">Create User Account</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="pa-section">
+          <div class="pa-section-header">
+            <div>
+              <h2>Users &amp; Access Management</h2>
+              <p>View all users, monitor online status, assign roles, and suspend, deactivate, or activate accounts</p>
+            </div>
+
+            <form method="GET" action="{% url 'platform_admin_dashboard' %}" class="pa-inline-form">
+              <input type="hidden" name="tab" value="users">
+              {% if search_query %}<input type="hidden" name="q" value="{{ search_query }}">{% endif %}
+              <select name="role" class="pa-select" onchange="this.form.submit()">
+                <option value="">All Roles</option>
+                {% for code, label in role_choices %}
+                  <option value="{{ code }}" {% if role_filter == code %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+              <select name="status" class="pa-select" onchange="this.form.submit()">
+                <option value="">All Statuses</option>
+                <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Active</option>
+                <option value="suspended" {% if status_filter == 'suspended' %}selected{% endif %}>Suspended / Deactivated</option>
+              </select>
+            </form>
+          </div>
+
+          <div class="pa-table-wrap">
+            <table class="pa-table">
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Business</th>
+                  <th>Session</th>
+                  <th>Role</th>
+                  <th>Account Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for u in users %}
+                  <tr>
+                    <td>
+                      <strong>{{ u.get_full_name|default:u.email }}</strong>
+                      <div style="font-size:12px; color:#64748B;">{{ u.email }}</div>
+                    </td>
+                    <td>{{ u.business.name|default:"Platform-Level" }}</td>
+                    <td>
+                      {% if u.id in logged_in_user_ids %}
+                        <span class="pa-badge pa-badge-online"><span class="pa-online-dot"></span>Logged In</span>
+                      {% else %}
+                        <span style="font-size:12px; color:#94A3B8;">Offline</span>
+                      {% endif %}
+                    </td>
+                    <td>
+                      <form method="POST" action="?tab=users" class="pa-inline-form">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="update_user_role">
+                        <input type="hidden" name="user_id" value="{{ u.id }}">
+                        <select name="role" class="pa-select" aria-label="Role for {{ u.email }}">
+                          {% for code, label in role_choices %}
+                            <option value="{{ code }}" {% if u.role == code %}selected{% endif %}>{{ label }}</option>
+                          {% endfor %}
+                        </select>
+                        <button type="submit" class="pa-btn pa-btn-outline pa-btn-sm">Update</button>
+                      </form>
+                    </td>
+                    <td>
+                      {% if u.is_active %}
+                        <span class="pa-badge pa-badge-active">Active</span>
+                      {% else %}
+                        <span class="pa-badge pa-badge-inactive">Suspended</span>
+                      {% endif %}
+                    </td>
+                    <td>
+                      {% if u.id != request.user.id %}
+                        <form method="POST" action="?tab=users" class="pa-inline-form">
+                          {% csrf_token %}
+                          <input type="hidden" name="user_id" value="{{ u.id }}">
+                          {% if u.is_active %}
+                            <input type="hidden" name="action" value="suspend_user">
+                            <button type="submit" class="pa-btn pa-btn-danger-soft pa-btn-sm">Suspend / Deactivate</button>
+                          {% else %}
+                            <input type="hidden" name="action" value="activate_user">
+                            <button type="submit" class="pa-btn pa-btn-success-soft pa-btn-sm">Activate</button>
+                          {% endif %}
+                        </form>
+                      {% else %}
+                        <span style="font-size:12px; color:#64748B;">Current User</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% empty %}
+                  <tr>
+                    <td colspan="6" style="text-align:center; color:#64748B; padding:24px;">No users match your current filter.</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
+
+      <!-- TAB: LOGGED-IN USERS & SESSIONS -->
+      {% if active_tab == 'sessions' %}
+        <section class="pa-section">
+          <div class="pa-section-header">
+            <div>
+              <h2>Logged-In Users &amp; Active Sessions</h2>
+              <p>Monitor currently signed-in users, revoke sessions, or suspend accounts immediately</p>
+            </div>
+            {% if active_sessions %}
+              <form method="POST" action="?tab=sessions">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="revoke_other_sessions">
+                <button type="submit" class="pa-btn pa-btn-danger-soft pa-btn-sm">Revoke All Other Sessions</button>
+              </form>
+            {% endif %}
+          </div>
+
+          <div class="pa-table-wrap">
+            <table class="pa-table">
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Role &amp; Business</th>
+                  <th>IP Address</th>
+                  <th>Signed In</th>
+                  <th>Expires</th>
+                  <th>Controls</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for sess in active_sessions %}
+                  <tr>
+                    <td>
+                      <strong>{{ sess.user.get_full_name|default:sess.user.email }}</strong>
+                      <div style="font-size:12px; color:#64748B;">{{ sess.user.email }}</div>
+                    </td>
+                    <td>
+                      <span class="pa-badge pa-badge-business">{{ sess.user.get_role_display }}</span>
+                      <div style="font-size:12px; color:#64748B; margin-top:2px;">{{ sess.user.business.name|default:"Platform-Level" }}</div>
+                    </td>
+                    <td style="font-size:12px; font-family:var(--font-mono);">{{ sess.ip_address|default:"-" }}</td>
+                    <td style="font-size:12px; color:#64748B;">{{ sess.created_at|naturaltime }}</td>
+                    <td style="font-size:12px; color:#64748B;">{{ sess.expires_at|naturaltime }}</td>
+                    <td>
+                      <div class="pa-inline-form">
+                        <form method="POST" action="?tab=sessions" class="pa-inline-form">
+                          {% csrf_token %}
+                          <input type="hidden" name="action" value="revoke_session">
+                          <input type="hidden" name="session_id" value="{{ sess.id }}">
+                          <button type="submit" class="pa-btn pa-btn-outline pa-btn-sm">Revoke Session</button>
+                        </form>
+                        {% if sess.user.id != request.user.id and sess.user.is_active %}
+                          <form method="POST" action="?tab=sessions" class="pa-inline-form">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="suspend_user">
+                            <input type="hidden" name="user_id" value="{{ sess.user.id }}">
+                            <button type="submit" class="pa-btn pa-btn-danger-soft pa-btn-sm">Suspend User</button>
+                          </form>
+                        {% endif %}
+                      </div>
+                    </td>
+                  </tr>
+                {% empty %}
+                  <tr>
+                    <td colspan="6" style="text-align:center; color:#64748B; padding:24px;">No active user sessions found.</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
+
+      <!-- TAB: AUDIT TRAIL -->
+      {% if active_tab == 'audit' %}
+        <section class="pa-section">
+          <div class="pa-section-header">
+            <div>
+              <h2>Platform Audit Trail</h2>
+              <p>Chronological log of logins, role changes, tenant updates, and session revocations</p>
+            </div>
+          </div>
+
+          <div class="pa-table-wrap">
+            <table class="pa-table">
+              <thead>
+                <tr>
+                  <th>Actor</th>
+                  <th>Action</th>
+                  <th>Target</th>
+                  <th>IP Address</th>
+                  <th>When</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for log in recent_activities %}
+                  <tr>
+                    <td>{{ log.user.email|default:"System" }}</td>
+                    <td><span class="pa-badge pa-badge-business">{{ log.action }}</span></td>
+                    <td>{{ log.model_name }}</td>
+                    <td style="font-size:12px; font-family:var(--font-mono);">{{ log.ip_address|default:"-" }}</td>
+                    <td style="font-size:12px; color:#64748B;">{{ log.timestamp|naturaltime }}</td>
+                  </tr>
+                {% empty %}
+                  <tr>
+                    <td colspan="5" style="text-align:center; color:#64748B; padding:24px;">No activity recorded yet.</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
+    </div>
+  </div>
+</div>
+</body>
+</html>

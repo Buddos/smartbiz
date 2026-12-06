@@ -7,7 +7,8 @@
     <nav class="retail-nav">
         <p class="retail-nav-label">Main</p>
         <a class="retail-nav-link {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}" href="{% url 'dashboard' %}"><i class="fas fa-house" aria-hidden="true"></i><span>Dashboard</span></a>
-        <a class="retail-nav-link {% if request.resolver_match.app_name == 'sales' %}active{% endif %}" href="{% url 'sales:list' %}"><i class="fas fa-cash-register" aria-hidden="true"></i><span>Sales</span></a>
+        <a class="retail-nav-link {% if request.resolver_match.app_name == 'sales' and request.resolver_match.url_name == 'create' %}active{% endif %}" href="{% url 'sales:create' %}"><i class="fas fa-bolt" aria-hidden="true"></i><span>Point of Sale</span></a>
+        <a class="retail-nav-link {% if request.resolver_match.app_name == 'sales' and request.resolver_match.url_name != 'create' and request.resolver_match.url_name != 'mpesa_unmatched' %}active{% endif %}" href="{% url 'sales:list' %}"><i class="fas fa-cash-register" aria-hidden="true"></i><span>Sales</span></a>
         <a class="retail-nav-link {% if request.resolver_match.app_name == 'expenses' %}active{% endif %}" href="{% url 'expenses:list' %}"><i class="fas fa-receipt" aria-hidden="true"></i><span>Expenses</span></a>
         <p class="retail-nav-label">Inventory</p>
         <a class="retail-nav-link {% if request.resolver_match.app_name == 'products' %}active{% endif %}" href="{% url 'products:list' %}"><i class="fas fa-box" aria-hidden="true"></i><span>Products</span></a>

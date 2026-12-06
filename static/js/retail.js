@@ -172,4 +172,22 @@ document.addEventListener("DOMContentLoaded", () => {
         const status = detail.scanner.querySelector("[data-scanner-status]");
         if (status) status.textContent = "Added one unit to the purchase order.";
     });
+
+    // Prefetch same-origin sidebar pages on hover/touch for instant navigation
+    const prefetched = new Set();
+    const prefetchLink = (link) => {
+        const href = link.getAttribute("href");
+        if (!href || href.startsWith("#") || prefetched.has(href)) return;
+        if (link.origin !== window.location.origin) return;
+        prefetched.add(href);
+        const hint = document.createElement("link");
+        hint.rel = "prefetch";
+        hint.href = href;
+        hint.as = "document";
+        document.head.appendChild(hint);
+    };
+    document.querySelectorAll(".retail-nav-link").forEach((link) => {
+        link.addEventListener("pointerenter", () => prefetchLink(link), { passive: true, once: true });
+        link.addEventListener("touchstart", () => prefetchLink(link), { passive: true, once: true });
+    });
 });

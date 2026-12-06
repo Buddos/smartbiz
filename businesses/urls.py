@@ -1,11 +1,12 @@
 from django.urls import path
-from . import views
+from . import owner_views, views
 
 app_name = 'businesses'
 
 urlpatterns = [
-    # Business Setup
+    # Business Setup & Owner Dashboard
     path('setup/', views.business_setup, name='setup'),
+    path('owner-dashboard/', owner_views.owner_dashboard_view, name='owner_dashboard'),
     
     # Business Settings
     path('settings/', views.business_settings_view, name='settings'),
