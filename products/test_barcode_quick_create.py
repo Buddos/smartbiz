@@ -70,3 +70,5 @@ class BarcodeQuickCreateTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "live-barcode-modal")
         self.assertContains(resp, "barcode-scanner.js")
+        self.assertContains(resp, "data-not-found-message")
+        self.assertContains(resp, 'id="sc-stock" name="current_stock" class="input-field mt-1 w-full" min="0" value="0"', html=False)

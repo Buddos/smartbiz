@@ -63,6 +63,184 @@
   </section>
   {% endif %}
 
+  {% if autopilot_settings %}
+  <section class="insights-actions" aria-labelledby="autopilot-heading">
+    <div class="insights-section-heading">
+      <div>
+        <h2 id="autopilot-heading">Retail Autopilot</h2>
+        <p>Registered actions use deterministic safety rules and the same services as the rest of SmartBiz.</p>
+      </div>
+      {% if autopilot_can_manage %}
+      <form method="post" action="{% url 'ai_engine:autopilot_pause' %}">
+        {% csrf_token %}
+        <input type="hidden" name="paused" value="{% if autopilot_settings.paused %}0{% else %}1{% endif %}">
+        <button type="submit">{% if autopilot_settings.paused %}Resume Autopilot{% else %}Pause Autopilot{% endif %}</button>
+      </form>
+      {% endif %}
+    </div>
+    <p role="status">
+      {% if autopilot_settings.paused %}<strong>Paused</strong>{% else %}<strong>Active</strong>{% endif %}
+      {% if autopilot_settings.pause_reason %} · {{ autopilot_settings.pause_reason }}{% endif %}
+      · Business autonomy ceiling: {{ autopilot_settings.get_autonomy_display }}
+      · Data readiness {{ autopilot_readiness.score }}/100
+      {% if autopilot_readiness.history_days %} · {{ autopilot_readiness.history_days }} days of sales history{% endif %}
+    </p>
+    {% if autopilot_can_manage %}
+    <form method="post" action="{% url 'ai_engine:autopilot_business_autonomy' %}">
+      {% csrf_token %}
+      <label>Business-level autonomy
+        <select name="autonomy">
+          {% for value, label in autonomy_levels %}
+          <option value="{{ value }}" {% if autopilot_settings.autonomy == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label><input type="checkbox" name="owner_confirmation" value="yes"> Owner confirms business-wide automatic mode</label>
+      <button type="submit">Save business mode</button>
+    </form>
+    <p>Business-level mode is a ceiling. No action may exceed it, and every action still needs its own trust and safety checks.</p>
+    {% endif %}
+    {% if autopilot_readiness.fixes %}
+    <details>
+      <summary>What to fix to improve readiness</summary>
+      <ul>{% for fix in autopilot_readiness.fixes %}<li>{{ fix }}</li>{% endfor %}</ul>
+    </details>
+    {% endif %}
+
+    {% if autopilot_suggestions %}
+    <h3>Autopilot suggestions</h3>
+    {% for suggestion in autopilot_suggestions %}
+    <article class="insights-action-item">
+      <div>
+        <strong>{{ suggestion.title }}</strong>
+        <p>{{ suggestion.suggestion }}</p>
+        {% if suggestion.impact_estimate.monthly_profit_kes %}
+        <p>Estimated monthly profit effect: {{ user.business.currency }} {{ suggestion.impact_estimate.monthly_profit_kes.low }}-{{ suggestion.impact_estimate.monthly_profit_kes.high }} · Confidence {{ suggestion.impact_estimate.confidence_percent|default:"0" }}%</p>
+        {% endif %}
+        <details>
+          <summary>Review proposed changes</summary>
+          <pre>{{ suggestion.preview_text }}</pre>
+        </details>
+      </div>
+      <form method="post" action="{% url 'ai_engine:rec_status' suggestion.id 'ACCEPTED' %}">
+        {% csrf_token %}<button type="submit">Accept suggestion</button>
+      </form>
+      <form method="post" action="{% url 'ai_engine:rec_status' suggestion.id 'DISMISSED' %}">
+        {% csrf_token %}
+        <label>Reason for dismissing
+          <input name="reason" maxlength="1000" required>
+        </label>
+        <button type="submit">Dismiss</button>
+      </form>
+    </article>
+    {% endfor %}
+    {% endif %}
+
+    <div class="insights-action-columns">
+      {% for entry in autopilot_actions %}
+      <article class="insights-action-item">
+        <div>
+          <strong>{{ entry.definition.description }}</strong>
+          <p>Risk: {{ entry.definition.risk|title }} · Mode: {{ entry.config.get_autonomy_display }} ·
+            Trust proposals: {{ entry.trust.accepted }}/{{ entry.trust.proposals }} accepted ·
+            {{ entry.trust.reversals }} reversals
+          </p>
+          {% if entry.trust.eligible_for_auto and entry.config.autonomy != 'AUTO' %}
+          <p>Eligible to request automatic mode. Owner confirmation is required.</p>
+          {% endif %}
+        </div>
+        {% if autopilot_can_manage %}
+        <form method="post" action="{% url 'ai_engine:autopilot_autonomy' entry.definition.key %}">
+          {% csrf_token %}
+          <label>Autonomy
+            <select name="autonomy">
+              {% for value, label in autonomy_levels %}
+              <option value="{{ value }}"
+                {% if entry.config.autonomy == value %}selected{% endif %}
+                {% if forloop.counter0 > entry.maximum_autonomy_index %}disabled{% endif %}
+                {% if entry.high_risk and value == 'PREPARE' %}disabled{% endif %}
+                {% if entry.high_risk and value == 'AUTO' %}disabled{% endif %}
+                {% if value == 'AUTO' and not entry.trust.eligible_for_auto %}disabled{% endif %}
+                {% if value == 'AUTO' and autopilot_settings.autonomy != 'AUTO' %}disabled{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          {% if entry.definition.risk == 'high' %}
+          <p>High-risk actions cannot use automatic mode.</p>
+          {% endif %}
+          {% if entry.trust.eligible_for_auto %}
+          <label><input type="checkbox" name="owner_confirmation" value="yes"> I confirm automatic mode for this action (Owner only)</label>
+          {% endif %}
+          <button type="submit">Save mode</button>
+        </form>
+        <form method="post" action="{% url 'ai_engine:autopilot_request' entry.definition.key %}">
+          {% csrf_token %}
+          <input type="hidden" name="params" value="{}">
+          <input type="hidden" name="idempotency_key" value="{{ entry.idempotency_key }}">
+          <button type="submit">Evaluate action</button>
+        </form>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+
+    {% if autopilot_approvals %}
+    <h3>Waiting for your approval</h3>
+    {% for approval in autopilot_approvals %}
+    <article class="insights-action-item">
+      <div>
+        <strong>{{ approval.plan_item.action_key }}</strong>
+        <p>{{ approval.reason }} · Expires {{ approval.expires_at|date:"j M Y H:i" }}</p>
+        <pre>{{ approval.preview_text }}</pre>
+      </div>
+      {% if autopilot_can_approve %}
+      <form method="post" action="{% url 'ai_engine:autopilot_approval' approval.id 'approve' %}">{% csrf_token %}<button type="submit">Approve</button></form>
+      <form method="post" action="{% url 'ai_engine:autopilot_approval' approval.id 'edit' %}">
+        {% csrf_token %}
+        <label>Edit action parameters as JSON
+          <textarea name="params" rows="3" required>{{ approval.params_text }}</textarea>
+        </label>
+        <button type="submit">Save edited preview</button>
+      </form>
+      <form method="post" action="{% url 'ai_engine:autopilot_approval' approval.id 'reject' %}">
+        {% csrf_token %}
+        <label>Reason for rejection <input name="reason" maxlength="1000" required></label>
+        <button type="submit">Reject</button>
+      </form>
+      {% endif %}
+    </article>
+    {% endfor %}
+    {% endif %}
+
+    {% if autopilot_activities %}
+    <h3>Recent Autopilot activity</h3>
+    {% for activity in autopilot_activities %}
+    <article class="insights-action-item">
+      <div>
+        <strong>{{ activity.action_key }} · {{ activity.get_status_display }}</strong>
+        <p>{{ activity.created_at|date:"j M Y H:i" }} · {{ activity.actor_label }}</p>
+        {% if activity.status == 'SHADOW' %}<p>Would have done: {{ activity.result.summary }}</p>{% endif %}
+        {% if activity.status == 'DENIED' %}<p>{{ activity.result.reasons|join:" " }}</p>{% endif %}
+        {% if activity.status == 'SHADOW' or activity.status == 'SUGGESTED' %}
+        <details><summary>Review exact dry-run changes</summary><pre>{{ activity.preview_text }}</pre></details>
+        {% endif %}
+        {% if activity.status == 'FAILED' %}<p>{{ activity.result.error }}</p>{% endif %}
+        {% if activity.result.wa_link %}
+        <p><a href="{{ activity.result.wa_link }}" target="_blank" rel="noopener noreferrer">Open WhatsApp to send approved reminder</a></p>
+        {% endif %}
+        {% if activity.status == 'EXECUTED' or activity.status == 'UNDONE' %}
+        <details><summary>Review execution record</summary><pre>{{ activity.result_text }}</pre></details>
+        {% endif %}
+      </div>
+      {% if autopilot_can_manage and activity.can_undo %}
+      <form method="post" action="{% url 'ai_engine:autopilot_undo' activity.id %}">{% csrf_token %}<button type="submit">Undo</button></form>
+      {% endif %}
+    </article>
+    {% endfor %}
+    {% endif %}
+  </section>
+  {% endif %}
+
   <nav class="insights-filters" aria-label="Insight filters">
     <div class="insights-filter-group">
       <a href="?category=all&amp;status={{ selected_status }}" class="{% if selected_category == 'all' %}active{% endif %}">All</a>
@@ -148,7 +326,23 @@
         <h3>To do</h3>
         {% for recommendation in accepted_recommendations %}
         <article class="insights-action-item">
-          <div><strong>{{ recommendation.title }}</strong><p>Due {{ recommendation.due_date|date:"j M Y"|default:"No due date" }} · {{ recommendation.owner.get_full_name|default:recommendation.owner.email|default:"Owner" }}</p></div>
+          <div>
+            <strong>{{ recommendation.title }}</strong>
+            <p>Due {{ recommendation.due_date|date:"j M Y"|default:"No due date" }} · {{ recommendation.owner.get_full_name|default:recommendation.owner.email|default:"Owner" }}</p>
+            {% if recommendation.impact_estimate.monthly_profit_kes %}
+            <p>Estimated monthly profit effect: {{ user.business.currency }} {{ recommendation.impact_estimate.monthly_profit_kes.low }}-{{ recommendation.impact_estimate.monthly_profit_kes.high }} · Confidence {{ recommendation.impact_estimate.confidence_percent|default:"0" }}%</p>
+            {% endif %}
+            {% if recommendation.outcome_text %}
+            <details><summary>Expected versus measured outcomes</summary><pre>{{ recommendation.outcome_text }}</pre></details>
+            {% endif %}
+            {% if recommendation.apply_price_params_text and autopilot_can_manage %}
+            <form method="post" action="{% url 'ai_engine:autopilot_request' 'profit.apply_price' %}">
+              {% csrf_token %}
+              <input type="hidden" name="params" value="{{ recommendation.apply_price_params_text }}">
+              <button type="submit">Request owner price approval</button>
+            </form>
+            {% endif %}
+          </div>
           <form method="post" action="{% url 'ai_engine:rec_status' recommendation.id 'DONE' %}">{% csrf_token %}<button type="submit">Mark complete</button></form>
         </article>
         {% empty %}<p class="insights-muted">No accepted actions yet.</p>{% endfor %}

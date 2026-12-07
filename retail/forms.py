@@ -12,12 +12,15 @@ INPUT_CLASS = "input-field"
 class RetailSupplierForm(forms.ModelForm):
     class Meta:
         model = RetailSupplier
-        fields = ["name", "phone", "email", "lead_time_days", "notes"]
+        fields = ["name", "phone", "email", "lead_time_days", "minimum_order_value", "notes"]
         widgets = {
             "name": forms.TextInput(attrs={"class": INPUT_CLASS}),
             "phone": forms.TextInput(attrs={"class": INPUT_CLASS}),
             "email": forms.EmailInput(attrs={"class": INPUT_CLASS}),
             "lead_time_days": forms.NumberInput(attrs={"class": INPUT_CLASS, "min": 0}),
+            "minimum_order_value": forms.NumberInput(
+                attrs={"class": INPUT_CLASS, "min": 0, "step": "0.01"}
+            ),
             "notes": forms.Textarea(attrs={"class": INPUT_CLASS, "rows": 2}),
         }
 

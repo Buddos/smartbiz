@@ -18,4 +18,10 @@ urlpatterns = [
     path("insights/<uuid:insight_id>/remind/", views.insight_remind_view, name="insight_remind"),
     path("insights/<uuid:insight_id>/undo-dismiss/", views.insight_undo_dismiss_view, name="insight_undo_dismiss"),
     path("insights/<uuid:insight_id>/status/<str:status>/", views.insight_status_view, name="insight_status"),
+    path("autopilot/pause/", views.autopilot_pause_view, name="autopilot_pause"),
+    path("autopilot/autonomy/", views.autopilot_business_autonomy_view, name="autopilot_business_autonomy"),
+    path("autopilot/actions/<str:action_key>/autonomy/", views.autopilot_autonomy_view, name="autopilot_autonomy"),
+    path("autopilot/actions/<str:action_key>/run/", views.autopilot_request_action_view, name="autopilot_request"),
+    path("autopilot/approvals/<uuid:approval_id>/<str:decision>/", views.autopilot_approval_view, name="autopilot_approval"),
+    path("autopilot/activities/<uuid:activity_id>/undo/", views.autopilot_undo_view, name="autopilot_undo"),
 ]

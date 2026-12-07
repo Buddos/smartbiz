@@ -407,7 +407,21 @@ def product_update_view(request, product_id):
     if request.method == 'POST':
         form = ProductForm(request.POST, request.FILES, instance=product, business=request.user.business)
         if form.is_valid():
-            product = form.save()
+            old_selling_price = product.selling_price
+            requested_selling_price = form.cleaned_data['selling_price']
+            product = form.save(commit=False)
+            product.selling_price = old_selling_price
+            product.save()
+            form.save_m2m()
+            if requested_selling_price != old_selling_price:
+                from .services import update_selling_price
+
+                product = update_selling_price(
+                    business=request.user.business,
+                    product_id=product.pk,
+                    selling_price=requested_selling_price,
+                    expected_price=old_selling_price,
+                )
             lead_time_days = form.cleaned_data.get("lead_time_days")
             variants = form.cleaned_data.get("variants", "").strip()
             product.metadata = {

@@ -1,5 +1,4 @@
 import csv
-from calendar import monthrange
 from functools import wraps
 
 from django.contrib import messages
@@ -18,6 +17,7 @@ from accounts.decorators import business_required, permission_required
 from accounts.models import UserActivity
 from .forms import ExpenseCategoryForm, ExpenseForm, RecurringExpenseForm
 from .models import Expense, ExpenseCategory, RecurringExpense
+from .services import _next_recurring_date, confirm_recurring_expense
 
 
 DEFAULT_CATEGORIES = [
@@ -407,66 +407,22 @@ def expense_export_view(request):
     return response
 
 
-def _next_recurring_date(schedule, due_date):
-    if schedule.frequency == "WEEKLY":
-        return due_date + timedelta(days=7)
-    months = 3 if schedule.frequency == "QUARTERLY" else 1
-    month_index = due_date.month - 1 + months
-    year = due_date.year + month_index // 12
-    month = month_index % 12 + 1
-    day = min(schedule.anchor_day or due_date.day, monthrange(year, month)[1])
-    return date(year, month, day)
-
-
 @login_required
 @business_required
 @require_POST
 @_expense_approval_access
 def recurring_expense_confirm_view(request, schedule_id):
     business = request.user.business
-    today = timezone.localdate()
-    with transaction.atomic():
-        schedule = get_object_or_404(
-            RecurringExpense.objects.select_for_update(),
-            id=schedule_id,
+    try:
+        expense = confirm_recurring_expense(
             business=business,
-            is_active=True,
+            schedule_id=schedule_id,
+            actor=request.user,
         )
-        due_date = schedule.next_due_date
-        if Expense.objects.filter(
-            recurring_schedule=schedule,
-            recurring_due_date=due_date,
-        ).exists():
-            messages.error(request, "This due occurrence has already been recorded.")
-            return redirect(f"{reverse('expenses:list')}?tab=recurring")
-        expense = Expense.objects.create(
-            business=business,
-            category=schedule.category,
-            title=schedule.title,
-            amount=schedule.amount,
-            expense_date=today,
-            payment_method=schedule.payment_method,
-            vendor=schedule.vendor,
-            notes=schedule.notes,
-            recurring_schedule=schedule,
-            recurring_due_date=due_date,
-            created_by=request.user,
-        )
-        schedule.next_due_date = _next_recurring_date(schedule, due_date)
-        schedule.save(update_fields=["next_due_date"])
-        UserActivity.objects.create(
-            user=request.user,
-            business=business,
-            action="CREATE",
-            model_name="Expense",
-            object_id=str(expense.pk),
-            changes={
-                "recurring_schedule": str(schedule.pk),
-                "due_date": due_date.isoformat(),
-                "amount": str(schedule.amount),
-            },
-        )
-    messages.success(request, f"Expense for {schedule.title} was confirmed and recorded.")
+    except ValueError as error:
+        messages.error(request, str(error))
+        return redirect(f"{reverse('expenses:list')}?tab=recurring")
+    messages.success(request, f"Expense for {expense.title} was confirmed and recorded.")
     return redirect(f"{reverse('expenses:list')}?tab=recurring")
 
 

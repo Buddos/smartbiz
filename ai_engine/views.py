@@ -1,7 +1,11 @@
 from datetime import date, timedelta
+import hashlib
+import json
+import uuid
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.db.models import Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -12,7 +16,24 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.decorators import business_required, role_required
-from .models import AIInsight, AIInsightFeedback, AIRecommendation, ForecastResult
+from .action_registry import action_catalog, get_action
+from .autopilot import (
+    calculate_data_readiness,
+    decide_approval,
+    request_action,
+    undo_activity,
+)
+from .models import (
+    AIInsight,
+    AIInsightFeedback,
+    AIRecommendation,
+    ActionAutonomy,
+    ApprovalRequest,
+    AutopilotSettings,
+    EngineActivity,
+    ForecastResult,
+    PlanItem,
+)
 from .explanation_text import confidence_details, method_label
 from .services import (
     answer_question,
@@ -77,6 +98,24 @@ def intelligence_home(request):
         recs = recs.filter(category__in={"Sales", "Expense", "Money", "Financial"})
     accepted_recommendations = recs.filter(status="ACCEPTED")[:12]
     done_recommendations = recs.filter(status="DONE")[:12]
+    for recommendation in accepted_recommendations:
+        recommendation.apply_price_params_text = ""
+        recommendation.outcome_text = json.dumps(
+            recommendation.outcome_measurements,
+            indent=2,
+            sort_keys=True,
+        ) if recommendation.outcome_measurements else ""
+        if recommendation.action_key == "profit.pricing_guidance":
+            plan_item = recommendation.plan_items.filter(
+                business=business,
+            ).order_by("-created_at").first()
+            preview = plan_item.preview if plan_item else {}
+            if preview.get("product_id") and preview.get("suggested_price"):
+                recommendation.apply_price_params_text = json.dumps({
+                    "product_id": preview["product_id"],
+                    "new_price": preview["suggested_price"],
+                    "recommendation_id": str(recommendation.pk),
+                })
     forecast = ForecastResult.objects.filter(business=business).first() if business else None
     quality = get_data_quality_flags(business) if business else {"warnings": []}
     if request.user.role == "ACCOUNTANT":
@@ -142,6 +181,97 @@ def intelligence_home(request):
             "wins": last_week_insights.filter(severity_score__lt=0.5).order_by("-score")[:3],
             "fixes": last_week_insights.filter(severity_score__gte=0.5).order_by("-score")[:3],
         }
+    autopilot_context = {}
+    if business and request.user.role in {"OWNER", "MANAGER", "ACCOUNTANT"}:
+        expired_approvals = ApprovalRequest.objects.filter(
+            business=business,
+            status="PENDING",
+            expires_at__lte=timezone.now(),
+        )
+        expired_plan_item_ids = list(expired_approvals.values_list("plan_item_id", flat=True))
+        expired_approvals.update(status="EXPIRED", decided_at=timezone.now())
+        PlanItem.objects.filter(id__in=expired_plan_item_ids).update(status="EXPIRED")
+        autopilot_settings = AutopilotSettings.objects.get_or_create(business=business)[0]
+        readiness = calculate_data_readiness(business)
+        actions = []
+        for action in action_catalog():
+            action_config = ActionAutonomy.objects.get_or_create(
+                business=business,
+                action_key=action.key,
+                defaults={"autonomy": action.default_autonomy},
+            )[0]
+            actions.append({
+                "definition": action,
+                "config": action_config,
+                "trust": _trust_summary_for_view(business, action.key),
+                "high_risk": action.risk == "high",
+                "maximum_autonomy_index": ("OFF", "SHADOW", "SUGGEST", "PREPARE", "AUTO").index(
+                    action.maximum_autonomy
+                ),
+                "idempotency_key": str(uuid.uuid4()),
+            })
+        approvals = ApprovalRequest.objects.filter(
+            business=business,
+            status="PENDING",
+            expires_at__gt=timezone.now(),
+        ).select_related("plan_item").order_by("created_at")
+        approvals = [
+            approval for approval in approvals
+            if request.user.role in approval.approver_roles
+            and (not get_action(approval.action_key).financial or request.user.role == "ACCOUNTANT")
+        ]
+        for approval in approvals:
+            approval.preview_text = json.dumps(approval.dry_run_preview, indent=2, sort_keys=True)
+            approval.params_text = json.dumps(approval.params, indent=2, sort_keys=True)
+        pending_recommendation_ids = ApprovalRequest.objects.filter(
+            business=business,
+            status="PENDING",
+            plan_item__recommendation__isnull=False,
+        ).values_list("plan_item__recommendation_id", flat=True)
+        suggestions = AIRecommendation.objects.none()
+        if request.user.role != "ACCOUNTANT":
+            suggestions = list(AIRecommendation.objects.filter(
+                business=business,
+                status="OPEN",
+                action_key__in=[action.key for action in action_catalog()],
+            ).exclude(id__in=pending_recommendation_ids))
+            from .profit_optimizer import impact_rank
+
+            suggestions.sort(
+                key=lambda suggestion: impact_rank(suggestion.impact_estimate),
+                reverse=True,
+            )
+        for suggestion in suggestions:
+            plan_item = suggestion.plan_items.filter(business=business).order_by("-created_at").first()
+            suggestion.preview_text = (
+                json.dumps(plan_item.preview, indent=2, sort_keys=True)
+                if plan_item else "{}"
+            )
+        activities = EngineActivity.objects.filter(business=business).select_related(
+            "actor_user",
+        ).order_by("-created_at")[:10]
+        now = timezone.now()
+        for activity in activities:
+            activity.can_undo = bool(
+                activity.status == "EXECUTED"
+                and activity.reversible
+                and activity.undo_expires_at
+                and activity.undo_expires_at > now
+            )
+            activity.preview_text = json.dumps(activity.before_snapshot, indent=2, sort_keys=True)
+            activity.result_text = json.dumps(activity.result, indent=2, sort_keys=True)
+        autopilot_context = {
+            "autopilot_settings": autopilot_settings,
+            "autopilot_readiness": readiness,
+            "autopilot_actions": actions,
+            "autopilot_approvals": approvals,
+            "autopilot_suggestions": suggestions,
+            "autopilot_activities": activities,
+            "autopilot_can_configure": request.user.role in {"OWNER", "MANAGER"},
+            "autopilot_can_approve": request.user.role in {"OWNER", "MANAGER", "ACCOUNTANT"},
+            "autopilot_can_manage": request.user.role in {"OWNER", "MANAGER"},
+            "autonomy_levels": ActionAutonomy.LEVELS,
+        }
     return render(request, "ai_engine/home.html", {
         "insights": insights,
         "top_priorities": top_priorities,
@@ -154,7 +284,268 @@ def intelligence_home(request):
         "selected_status": status_filter,
         "monday_summary": monday_summary,
         "title": "AI Insights",
+        **autopilot_context,
     })
+
+
+def _trust_summary_for_view(business, action_key):
+    from .autopilot import _trust_summary
+
+    return _trust_summary(business, action_key)
+
+
+def _autopilot_error(request, error):
+    messages.error(request, str(error))
+    return redirect("ai_engine:home")
+
+
+@login_required
+@business_required
+@role_required(["OWNER", "MANAGER"])
+@require_POST
+@transaction.atomic
+def autopilot_pause_view(request):
+    business = request.user.business
+    pause_value = request.POST.get("paused")
+    if pause_value not in {"0", "1"}:
+        return _autopilot_error(request, "Choose whether to pause or resume Autopilot.")
+    pause = pause_value == "1"
+    settings, _ = AutopilotSettings.objects.select_for_update().get_or_create(business=business)
+    if pause:
+        settings.paused = True
+        settings.anomaly_paused = False
+        settings.pause_reason = "Paused by the business owner or manager."
+        settings.paused_at = timezone.now()
+    else:
+        settings.paused = False
+        settings.anomaly_paused = False
+        settings.pause_reason = ""
+        settings.paused_at = None
+    settings.updated_by = request.user
+    settings.save(update_fields=[
+        "paused", "anomaly_paused", "pause_reason", "paused_at", "updated_by", "updated_at",
+    ])
+    from accounts.models import UserActivity
+
+    UserActivity.objects.create(
+        user=request.user,
+        business=business,
+        action="UPDATE",
+        model_name="AutopilotSettings",
+        object_id=str(business.id),
+        changes={"paused": pause},
+    )
+    messages.success(request, "Autopilot paused." if pause else "Autopilot resumed.")
+    return redirect("ai_engine:home")
+
+
+@login_required
+@business_required
+@role_required(["OWNER", "MANAGER"])
+@require_POST
+@transaction.atomic
+def autopilot_business_autonomy_view(request):
+    autonomy = request.POST.get("autonomy", "").upper()
+    if autonomy not in dict(ActionAutonomy.LEVELS):
+        return _autopilot_error(request, "Choose a valid business-level Autopilot mode.")
+    if autonomy == "AUTO" and (
+        request.user.role != "OWNER"
+        or request.POST.get("owner_confirmation") != "yes"
+    ):
+        return _autopilot_error(request, "Only an Owner can confirm automatic mode for the business.")
+    settings, _created = AutopilotSettings.objects.select_for_update().get_or_create(
+        business=request.user.business,
+    )
+    previous = settings.autonomy
+    settings.autonomy = autonomy
+    settings.updated_by = request.user
+    settings.save(update_fields=["autonomy", "updated_by", "updated_at"])
+    from accounts.models import UserActivity
+
+    UserActivity.objects.create(
+        user=request.user,
+        business=request.user.business,
+        action="UPDATE",
+        model_name="AutopilotSettings",
+        object_id=str(settings.business_id),
+        changes={"autonomy_from": previous, "autonomy_to": autonomy},
+    )
+    messages.success(request, f"Business-level Autopilot mode updated to {settings.get_autonomy_display()}.")
+    return redirect("ai_engine:home")
+
+
+@login_required
+@business_required
+@role_required(["OWNER", "MANAGER"])
+@require_POST
+@transaction.atomic
+def autopilot_autonomy_view(request, action_key):
+    try:
+        action = get_action(action_key)
+    except ValueError as error:
+        return _autopilot_error(request, error)
+    autonomy = request.POST.get("autonomy", "").upper()
+    if autonomy not in dict(ActionAutonomy.LEVELS):
+        return _autopilot_error(request, "Choose a valid Autopilot mode.")
+    autonomy_order = ("OFF", "SHADOW", "SUGGEST", "PREPARE", "AUTO")
+    if autonomy_order.index(autonomy) > autonomy_order.index(action.maximum_autonomy):
+        return _autopilot_error(
+            request,
+            f"This action cannot be configured above {action.maximum_autonomy.title()}.",
+        )
+    if action.risk == "high" and autonomy in {"PREPARE", "AUTO"}:
+        return _autopilot_error(request, "High-risk actions are capped at Suggest.")
+    if autonomy == "AUTO" and not _trust_summary_for_view(
+        request.user.business,
+        action.key,
+    )["eligible_for_auto"]:
+        return _autopilot_error(
+            request,
+            "Automatic mode is offered only after 20 proposals reach 90% acceptance with no reversals.",
+        )
+    business_settings = AutopilotSettings.objects.get_or_create(
+        business=request.user.business,
+    )[0]
+    if autonomy == "AUTO" and business_settings.autonomy != "AUTO":
+        return _autopilot_error(
+            request,
+            "Set business-level Autopilot to Auto before enabling this action's automatic mode.",
+        )
+    if autonomy == "AUTO" and (
+        request.user.role != "OWNER"
+        or request.POST.get("owner_confirmation") != "yes"
+    ):
+        return _autopilot_error(request, "Only an Owner can confirm automatic mode for an action.")
+    AutopilotSettings.objects.select_for_update().get_or_create(
+        business=request.user.business,
+    )
+    config, _ = ActionAutonomy.objects.select_for_update().get_or_create(
+        business=request.user.business,
+        action_key=action.key,
+        defaults={"autonomy": action.default_autonomy},
+    )
+    old_value = config.autonomy
+    config.autonomy = autonomy
+    config.updated_by = request.user
+    config.save(update_fields=["autonomy", "updated_by", "updated_at"])
+    from accounts.models import UserActivity
+
+    UserActivity.objects.create(
+        user=request.user,
+        business=request.user.business,
+        action="UPDATE",
+        model_name="ActionAutonomy",
+        object_id=str(config.id),
+        changes={"action_key": action.key, "from": old_value, "to": autonomy},
+    )
+    messages.success(request, f"{action.description} mode updated to {autonomy.title()}.")
+    return redirect("ai_engine:home")
+
+
+@login_required
+@business_required
+@role_required(["OWNER", "MANAGER"])
+@require_POST
+def autopilot_request_action_view(request, action_key):
+    try:
+        action = get_action(action_key)
+        params = json.loads(request.POST.get("params", "{}"))
+        if not isinstance(params, dict):
+            raise ValueError("Action parameters must be an object.")
+        candidates = (
+            action.detector(request.user.business)
+            if not params and action.detector
+            else [params]
+        )
+        if not candidates:
+            messages.info(request, "No records currently meet this action's detector.")
+            return redirect("ai_engine:home")
+        outcomes = []
+        base_key = request.POST.get("idempotency_key") or str(uuid.uuid4())
+        for candidate in candidates[:action.limits.max_per_day]:
+            candidate_hash = hashlib.sha256(
+                json.dumps(candidate, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()[:16]
+            outcomes.append(request_action(
+                request.user.business,
+                action_key,
+                candidate,
+                actor=request.user,
+                idempotency_key=f"{base_key}-{candidate_hash}"[:120],
+            ))
+    except (ValueError, PermissionError) as error:
+        return _autopilot_error(request, error)
+    activities = [outcome["activity"] for outcome in outcomes]
+    if all(outcome.get("duplicate") for outcome in outcomes):
+        messages.info(request, "This request was already recorded.")
+    else:
+        pending = sum(activity.status == "PENDING_APPROVAL" for activity in activities)
+        suggestions = sum(activity.status == "SUGGESTED" for activity in activities)
+        shadows = sum(activity.status == "SHADOW" for activity in activities)
+        failed = [activity for activity in activities if activity.status in {"FAILED", "DENIED"}]
+        if failed:
+            reason = failed[0].result.get("error") or " ".join(failed[0].result.get("reasons", []))
+            messages.error(request, "Autopilot blocked or failed an action: " + reason)
+        elif pending:
+            messages.success(request, f"{pending} action(s) prepared and waiting for approval.")
+        elif suggestions:
+            messages.success(request, f"{suggestions} action suggestion(s) recorded for review.")
+        elif shadows:
+            messages.info(request, f"Shadow mode recorded {shadows} action(s) it would have taken.")
+        else:
+            messages.success(request, f"{len(activities)} Autopilot action(s) completed.")
+    return redirect("ai_engine:home")
+
+
+@login_required
+@business_required
+@role_required(["OWNER", "MANAGER", "ACCOUNTANT"])
+@require_POST
+def autopilot_approval_view(request, approval_id, decision):
+    if decision not in {"approve", "edit", "reject"}:
+        return _autopilot_error(request, "Choose approve, edit, or reject.")
+    try:
+        edited_params = None
+        if decision == "edit":
+            edited_params = json.loads(request.POST.get("params", ""))
+            if not isinstance(edited_params, dict):
+                raise ValueError("Edited action parameters must be an object.")
+        activity = decide_approval(
+            approval_id,
+            request.user.business,
+            request.user,
+            decision,
+            edited_params=edited_params,
+            rejection_reason=request.POST.get("reason", ""),
+        )
+    except (ValueError, PermissionError) as error:
+        return _autopilot_error(request, error)
+    if activity and activity.status == "FAILED":
+        return _autopilot_error(
+            request,
+            "The action failed and was recorded: " + activity.result.get("error", "unknown error"),
+        )
+    if isinstance(activity, dict) and activity.get("expired"):
+        return _autopilot_error(request, "This approval request expired.")
+    messages.success(request, {
+        "approve": "Approved action executed through its registered service.",
+        "edit": "The preview was updated. Review it, then approve it separately.",
+        "reject": "Approval rejected and the reason recorded.",
+    }[decision])
+    return redirect("ai_engine:home")
+
+
+@login_required
+@business_required
+@role_required(["OWNER", "MANAGER"])
+@require_POST
+def autopilot_undo_view(request, activity_id):
+    try:
+        undo_activity(activity_id, request.user.business, request.user)
+    except (ValueError, PermissionError) as error:
+        return _autopilot_error(request, error)
+    messages.success(request, "The Autopilot action was undone.")
+    return redirect("ai_engine:home")
 
 
 @login_required
@@ -392,8 +783,23 @@ def recommendation_status(request, rec_id, status):
     if request.user.role == "ACCOUNTANT" and rec.category not in {"Sales", "Expense", "Money", "Financial"}:
         return redirect("ai_engine:home")
     if status in dict(AIRecommendation.STATUS):
+        if rec.action_key and status == "DISMISSED":
+            rejection_reason = request.POST.get("reason", "").strip()
+            if not rejection_reason:
+                messages.error(request, "Provide a reason when dismissing an Autopilot suggestion.")
+                return redirect("ai_engine:home")
+            rec.outcome_note = rejection_reason[:1000]
         rec.status = status
-        rec.save(update_fields=["status", "updated_at"])
+        update_fields = ["status", "updated_at"]
+        if status == "ACCEPTED" and not rec.accepted_at:
+            rec.accepted_at = timezone.now()
+            update_fields.append("accepted_at")
+        if status == "DISMISSED" and rec.accepted_at:
+            rec.accepted_at = None
+            update_fields.append("accepted_at")
+        if rec.action_key and status == "DISMISSED":
+            update_fields.append("outcome_note")
+        rec.save(update_fields=update_fields)
         messages.success(request, "Recommendation updated.")
     return redirect("ai_engine:home")
 

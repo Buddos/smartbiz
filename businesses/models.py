@@ -1,5 +1,12 @@
+from decimal import Decimal
+
 from django.db import models
-from django.core.validators import MinLengthValidator, MaxLengthValidator
+from django.core.validators import (
+    MaxLengthValidator,
+    MaxValueValidator,
+    MinLengthValidator,
+    MinValueValidator,
+)
 from django.utils import timezone as django_timezone
 import uuid
 from accounts.models import User
@@ -180,6 +187,12 @@ class BusinessSettings(models.Model):
     alert_weekly_summary = models.BooleanField(default=True)
     low_stock_days_threshold = models.PositiveSmallIntegerField(default=3)
     expense_increase_threshold = models.DecimalField(max_digits=5, decimal_places=2, default=35)
+    target_gross_margin_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("12.00"),
+        validators=[MinValueValidator(Decimal("0.01")), MaxValueValidator(Decimal("90.00"))],
+    )
     quiet_hours_start = models.TimeField(null=True, blank=True)
     quiet_hours_end = models.TimeField(null=True, blank=True)
     

@@ -1203,15 +1203,25 @@ def credit_view(request):
                 Sale, id=sale_id, business=business, payment_method="CREDIT", balance_due__gt=0
             )
             due_date = request.POST.get("due_date") or None
+            promised_to_pay_date = request.POST.get("promised_to_pay_date") or None
             try:
                 due_date = datetime.strptime(due_date, "%Y-%m-%d").date() if due_date else None
+                promised_to_pay_date = (
+                    datetime.strptime(promised_to_pay_date, "%Y-%m-%d").date()
+                    if promised_to_pay_date else None
+                )
             except ValueError:
-                messages.error(request, "Enter a valid due date.")
+                messages.error(request, "Enter valid due and promised-to-pay dates.")
             else:
                 RetailCreditDue.objects.update_or_create(
-                    business=business, sale=sale, defaults={"due_date": due_date}
+                    business=business,
+                    sale=sale,
+                    defaults={
+                        "due_date": due_date,
+                        "promised_to_pay_date": promised_to_pay_date,
+                    },
                 )
-                messages.success(request, f"Due date updated for {sale.sale_number}.")
+                messages.success(request, f"Credit dates updated for {sale.sale_number}.")
             return redirect("retail:credit")
         if action == "payment":
             try:

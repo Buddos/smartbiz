@@ -1,5 +1,7 @@
 {% extends 'layouts/app.html' %}
+{% load static %}
 {% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/barcode-scanner.css' %}">
 <style>
   .pos-shell { min-height: calc(100vh - 48px); }
   .pos-search:focus { box-shadow: 0 0 0 3px rgba(15,110,86,.12); }
@@ -9,8 +11,6 @@
   .pos-stock-in { background:#dcfce7; color:#166534; }
   .pos-payment-method.active { border-color:#0f6e56; background:#effaf6; color:#0f6e56; }
   .pos-cart-list { max-height: calc(100vh - 390px); overflow-y:auto; }
-  body.pos-focus .retail-sidebar { display:none !important; }
-  body.pos-focus .retail-workspace { margin-left:0 !important; }
   @media (min-width:768px) {
     .pos-mobile-bar { display:none; }
   }
@@ -58,6 +58,7 @@
   <input type="hidden" name="customer_name" id="pos-customer-name" value="Walk-in Customer">
   <input type="hidden" name="customer_phone" id="pos-customer-phone" value="">
   <input type="hidden" name="customer_email" id="pos-customer-email" value="">
+  <input type="hidden" name="cross_sell_events" id="cross-sell-events" value="[]">
   <input type="hidden" name="payment_method" id="pos-payment-method" value="{{ accepted_payment_methods.0|default:'CASH' }}">
   <input type="hidden" name="discount" id="pos-discount" value="0">
   <input type="hidden" name="notes" id="pos-notes" value="">
@@ -72,12 +73,6 @@
       <h1 class="text-2xl font-bold text-gray-900">Point of Sale</h1>
       <p class="text-sm text-gray-500">Select products above and complete customer &amp; payment details below</p>
     </div>
-    <div class="flex flex-wrap gap-2">
-      <button type="button" id="hold-sale" class="btn-outline"><i class="fa-solid fa-pause mr-2"></i>Hold</button>
-      <button type="button" id="resume-sale" class="btn-outline"><i class="fa-solid fa-play mr-2"></i>Resume</button>
-      <button type="button" id="focus-mode" class="btn-outline"><i class="fa-solid fa-expand mr-2"></i>Focus mode</button>
-      <button type="button" id="keyboard-help" class="btn-outline" title="Keyboard shortcuts">?</button>
-    </div>
   </div>
 
   <div class="space-y-6">
@@ -88,10 +83,8 @@
           <input id="pos-search" class="pos-search input-field w-full pl-10" autocomplete="off"
                  placeholder="Search name, SKU or scan barcode..." autofocus>
         </div>
-        <button type="button" id="pos-scan" class="btn-outline px-4" title="Scan barcode">
-          <i class="fa-solid fa-barcode mr-2"></i>Scan
-        </button>
       </div>
+      {% include 'partials/barcode_scanner.html' with scanner_mode="pos" scanner_business_id=user.business_id only %}
 
       <div class="mb-4 flex gap-2 overflow-x-auto pb-1" id="category-chips">
         <button type="button" class="pos-chip active rounded-full border px-3 py-1.5 text-sm" data-category="">All</button>
@@ -110,7 +103,10 @@
           <button type="button" class="pos-product pos-frequent card p-3 text-left hover:border-primary-300"
                   data-product-id="{{ product.id }}" data-name="{{ product.name }}" data-sku="{{ product.sku }}"
                   data-category="{{ product.category_id }}" data-price="{{ product.selling_price }}"
-                    data-stock="{{ product.current_stock }}" data-taxable="{{ product.is_taxable|yesno:'true,false' }}" data-stock-badge="{% if product.current_stock <= 0 %}Out{% elif product.is_low_stock %}Low{% else %}In{% endif %}">
+                    data-stock="{{ product.current_stock }}" data-taxable="{{ product.is_taxable|yesno:'true,false' }}"
+                    data-often-bought-name="{{ product.pos_often_bought_hint }}"
+                      data-often-bought-id="{{ product.pos_often_bought_id }}"
+                    data-stock-badge="{% if product.current_stock <= 0 %}Out{% elif product.is_low_stock %}Low{% else %}In{% endif %}">
             <div class="flex items-start justify-between gap-2">
               <strong class="line-clamp-2">{{ product.name }}</strong>
               {% if product.current_stock <= 0 %}
@@ -122,6 +118,9 @@
               {% endif %}
             </div>
             <span class="mt-2 block font-bold">{{ currency|default:'KES' }} {{ product.selling_price|floatformat:2 }}</span>
+            {% if product.pos_often_bought_hint %}
+            <span class="mt-1 block text-xs text-primary-700">Often bought with {{ product.pos_often_bought_hint }}</span>
+            {% endif %}
           </button>
           {% endfor %}
         </div>
@@ -139,6 +138,8 @@
                 data-barcode="{{ product.barcode }}" data-category="{{ product.category_id }}"
                 data-price="{{ product.selling_price }}" data-stock="{{ product.current_stock }}"
                 data-taxable="{{ product.is_taxable|yesno:'true,false' }}"
+                data-often-bought-name="{{ product.pos_often_bought_hint }}"
+                data-often-bought-id="{{ product.pos_often_bought_id }}"
                 data-stock-badge="{% if product.current_stock <= 0 %}Out{% elif product.is_low_stock %}Low{% else %}In{% endif %}">
         </button>
         {% endfor %}
@@ -164,7 +165,8 @@
               {% for customer in pos_customers %}
               <option value="{{ customer.id }}" data-name="{{ customer.name }}" data-phone="{{ customer.phone }}"
                       data-limit="{{ customer.credit_limit }}" data-balance="{{ customer.credit_balance|default:'0' }}"
-                      data-overdue="{{ customer.overdue_balance|default:'0' }}">{{ customer.name }}{% if customer.phone %} · {{ customer.phone }}{% endif %}</option>
+                      data-overdue="{{ customer.overdue_balance|default:'0' }}"
+                      data-repayment-warning="{{ customer.repayment_warning }}">{{ customer.name }}{% if customer.phone %} · {{ customer.phone }}{% endif %}</option>
               {% endfor %}
             </select>
             <button type="button" id="quick-add-customer" class="mt-2 text-sm font-semibold text-primary-700">+ Quick add customer</button>
@@ -282,23 +284,14 @@
     </div>
   </div>
 
-  <div id="help-popover" class="hidden fixed right-4 top-20 z-[80] w-72 rounded-xl border bg-white p-4 shadow-xl">
-    <h2 class="font-bold">Keyboard shortcuts</h2>
-    <div class="mt-2 text-sm space-y-1"><p><kbd>F2</kbd> Search</p><p><kbd>F9</kbd> Charge</p><p><kbd>Esc</kbd> Close current panel</p></div>
-  </div>
 </form>
 {% endblock %}
 {% block extra_js %}
-{% load static %}
-<div class="hidden">
-  {% include 'partials/barcode_scanner.html' %}
-</div>
 <script src="{% static 'js/barcode-scanner.js' %}" defer></script>
 <script src="{% static 'js/barcode-workflows.js' %}" defer></script>
 <script>
 (() => {
   const storageKey = "smartbiz-pos-cart-{{ user.business_id }}-{{ user.id }}";
-  const holdKey = "smartbiz-pos-held-{{ user.business_id }}-{{ user.id }}";
   const form=document.getElementById("pos-sale-form");
   const currency=form.dataset.currency||"KES";
   const taxEnabled=form.dataset.taxEnabled==="true";
@@ -308,7 +301,7 @@
   const allowOutOfStock=form.dataset.allowOutOfStock==="true";
   const availableMethods=[...document.querySelectorAll(".pos-payment-method")].map(button=>button.dataset.method);
   const defaultMethod=availableMethods[0]||"CASH";
-  const state = { cart: new Map(), category: "", discount: 0, discountType: "KES", paymentMethod: defaultMethod, splitPayments: [] };
+  const state = { cart: new Map(), category: "", discount: 0, discountType: "KES", paymentMethod: defaultMethod, splitPayments: [], pendingCrossSell: null };
   const money = value => `${currency} ${new Intl.NumberFormat("en-KE",{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(value)||0)}`;
   const round = value => Math.round((Number(value)+Number.EPSILON)*100)/100;
 
@@ -385,6 +378,11 @@
     if(management) management.value=state.cart.size;
     const existing=document.querySelectorAll('[id^="pos-generated-sale-item"]');
     existing.forEach(node=>node.remove());
+    document.getElementById("cross-sell-events").value=JSON.stringify(
+      [...state.cart.values()]
+        .filter(line=>line.crossSellSourceId)
+        .map(line=>({source_product_id:line.crossSellSourceId,suggested_product_id:line.id}))
+    );
     [...state.cart.values()].forEach((line,index)=>{
       const wrap=document.createElement("div");
       wrap.id="pos-generated-sale-item";
@@ -421,19 +419,25 @@
   function addProduct(button) {
     const stock=parseInt(button.dataset.stock||"0",10);
     if(stock<=0) {
-      if(!allowOutOfStock){alert(`${button.dataset.name} is out of stock. Selling out-of-stock items is disabled in Business Settings.`);return;}
-      if(!confirm(`${button.dataset.name} is out of stock. Add it anyway?`)) return;
+      if(!allowOutOfStock){alert(`${button.dataset.name} is out of stock. Selling out-of-stock items is disabled in Business Settings.`);return false;}
+      if(!confirm(`${button.dataset.name} is out of stock. Add it anyway?`)) return false;
     }
     const id=button.dataset.productId;
     const existing=state.cart.get(id);
+    const crossSellSourceId=state.pendingCrossSell?.productId===id&&!existing
+      ? state.pendingCrossSell.sourceProductId
+      : null;
     if(existing) {
       if(existing.quantity+1>stock && stock>=0) {
-        if(!allowOutOfStock){alert(`Only ${stock} unit(s) are in stock.`);return;}
-        if(!confirm(`Only ${stock} unit(s) are in stock. Add another anyway?`))return;
+        if(!allowOutOfStock){alert(`Only ${stock} unit(s) are in stock.`);return false;}
+        if(!confirm(`Only ${stock} unit(s) are in stock. Add another anyway?`))return false;
       }
       existing.quantity+=1;
-    } else state.cart.set(id,{id,name:button.dataset.name,sku:button.dataset.sku,price:Number(button.dataset.price),stock,taxable:button.dataset.taxable==="true",quantity:1});
+    } else state.cart.set(id,{id,name:button.dataset.name,sku:button.dataset.sku,price:Number(button.dataset.price),stock,taxable:button.dataset.taxable==="true",quantity:1,crossSellSourceId});
+    if(crossSellSourceId)state.pendingCrossSell=null;
+    if(button.dataset.oftenBoughtId)state.pendingCrossSell={sourceProductId:id,productId:button.dataset.oftenBoughtId};
     renderCart();
+    return true;
   }
 
   function filterProducts() {
@@ -451,7 +455,15 @@
       tile.type="button";tile.className="pos-product card p-3 text-left";tile.dataset.productId=source.dataset.productId;
       tile.dataset.name=source.dataset.name;tile.dataset.sku=source.dataset.sku;tile.dataset.price=source.dataset.price;
       tile.dataset.stock=source.dataset.stock;tile.dataset.taxable=source.dataset.taxable;
-      tile.innerHTML=`<strong class="block line-clamp-2">${source.dataset.name}</strong><span class="mt-2 block text-sm font-bold">${money(source.dataset.price)}</span>`;
+      tile.dataset.oftenBoughtName=source.dataset.oftenBoughtName||"";
+      tile.dataset.oftenBoughtId=source.dataset.oftenBoughtId||"";
+      const name=document.createElement("strong");name.className="block line-clamp-2";name.textContent=source.dataset.name;
+      const price=document.createElement("span");price.className="mt-2 block text-sm font-bold";price.textContent=money(source.dataset.price);
+      tile.append(name,price);
+      if(source.dataset.oftenBoughtName){
+        const hint=document.createElement("span");hint.className="mt-1 block text-xs text-primary-700";
+        hint.textContent=`Often bought with ${source.dataset.oftenBoughtName}`;tile.append(hint);
+      }
       tile.onclick=()=>addProduct(tile);list.append(tile);
     });
   }
@@ -486,8 +498,13 @@
     document.getElementById("pos-customer-name").value=option?.dataset.name||"Walk-in Customer";
     document.getElementById("pos-customer-phone").value=option?.dataset.phone||"";
     const warning=document.getElementById("credit-warning");
+    const warningParts=[];
     if(option?.value && (Number(option.dataset.overdue||0)>0||Number(option.dataset.balance||0)>0)) {
-      warning.textContent=`Outstanding credit ${money(option.dataset.balance||0)} · Overdue ${money(option.dataset.overdue||0)} · Limit ${money(option.dataset.limit||0)}`;
+      warningParts.push(`Outstanding credit ${money(option.dataset.balance||0)} · Overdue ${money(option.dataset.overdue||0)} · Limit ${money(option.dataset.limit||0)}`);
+    }
+    if(option?.dataset.repaymentWarning)warningParts.push(option.dataset.repaymentWarning);
+    if(warningParts.length) {
+      warning.textContent=warningParts.join(" · ");
       warning.classList.remove("hidden");
     } else warning.classList.add("hidden");
   });
@@ -590,17 +607,6 @@
     document.getElementById("quick-customer-modal").classList.add("hidden");
   };
 
-  document.getElementById("hold-sale").onclick=()=>{
-    const held=JSON.parse(localStorage.getItem(holdKey)||"[]");
-    held.push({cart:[...state.cart.values()],discount:state.discount,discountType:state.discountType,date:new Date().toISOString()});
-    localStorage.setItem(holdKey,JSON.stringify(held));state.cart=new Map();state.discount=0;renderCart();
-  };
-  document.getElementById("resume-sale").onclick=()=>{
-    const held=JSON.parse(localStorage.getItem(holdKey)||"[]");if(!held.length)return alert("No held sales.");
-    const sale=held.shift();localStorage.setItem(holdKey,JSON.stringify(held));state.cart=new Map(sale.cart.map(line=>[line.id,line]));
-    state.discount=sale.discount||0;state.discountType=sale.discountType||"KES";renderCart();
-  };
-
   document.getElementById("repeat-last").onclick=async()=>{
     const customer=document.getElementById("pos-customer-id").value;
     const url=new URL("{% url 'sales:pos_repeat_last' %}",location.origin);if(customer)url.searchParams.set("customer",customer);
@@ -612,22 +618,12 @@
     state.discount=Number(sale.discount)||0;renderCart();
   };
 
-  document.getElementById("focus-mode").onclick=()=>document.body.classList.toggle("pos-focus");
-  document.getElementById("keyboard-help").onclick=()=>document.getElementById("help-popover").classList.toggle("hidden");
-  document.getElementById("pos-scan").onclick=()=>{
-    const scanner=document.querySelector("[data-barcode-scanner]");
-    if(scanner){
-      const start=scanner.querySelector("[data-camera-start]");
-      if(start&&!start.hidden){start.click();return;}
-    }
-    const barcode=prompt("Scan or enter barcode");
-    if(barcode){document.getElementById("pos-search").value=barcode;filterProducts();}
-  };
   setPaymentMethod(defaultMethod);
 
   document.addEventListener("smartbiz:barcode-found",event=>{
     const source=[...document.querySelectorAll("#pos-all-products .pos-product")]
-      .find(button=>button.dataset.barcode===event.detail.barcode||button.dataset.sku===event.detail.barcode);
+      .find(button=>button.dataset.productId===event.detail.product.id
+        ||button.dataset.barcode===event.detail.barcode||button.dataset.sku===event.detail.barcode);
     if(source){
       const tile=document.createElement("button");
       tile.type="button";
@@ -637,18 +633,12 @@
       tile.dataset.price=source.dataset.price;
       tile.dataset.stock=source.dataset.stock;
       tile.dataset.taxable=source.dataset.taxable;
-      addProduct(tile);
-    }
-  });
-
-  document.addEventListener("keydown",event=>{
-    if(event.key==="F2"){event.preventDefault();document.getElementById("pos-search").focus();}
-    if(event.key==="F9"){event.preventDefault();openPayment();}
-    if(event.key==="Escape"){
-      document.getElementById("payment-sheet").classList.add("hidden");
-      document.getElementById("cart-sheet").classList.add("hidden");
-      document.getElementById("quick-customer-modal").classList.add("hidden");
-      document.getElementById("help-popover").classList.add("hidden");
+      if(addProduct(tile)) {
+        event.detail.scanner.querySelector("[data-scanner-status]").textContent=`Added ${source.dataset.name} to the sale.`;
+      }
+    } else {
+      event.detail.scanner.querySelector("[data-scanner-status]").textContent=
+        "Product was found but is not available in this sale catalog.";
     }
   });
 

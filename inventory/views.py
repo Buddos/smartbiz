@@ -21,7 +21,7 @@ from .forms import (
 from products.models import Category, Product
 from accounts.models import UserActivity
 from accounts.decorators import business_required, permission_required, role_required
-from .services import generate_stock_alerts
+from .services import complete_stock_count, generate_stock_alerts
 from sales.models import SaleItem
 
 # === Inventory Dashboard ===
@@ -561,46 +561,16 @@ def stock_count_complete_view(request, stock_count_id):
         business=request.user.business
     )
     
-    if stock_count.status not in {'DRAFT', 'IN_PROGRESS'}:
-        messages.error(request, 'This stock count is already completed.')
+    try:
+        stock_count = complete_stock_count(
+            business=request.user.business,
+            stock_count_id=stock_count.id,
+            actor=request.user,
+        )
+    except (ValueError, PermissionError) as error:
+        messages.error(request, str(error))
         return redirect('inventory:stock_count_detail', stock_count_id=stock_count.id)
-    
-    with transaction.atomic():
-        # Calculate totals
-        total_expected = 0
-        total_actual = 0
-        
-        for item in stock_count.items.all():
-            total_expected += item.expected_value
-            total_actual += item.counted_value
-            
-            # Update product stock if there's a difference
-            if item.difference != 0:
-                product = item.product
-                # Create adjustment transaction
-                adjustment = InventoryTransaction(
-                    business=request.user.business,
-                    product=product,
-                    transaction_type='ADJUSTMENT',
-                    quantity=item.difference,
-                    unit_cost=item.unit_cost,
-                    reference_number=stock_count.count_number,
-                    notes=f"Stock count adjustment - Expected: {item.expected_quantity}, Counted: {item.counted_quantity}",
-                    created_by=request.user,
-                    status='COMPLETED'
-                )
-                adjustment.save()
-        
-        # Update stock count
-        stock_count.expected_total = total_expected
-        stock_count.actual_total = total_actual
-        stock_count.difference_total = total_actual - total_expected
-        stock_count.status = 'COMPLETED'
-        stock_count.approved_by = request.user
-        stock_count.approved_at = timezone.now()
-        stock_count.save()
-        
-        messages.success(request, f'Stock count {stock_count.count_number} completed successfully!')
+    messages.success(request, f'Stock count {stock_count.count_number} completed successfully!')
     
     return redirect('inventory:stock_count_detail', stock_count_id=stock_count.id)
 

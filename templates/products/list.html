@@ -354,7 +354,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('sc-name').value = '';
       document.getElementById('sc-selling-price').value = '';
       document.getElementById('sc-purchase-price').value = '';
-      document.getElementById('sc-stock').value = '1';
+      document.getElementById('sc-stock').value = '0';
       createBox.classList.remove('hidden');
       document.getElementById('sc-name').focus();
     }
@@ -484,7 +484,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
           <div>
             <label class="text-xs font-semibold text-gray-700">Initial Stock</label>
-            <input type="number" id="sc-stock" name="current_stock" class="input-field mt-1 w-full" min="0" value="1" required>
+            <input type="number" id="sc-stock" name="current_stock" class="input-field mt-1 w-full" min="0" value="0" required>
           </div>
         </div>
         <div class="grid grid-cols-2 gap-2">

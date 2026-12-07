@@ -8,7 +8,9 @@
          data-user-id="{{ scanner_user_id }}"
          aria-label="Barcode scanner">
     <div class="barcode-scanner-actions">
-        <button type="button" class="barcode-scanner-button" data-camera-start>Use camera</button>
+        <button type="button" class="barcode-scanner-button" data-camera-start>
+            {% if scanner_mode == "pos" %}Start scanning{% else %}Use camera{% endif %}
+        </button>
         <button type="button" class="barcode-scanner-button" data-camera-stop hidden>Stop camera</button>
         <button type="button" class="barcode-scanner-button" data-torch-toggle hidden aria-pressed="false">Turn torch on</button>
         <label class="barcode-continuous-toggle"><input type="checkbox" data-continuous checked> Keep scanning</label>
@@ -23,8 +25,8 @@
     </div>
     <p class="barcode-scanner-status" data-scanner-status role="status" aria-live="polite"></p>
     <p class="barcode-scanner-not-found" data-not-found hidden>
-        Product not found.
-        <a data-create-product-link href="{% url 'products:create' %}">Create product</a>
+        <span data-not-found-message></span>
+        <a data-create-product-link href="{% url 'products:create' %}">Add product</a>
     </p>
     {% if scanner_mode == "pos" %}
         <input type="text" class="barcode-wedge-input" data-barcode-wedge aria-label="Barcode scanner input"

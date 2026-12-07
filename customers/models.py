@@ -9,6 +9,11 @@ from businesses.models import Business
 
 
 class Customer(models.Model):
+    LANGUAGE_CHOICES = [
+        ("en", "English"),
+        ("sw", "Kiswahili"),
+    ]
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="customers")
     name = models.CharField(max_length=200)
@@ -27,6 +32,7 @@ class Customer(models.Model):
         default=False,
         help_text="Customer agrees to receive messages.",
     )
+    preferred_language = models.CharField(max_length=5, choices=LANGUAGE_CHOICES, default="en")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

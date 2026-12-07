@@ -1,6 +1,7 @@
 (() => {
     const CACHE_TTL_MS = 30000;
     const CACHE_LIMIT = 50;
+    let successAudioContext = null;
 
     function setStatus(root, message) {
         root.querySelector("[data-scanner-status]").textContent = message;
@@ -36,10 +37,9 @@
 
     function signalSuccess() {
         if (navigator.vibrate) navigator.vibrate(70);
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContextClass) return;
+        if (!successAudioContext || successAudioContext.state !== "running") return;
         try {
-            const audio = new AudioContextClass();
+            const audio = successAudioContext;
             const oscillator = audio.createOscillator();
             const gain = audio.createGain();
             oscillator.frequency.value = 880;
@@ -48,9 +48,27 @@
             gain.connect(audio.destination);
             oscillator.start();
             oscillator.stop(audio.currentTime + 0.09);
-            oscillator.onended = () => audio.close();
+            oscillator.onended = () => {
+                oscillator.disconnect();
+                gain.disconnect();
+            };
         } catch (error) {
             console.warn("Barcode success sound could not be played.", error);
+        }
+    }
+
+    function prepareSuccessSound() {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        try {
+            if (!successAudioContext || successAudioContext.state === "closed") {
+                successAudioContext = new AudioContextClass();
+            }
+            successAudioContext.resume().catch((error) => {
+                console.warn("Barcode success sound could not be enabled.", error);
+            });
+        } catch (error) {
+            console.warn("Barcode success sound could not be enabled.", error);
         }
     }
 
@@ -62,12 +80,19 @@
 
     function showNotFound(root, barcode) {
         const notice = root.querySelector("[data-not-found]");
+        const message = root.querySelector("[data-not-found-message]");
         const link = root.querySelector("[data-create-product-link]");
         const url = new URL(root.dataset.createUrl, window.location.origin);
         url.searchParams.set("barcode", barcode);
         link.href = url.toString();
-        notice.hidden = false;
-        setStatus(root, "");
+        if (root.dataset.mode === "barcode-field") {
+            notice.hidden = true;
+            setStatus(root, `Barcode scanned: ${barcode}. Ready to add it to this product.`);
+        } else {
+            message.textContent = "No matching product is in the catalog.";
+            notice.hidden = false;
+            setStatus(root, `Barcode scanned: ${barcode}.`);
+        }
         dispatch("smartbiz:barcode-not-found", root, barcode, null);
     }
 
@@ -81,8 +106,8 @@
         if (!navigator.onLine && window.SmartBizOfflineSales) {
             const offlineProduct = await window.SmartBizOfflineSales.lookupBarcode(barcode);
             if (offlineProduct) {
-                dispatch("smartbiz:barcode-found", root, barcode, offlineProduct);
                 setStatus(root, `Found ${offlineProduct.name} in the saved catalog.`);
+                dispatch("smartbiz:barcode-found", root, barcode, offlineProduct);
             } else {
                 showNotFound(root, barcode);
             }
@@ -90,12 +115,12 @@
         }
         const cached = readCache(root, barcode);
         if (cached) {
-            dispatch("smartbiz:barcode-found", root, barcode, cached);
             setStatus(root, `Found ${cached.name}.`);
+            dispatch("smartbiz:barcode-found", root, barcode, cached);
             return;
         }
 
-        setStatus(root, "Looking up barcode…");
+        setStatus(root, `Barcode scanned: ${barcode}. Checking the catalog…`);
         try {
             const url = new URL(root.dataset.apiUrl, window.location.origin);
             url.searchParams.set("barcode", barcode);
@@ -110,11 +135,11 @@
             if (!response.ok) throw new Error(`Barcode lookup failed (${response.status}).`);
             const product = await response.json();
             writeCache(root, barcode, product);
-            dispatch("smartbiz:barcode-found", root, barcode, product);
             setStatus(root, `Found ${product.name}.`);
+            dispatch("smartbiz:barcode-found", root, barcode, product);
         } catch (error) {
             console.error("Barcode lookup failed.", error);
-            setStatus(root, "Could not look up this barcode. Check your connection and try again.");
+            setStatus(root, `Barcode ${barcode} was scanned, but lookup failed. Check your connection and try again.`);
         }
     }
 
@@ -168,6 +193,7 @@
             lastScanned = barcode;
             lastScannedAt = Date.now();
             signalSuccess();
+            dispatch("smartbiz:barcode-scanned", root, barcode, null);
             lookup(root, barcode);
             if (!continuousToggle.checked) stopCamera();
         }
@@ -209,7 +235,10 @@
             video.srcObject = stream;
             await video.play();
             const supportedFormats = await BarcodeDetector.getSupportedFormats();
-            const wantedFormats = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf", "qr_code"];
+            const wantedFormats = [
+                "aztec", "codabar", "code_39", "code_93", "code_128", "data_matrix",
+                "ean_13", "ean_8", "itf", "pdf417", "qr_code", "upc_a", "upc_e",
+            ];
             const formats = wantedFormats.filter((format) => supportedFormats.includes(format));
             if (!formats.length) throw new Error("No supported barcode formats are available.");
             detector = new BarcodeDetector({ formats });
@@ -242,10 +271,32 @@
             container.id = `barcode-camera-${Math.random().toString(36).slice(2)}`;
             cameraView.replaceChildren(container);
             cameraView.hidden = false;
-            fallbackScanner = new window.Html5Qrcode(container.id);
+            const formats = window.Html5QrcodeSupportedFormats;
+            const formatsToSupport = [
+                "AZTEC",
+                "CODABAR",
+                "CODE_39",
+                "CODE_93",
+                "CODE_128",
+                "DATA_MATRIX",
+                "EAN_13",
+                "EAN_8",
+                "ITF",
+                "MAXICODE",
+                "PDF_417",
+                "QR_CODE",
+                "RSS_14",
+                "RSS_EXPANDED",
+                "UPC_A",
+                "UPC_E",
+                "UPC_EAN_EXTENSION",
+            ].map((format) => formats[format]).filter((format) => format !== undefined);
+            fallbackScanner = new window.Html5Qrcode(container.id, {
+                formatsToSupport,
+            });
             await fallbackScanner.start(
                 { facingMode: "environment" },
-                { fps: 8, qrbox: { width: 260, height: 180 }, aspectRatio: 1.4 },
+                { fps: 8, aspectRatio: 1.4 },
                 (decodedText) => acceptBarcode(decodedText, true),
                 () => {
                     if (Date.now() - lastScannedAt > 900) lastScanned = "";
@@ -258,6 +309,7 @@
         }
 
         startButton.addEventListener("click", async () => {
+            prepareSuccessSound();
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 setStatus(root, permissionMessage());
                 return;
@@ -324,16 +376,18 @@
                     wedgeInput.focus();
                 }
             });
-            window.setTimeout(() => wedgeInput.focus(), 0);
-            document.addEventListener("pointerup", (event) => {
-                const target = event.target;
-                const editable = target instanceof HTMLElement
-                    && (target.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName));
-                if (!editable) window.setTimeout(() => wedgeInput.focus(), 0);
-            });
+            if (root.dataset.mode !== "pos") {
+                window.setTimeout(() => wedgeInput.focus(), 0);
+                document.addEventListener("pointerup", (event) => {
+                    const target = event.target;
+                    const editable = target instanceof HTMLElement
+                        && (target.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName));
+                    if (!editable) window.setTimeout(() => wedgeInput.focus(), 0);
+                });
+            }
         }
         if (root.dataset.mode === "barcode-field") {
-            document.addEventListener("smartbiz:barcode-found", (event) => {
+            document.addEventListener("smartbiz:barcode-scanned", (event) => {
                 if (event.detail.scanner !== root) return;
                 const field = document.getElementById("barcode");
                 if (field) {

@@ -20,6 +20,12 @@ class RetailSupplier(models.Model):
     phone = models.CharField(max_length=30, blank=True)
     email = models.EmailField(blank=True)
     lead_time_days = models.PositiveSmallIntegerField(default=5)
+    minimum_order_value = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=0,
+        validators=[MinValueValidator(0)],
+    )
     notes = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -139,6 +145,7 @@ class RetailCreditDue(models.Model):
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="retail_credit_dues")
     sale = models.OneToOneField(Sale, on_delete=models.CASCADE, related_name="retail_credit_due")
     due_date = models.DateField(null=True, blank=True)
+    promised_to_pay_date = models.DateField(null=True, blank=True)
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

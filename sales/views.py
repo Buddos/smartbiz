@@ -25,6 +25,7 @@ import csv
 import json
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from uuid import UUID
 
 from .models import (
     CustomerMpesaCredit,
@@ -67,6 +68,68 @@ def _sale_metadata_from_form(form, existing=None):
     if transaction_code:
         metadata['transaction_code'] = transaction_code
     return metadata
+
+
+def _parse_cross_sell_events(raw):
+    if not raw:
+        return []
+    try:
+        events = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise ValueError("Cross-sell tracking details are invalid.") from error
+    if not isinstance(events, list) or len(events) > 30:
+        raise ValueError("Cross-sell tracking details are invalid.")
+    normalized = []
+    seen = set()
+    for event in events:
+        if not isinstance(event, dict) or set(event) != {"source_product_id", "suggested_product_id"}:
+            raise ValueError("Cross-sell tracking details are invalid.")
+        try:
+            source_id = str(UUID(str(event["source_product_id"])))
+            suggested_id = str(UUID(str(event["suggested_product_id"])))
+        except (TypeError, ValueError, AttributeError) as error:
+            raise ValueError("Cross-sell tracking details are invalid.") from error
+        if source_id == suggested_id:
+            raise ValueError("A product cannot be its own cross-sell suggestion.")
+        if (source_id, suggested_id) in seen:
+            raise ValueError("Cross-sell tracking details contain a repeated pair.")
+        seen.add((source_id, suggested_id))
+        normalized.append({
+            "source_product_id": source_id,
+            "suggested_product_id": suggested_id,
+        })
+    return normalized
+
+
+def _validated_cross_sell_events(business, sale_items, events):
+    if not events:
+        return []
+    from ai_engine.profit_optimizer import often_bought_hints
+
+    quantities = {
+        str(item.product_id): item.quantity
+        for item in sale_items
+    }
+    hints = often_bought_hints(
+        business,
+        [event["source_product_id"] for event in events],
+    )
+    validated = []
+    for event in events:
+        source_id = event["source_product_id"]
+        suggested_id = event["suggested_product_id"]
+        hint = hints.get(source_id)
+        if (
+            source_id in quantities
+            and suggested_id in quantities
+            and hint
+            and hint["product_id"] == suggested_id
+        ):
+            validated.append({
+                **event,
+                "added_quantity": quantities[suggested_id],
+            })
+    return validated
 
 # === Sale Views ===
 
@@ -268,6 +331,13 @@ def sale_create_view(request):
             if not isinstance(split_payments, list):
                 split_payments = []
                 form.add_error(None, 'Payment details are invalid. Please review the payment split.')
+        try:
+            cross_sell_events = _parse_cross_sell_events(
+                request.POST.get("cross_sell_events", ""),
+            )
+        except ValueError as error:
+            cross_sell_events = []
+            form.add_error(None, str(error))
 
         if manual_mpesa_duplicate:
             form.add_error(
@@ -453,6 +523,14 @@ def sale_create_view(request):
                     for deleted_item in formset.deleted_objects:
                         deleted_item.delete()
                     sale.recalculate()
+                    validated_cross_sell_events = _validated_cross_sell_events(
+                        business,
+                        sale_items,
+                        cross_sell_events,
+                    )
+                    if validated_cross_sell_events:
+                        sale.metadata["cross_sell_additions"] = validated_cross_sell_events
+                        sale.save(update_fields=["metadata"])
 
                     split_total = Decimal('0')
                     if isinstance(split_payments, list) and split_payments:
@@ -624,6 +702,30 @@ def sale_create_view(request):
         )
         .order_by('name')
     )
+    from ai_engine.profit_optimizer import credit_repayment_warnings, often_bought_hints
+
+    customer_warnings = credit_repayment_warnings(business)
+    for customer in pos_customers:
+        warning = customer_warnings.get(str(customer.pk))
+        customer.repayment_warning = warning["message"] if warning else ""
+    pos_products = list(
+        Product.objects.filter(
+            business=business,
+            is_active=True,
+        ).select_related('category').order_by('name')
+    )
+    cross_sell_hints = often_bought_hints(
+        business,
+        [product.pk for product in pos_products],
+    )
+    for product in pos_products:
+        hint = cross_sell_hints.get(str(product.pk))
+        product.pos_often_bought_hint = hint["name"] if hint else ""
+        product.pos_often_bought_id = hint["product_id"] if hint else ""
+    for product in quick_products:
+        hint = cross_sell_hints.get(str(product.pk))
+        product.pos_often_bought_hint = hint["name"] if hint else ""
+        product.pos_often_bought_id = hint["product_id"] if hint else ""
     return render(request, sale_template['entry_template'], {
         'form': form,
         'formset': formset,
@@ -636,10 +738,7 @@ def sale_create_view(request):
             is_active=True,
         ).order_by('display_order', 'name'),
         'pos_customers': pos_customers,
-        'pos_products': Product.objects.filter(
-            business=business,
-            is_active=True,
-        ).select_related('category').order_by('name'),
+        'pos_products': pos_products,
         'can_view_financials': request.user.role in {'OWNER', 'MANAGER', 'ACCOUNTANT'} or request.user.is_superuser,
         'accepted_payment_methods': business_settings.accepted_payment_methods
         or ["CASH", "M-PESA", "CARD", "BANK", "CREDIT"],
