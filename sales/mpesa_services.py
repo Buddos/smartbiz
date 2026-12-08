@@ -110,8 +110,11 @@ def process_stk_callback(*, callback_token, payload):
             )
             sale.amount_paid += record.amount
             sale.payment_method = "M-PESA"
+            if sale.amount_paid >= sale.total:
+                sale.order_status = "COMPLETED"
             sale.save(update_fields=[
-                "amount_paid", "payment_method", "payment_status", "balance_due", "total", "updated_at",
+                "amount_paid", "payment_method", "payment_status", "balance_due",
+                "total", "order_status", "updated_at",
             ])
         else:
             record.result_description = (

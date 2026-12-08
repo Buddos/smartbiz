@@ -129,6 +129,7 @@ class DarajaMpesaTests(TestCase):
         self.assertTrue(payment.is_verified)
         self.assertEqual(payment.mpesa_receipt, "QWERTY12345")
         self.assertEqual(Sale.objects.get(pk=self.sale.pk).payment_status, "PAID")
+        self.assertEqual(Sale.objects.get(pk=self.sale.pk).order_status, "COMPLETED")
         self.assertEqual(MpesaTransaction.objects.get(pk=self.transaction.pk).status, "success")
 
     def test_failed_callback_does_not_settle_sale(self):

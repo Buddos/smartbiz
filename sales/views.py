@@ -296,6 +296,7 @@ def sale_create_view(request):
         defaults={"accepted_payment_methods": ["CASH", "M-PESA", "CARD", "BANK", "CREDIT"]},
     )
     invoice_mode = request.GET.get('mode') == 'invoice' or request.POST.get('mode') == 'invoice'
+    start_stk_after_creation = False
 
     if request.method == 'POST':
         form = SaleForm(request.POST, business=business)
@@ -518,9 +519,71 @@ def sale_create_view(request):
                         )
 
                 if not form.errors and not any(formset.errors):
+                    mpesa_entries = [
+                        entry for entry in split_payments
+                        if isinstance(entry, dict)
+                        and str(entry.get("method", "")).upper() == "M-PESA"
+                    ]
+                    has_mpesa_payment = (
+                        bool(mpesa_entries)
+                        if split_payments
+                        else form.cleaned_data.get("payment_method") == "M-PESA"
+                    )
+                    mpesa_references = [
+                        str(entry.get("reference") or manual_mpesa_reference).strip()
+                        for entry in mpesa_entries
+                    ]
+                    if split_payments:
+                        auto_stk_entries = [
+                            entry for entry, reference in zip(mpesa_entries, mpesa_references)
+                            if not reference
+                        ]
+                        has_manual_mpesa_split = any(mpesa_references)
+                    else:
+                        auto_stk_entries = (
+                            [{}]
+                            if form.cleaned_data.get("payment_method") == "M-PESA"
+                            and not manual_mpesa_reference
+                            else []
+                        )
+                        has_manual_mpesa_split = False
+
+                    if auto_stk_entries and has_manual_mpesa_split:
+                        form.add_error(
+                            None,
+                            "Use either an M-Pesa receipt or an STK request for this sale, not both.",
+                        )
+                    if auto_stk_entries and any(
+                        str(entry.get("method", "")).upper() == "CREDIT"
+                        for entry in split_payments
+                        if isinstance(entry, dict)
+                    ):
+                        form.add_error(
+                            None,
+                            "M-Pesa STK cannot be combined with credit in one split payment.",
+                        )
+                    if auto_stk_entries:
+                        phone_candidate = next(
+                            (
+                                str(entry.get("phone", "")).strip()
+                                for entry in auto_stk_entries
+                                if entry.get("phone")
+                            ),
+                            "",
+                        ) or str(form.cleaned_data.get("customer_phone") or "").strip()
+                        try:
+                            form.cleaned_data["customer_phone"] = normalize_phone(phone_candidate)
+                        except ValueError as error:
+                            form.add_error("customer_phone", str(error))
+                        start_stk_after_creation = not form.errors
+
+                if not form.errors and not any(formset.errors):
                     sale = form.save(commit=False)
                     sale.business = business
                     sale.created_by = request.user
+                    if has_mpesa_payment:
+                        sale.payment_method = "M-PESA"
+                        sale.order_status = "PENDING"
                     sale.metadata = _sale_metadata_from_form(form, sale.metadata)
                     sale.metadata["tax"] = {
                         "enabled": business_settings.vat_registered,
@@ -578,11 +641,17 @@ def sale_create_view(request):
                         sale.save(update_fields=["metadata"])
 
                     split_total = Decimal('0')
+                    settled_split_total = Decimal('0')
                     if isinstance(split_payments, list) and split_payments:
                         for payment_entry in split_payments:
                             split_amount = Decimal(str(payment_entry.get('amount', '0')))
                             split_method = str(payment_entry.get('method', '')).upper()
+                            payment_reference = str(
+                                payment_entry.get("reference") or manual_mpesa_reference
+                            ).strip()
                             split_total += split_amount
+                            if split_method == "M-PESA" and not payment_reference:
+                                continue
                             Payment.objects.create(
                                 sale=sale,
                                 business=business,
@@ -592,16 +661,18 @@ def sale_create_view(request):
                                 is_verified=split_method != 'M-PESA',
                                 verification_source='CASHIER',
                                 mpesa_phone=str(payment_entry.get('phone', '')),
-                                mpesa_receipt=str(payment_entry.get('reference', '')),
-                                reference_number=str(payment_entry.get('reference', '')),
+                                mpesa_receipt=payment_reference if split_method == "M-PESA" else "",
+                                reference_number=payment_reference,
                                 receipt_number=sale.sale_number,
                                 notes='Payment recorded during POS checkout.',
                                 created_by=request.user,
                                 payment_date=sale.sale_date,
                             )
+                            if split_method not in {"M-PESA", "CREDIT"}:
+                                settled_split_total += split_amount
 
                     if split_total > 0:
-                        sale.amount_paid = split_total
+                        sale.amount_paid = settled_split_total
                         sale.save()
                         sale.recalculate()
                     elif sale.payment_method in {'CASH', 'CARD', 'BANK'} and sale.amount_paid == 0:
@@ -681,9 +752,15 @@ def sale_create_view(request):
                         f'Invoice #{sale.sale_number} created successfully!'
                         if invoice_mode else f'Sale #{sale.sale_number} created successfully!'
                     )
-                    messages.success(request, message)
+                    if start_stk_after_creation:
+                        messages.info(request, f'{message} Sending the M-Pesa STK request now.')
+                    else:
+                        messages.success(request, message)
                     request.session["pos_success_sale_id"] = str(sale.id)
-                    return redirect('sales:detail', sale_id=sale.id)
+                    detail_url = reverse('sales:detail', kwargs={'sale_id': sale.id})
+                    if start_stk_after_creation:
+                        detail_url = f"{detail_url}?start_stk=1"
+                    return redirect(detail_url)
     else:
         initial = {}
         customer_id = request.GET.get('customer')
@@ -1302,6 +1379,9 @@ def mpesa_stk_start_view(request, sale_id):
     amount_due = sale.total - sale.amount_paid
     if amount_due != amount_due.to_integral_value():
         return JsonResponse({"error": "STK Push supports whole Kenyan shillings. Use manual entry for this amount."}, status=400)
+    if sale.order_status != "PENDING":
+        sale.order_status = "PENDING"
+        sale.save(update_fields=["order_status", "updated_at"])
     mpesa_transaction = MpesaTransaction.objects.create(
         business=sale.business,
         sale=sale,
@@ -1380,6 +1460,9 @@ def payhero_stk_start_view(request, sale_id):
                 "error": "An M-Pesa request is already waiting for confirmation."
             }, status=409)
 
+        if sale.order_status != "PENDING":
+            sale.order_status = "PENDING"
+            sale.save(update_fields=["order_status", "updated_at"])
         mpesa_transaction = MpesaTransaction.objects.create(
             business=sale.business,
             sale=sale,
@@ -1704,8 +1787,11 @@ def mpesa_approve_manual_sale_view(request, sale_id):
                 )
             sale.amount_paid += amount
             sale.metadata["manual_mpesa_status"] = "approved"
+            if sale.amount_paid >= sale.total:
+                sale.order_status = "COMPLETED"
             sale.save(update_fields=[
-                "amount_paid", "payment_status", "balance_due", "total", "metadata", "updated_at",
+                "amount_paid", "payment_status", "balance_due", "total", "metadata",
+                "order_status", "updated_at",
             ])
             UserActivity.objects.create(
                 user=request.user,

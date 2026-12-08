@@ -122,9 +122,11 @@ def _apply_payhero_callback(payload):
         )
         sale.amount_paid += record.amount
         sale.payment_method = "M-PESA"
+        if sale.amount_paid >= sale.total:
+            sale.order_status = "COMPLETED"
         sale.save(update_fields=[
             "amount_paid", "payment_method", "payment_status", "balance_due",
-            "total", "updated_at",
+            "total", "order_status", "updated_at",
         ])
     else:
         record.result_description = (

@@ -125,6 +125,7 @@
     <section class="my-5 rounded-xl border border-green-200 bg-green-50 p-4" data-mpesa-checkout
              data-start-url="{% url 'sales:mpesa_stk_start' sale.id %}"
              data-payhero-start-url="{% url 'sales:payhero_stk_start' sale.id %}"
+             data-autostart="{% if request.GET.start_stk == '1' %}true{% else %}false{% endif %}"
              data-status-url="{% if mpesa_transaction and mpesa_transaction.status == 'pending' %}{% url 'sales:mpesa_stk_status' mpesa_transaction.id %}{% endif %}"
              data-cancel-url="{% if mpesa_transaction and mpesa_transaction.status == 'pending' %}{% url 'sales:mpesa_stk_cancel' mpesa_transaction.id %}{% endif %}"
              data-transaction-id="{% if mpesa_transaction %}{{ mpesa_transaction.id }}{% endif %}">
@@ -308,6 +309,7 @@ async function shareInvoice() {
       if (!response.ok) throw new Error(`Status check failed (${response.status}).`);
       const data = await response.json();
       showState(data.status, data.message, data.receipt);
+      if (data.status === 'success') window.setTimeout(() => window.location.reload(), 1000);
     } catch (error) {
       statusText.textContent = `Waiting for payment confirmation. ${error.message}`;
     }
@@ -353,6 +355,14 @@ async function shareInvoice() {
   payheroButton?.addEventListener('click', () => startPayment(
     payheroButton, panel.dataset.payheroStartUrl, 'PayHero',
   ));
+  if (panel.dataset.autostart === 'true') {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('start_stk');
+    window.history.replaceState({}, '', url);
+    const button = payheroButton || sendButton;
+    if (button) button.click();
+    else statusText.textContent = 'No automatic M-Pesa provider is configured. Enter a manual receipt instead.';
+  }
   cancelButton?.addEventListener('click', async () => {
     if (!cancelUrl) return;
     await fetch(cancelUrl, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': decodeURIComponent(csrf) } });

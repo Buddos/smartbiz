@@ -8,7 +8,8 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from accounts.models import User
-from businesses.models import Business
+from businesses.models import Business, BusinessSettings
+from products.models import Product
 from sales.models import MpesaTransaction, Payment, Sale
 from sales.payhero import (
     CALLBACK_SECRET_PLACEHOLDER,
@@ -70,6 +71,128 @@ class PayHeroTests(TestCase):
             amount=100,
             phone="254712345678",
             external_reference=transaction.external_reference,
+        )
+        self.assertEqual(Sale.objects.get(pk=self.sale.pk).order_status, "PENDING")
+
+    def test_pos_mpesa_sale_waits_for_stk_and_redirects_to_autostart(self):
+        BusinessSettings.objects.create(
+            business=self.business,
+            accepted_payment_methods=["CASH", "M-PESA"],
+        )
+        product = Product.objects.create(
+            business=self.business,
+            name="Sugar",
+            sku="SUGAR-001",
+            selling_price=100,
+            current_stock=5,
+            created_by=self.user,
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.post(reverse("sales:create"), {
+            "customer": "",
+            "customer_name": "Walk-in Customer",
+            "customer_phone": "0712345678",
+            "customer_email": "",
+            "payment_method": "M-PESA",
+            "discount": "0",
+            "transaction_code": "",
+            "notes": "",
+            "split_payments": "[]",
+            "sale_items-TOTAL_FORMS": "1",
+            "sale_items-INITIAL_FORMS": "0",
+            "sale_items-MIN_NUM_FORMS": "1",
+            "sale_items-MAX_NUM_FORMS": "1000",
+            "sale_items-0-product": product.name,
+            "sale_items-0-quantity": "1",
+            "sale_items-0-unit_price": "100",
+        })
+
+        sale = Sale.objects.filter(business=self.business).exclude(pk=self.sale.pk).get()
+        detail_url = f"{reverse('sales:detail', kwargs={'sale_id': sale.pk})}?start_stk=1"
+        self.assertRedirects(response, detail_url, fetch_redirect_response=False)
+        self.assertEqual(sale.amount_paid, Decimal("0.00"))
+        self.assertEqual(sale.payment_status, "PENDING")
+        self.assertEqual(sale.order_status, "PENDING")
+        self.assertFalse(Payment.objects.filter(sale=sale).exists())
+        self.assertContains(self.client.get(detail_url), 'data-autostart="true"')
+
+        start_url = reverse("sales:payhero_stk_start", kwargs={"sale_id": sale.pk})
+        with patch("sales.views.initiate_payhero_stk_push") as initiate:
+            response = self.client.post(start_url, {"phone": sale.customer_phone})
+
+        self.assertEqual(response.status_code, 200)
+        initiate.assert_called_once_with(
+            amount=100,
+            phone="254712345678",
+            external_reference=MpesaTransaction.objects.get(
+                sale=sale,
+                provider="PAYHERO",
+            ).external_reference,
+        )
+        sale.refresh_from_db()
+        self.assertEqual(sale.amount_paid, Decimal("0.00"))
+        self.assertEqual(sale.order_status, "PENDING")
+
+    def test_pos_split_sale_only_counts_settled_amount_before_stk(self):
+        BusinessSettings.objects.create(
+            business=self.business,
+            accepted_payment_methods=["CASH", "M-PESA"],
+        )
+        product = Product.objects.create(
+            business=self.business,
+            name="Cooking oil",
+            sku="OIL-001",
+            selling_price=100,
+            current_stock=5,
+            created_by=self.user,
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.post(reverse("sales:create"), {
+            "customer": "",
+            "customer_name": "Walk-in Customer",
+            "customer_phone": "",
+            "customer_email": "",
+            "payment_method": "M-PESA",
+            "discount": "0",
+            "transaction_code": "",
+            "notes": "",
+            "split_payments": json.dumps([
+                {"method": "CASH", "amount": 40},
+                {"method": "M-PESA", "amount": 60, "phone": "0712345678"},
+            ]),
+            "sale_items-TOTAL_FORMS": "1",
+            "sale_items-INITIAL_FORMS": "0",
+            "sale_items-MIN_NUM_FORMS": "1",
+            "sale_items-MAX_NUM_FORMS": "1000",
+            "sale_items-0-product": product.name,
+            "sale_items-0-quantity": "1",
+            "sale_items-0-unit_price": "100",
+        })
+
+        sale = Sale.objects.filter(business=self.business).exclude(pk=self.sale.pk).get()
+        self.assertIn("start_stk=1", response.url)
+        self.assertEqual(sale.amount_paid, Decimal("40.00"))
+        self.assertEqual(sale.payment_status, "PARTIAL")
+        self.assertEqual(sale.order_status, "PENDING")
+        self.assertEqual(Payment.objects.filter(sale=sale).count(), 1)
+        self.assertEqual(Payment.objects.get(sale=sale).payment_method, "CASH")
+
+        with patch("sales.views.initiate_payhero_stk_push") as initiate:
+            response = self.client.post(
+                reverse("sales:payhero_stk_start", kwargs={"sale_id": sale.pk}),
+                {"phone": "0712345678"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        initiate.assert_called_once_with(
+            amount=60,
+            phone="254712345678",
+            external_reference=MpesaTransaction.objects.get(
+                sale=sale,
+                provider="PAYHERO",
+            ).external_reference,
         )
 
     @patch(
@@ -193,6 +316,7 @@ class PayHeroTests(TestCase):
         self.assertEqual(Payment.objects.filter(sale=self.sale).count(), 1)
         self.assertEqual(Payment.objects.get(sale=self.sale).mpesa_receipt, "PAYHERO123")
         self.assertEqual(Sale.objects.get(pk=self.sale.pk).payment_status, "PAID")
+        self.assertEqual(Sale.objects.get(pk=self.sale.pk).order_status, "COMPLETED")
         self.assertEqual(
             MpesaTransaction.objects.get(pk=transaction.pk).status,
             "success",
