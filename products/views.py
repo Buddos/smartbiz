@@ -15,8 +15,9 @@ import json
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
-from .models import Product, Category
-from .barcodes import barcode_lookup_values
+from .models import Product, Category, ProductIdentificationRequest
+from .barcodes import barcode_lookup_values, canonical_gtin
+from .identification import record_product_confirmation
 from .forms import ProductForm, CategoryForm, ProductSearchForm, ProductBulkUploadForm
 from accounts.models import UserActivity
 from accounts.decorators import business_required, permission_required
@@ -28,6 +29,22 @@ FINANCIAL_ROLES = {"OWNER", "MANAGER", "ACCOUNTANT"}
 
 def can_view_financials(user):
     return user.is_superuser or user.role in FINANCIAL_ROLES
+
+
+def _resolve_matching_product_request(product, user):
+    gtin = canonical_gtin(product.barcode)
+    if not gtin:
+        return
+    ProductIdentificationRequest.objects.filter(
+        business=product.business,
+        gtin=gtin,
+        status="PENDING",
+    ).update(
+        status="APPROVED",
+        reviewed_by=user,
+        updated_at=timezone.now(),
+    )
+
 
 # === Category Views ===
 
@@ -290,6 +307,13 @@ def product_list_view(request):
     ).order_by("display_order", "name")
     can_manage = request.user.has_permission("manage_products")
     financial_visible = can_view_financials(request.user)
+    held_product_requests = (
+        ProductIdentificationRequest.objects.filter(
+            business=request.user.business,
+            status="PENDING",
+        ).select_related("requested_by")
+        if can_manage else []
+    )
 
     return render(request, 'products/list.html', {
         'page_obj': page_obj,
@@ -300,6 +324,7 @@ def product_list_view(request):
         'out_of_stock_count': out_of_stock_count,
         'total_stock_value': total_stock_value,
         'can_manage': can_manage,
+        'held_product_requests': held_product_requests,
         'can_view_financials': financial_visible,
         'title': 'Products',
     })
@@ -329,6 +354,8 @@ def product_create_view(request):
                 "variants": variants,
             }
             product.save()
+            record_product_confirmation(product, request.user)
+            _resolve_matching_product_request(product, request.user)
             
             # Handle additional images if any
             # (This would be handled by a separate view)
@@ -351,7 +378,10 @@ def product_create_view(request):
     else:
         form = ProductForm(
             business=request.user.business,
-            initial={"barcode": request.GET.get("barcode", "").strip()},
+            initial={
+                "barcode": request.GET.get("barcode", "").strip(),
+                "name": request.GET.get("name", "").strip(),
+            },
         )
     
     return render(request, 'products/form.html', {
@@ -431,6 +461,8 @@ def product_update_view(request, product_id):
                 "variants": variants,
             }
             product.save(update_fields=["metadata", "updated_at"])
+            record_product_confirmation(product, request.user)
+            _resolve_matching_product_request(product, request.user)
             
             UserActivity.objects.create(
                 user=request.user,
@@ -618,6 +650,7 @@ def product_bulk_upload_view(request):
                         created_by=request.user,
                     )
                     product.save()
+                    record_product_confirmation(product, request.user)
                     created_count += 1
                     
                 except Exception as e:
@@ -792,6 +825,8 @@ def api_quick_create_by_barcode(request):
         status='ACTIVE',
         created_by=request.user,
     )
+    record_product_confirmation(product, request.user)
+    _resolve_matching_product_request(product, request.user)
     return JsonResponse({
         'id': str(product.id),
         'name': product.name,
@@ -802,6 +837,151 @@ def api_quick_create_by_barcode(request):
         'current_stock': product.current_stock,
         'detail_url': reverse('products:detail', kwargs={'product_id': product.id}),
         'update_url': reverse('products:update', kwargs={'product_id': product.id}),
+    }, status=201)
+
+
+@login_required
+@business_required
+@require_POST
+@permission_required('record_sales')
+def product_identification_request_view(request):
+    barcode = request.POST.get("barcode", "").strip()
+    gtin = canonical_gtin(barcode)
+    name = request.POST.get("name", "").strip()
+    if not gtin or not name:
+        return JsonResponse({"error": "A valid barcode and product name are required."}, status=400)
+
+    existing = Product.objects.filter(
+        business=request.user.business,
+        barcode__in=barcode_lookup_values(barcode),
+    ).first()
+    if existing:
+        return JsonResponse({
+            "error": f"This barcode already belongs to {existing.name}.",
+            "product_id": str(existing.pk),
+        }, status=409)
+
+    identification_request, created = ProductIdentificationRequest.objects.get_or_create(
+        business=request.user.business,
+        gtin=gtin,
+        status="PENDING",
+        defaults={
+            "requested_by": request.user,
+            "name": name[:200],
+            "brand": request.POST.get("brand", "").strip()[:120],
+            "size": request.POST.get("size", "").strip()[:80],
+            "unit": request.POST.get("unit", "").strip()[:20],
+            "suggested_category": request.POST.get("category", "").strip()[:100],
+            "source": request.POST.get("source", "").strip()[:40],
+        },
+    )
+    return JsonResponse({
+        "success": True,
+        "created": created,
+        "request_id": str(identification_request.pk),
+        "message": "Product request saved for manager review.",
+    }, status=201 if created else 200)
+
+
+@login_required
+@business_required
+@require_POST
+@permission_required('manage_products')
+def resolve_product_identification_request_view(request, request_id):
+    identification_request = get_object_or_404(
+        ProductIdentificationRequest,
+        pk=request_id,
+        business=request.user.business,
+        status="PENDING",
+    )
+    decision = request.POST.get("decision")
+    if decision not in {"APPROVED", "REJECTED"}:
+        return JsonResponse({"error": "Choose approve or reject."}, status=400)
+    identification_request.status = decision
+    identification_request.reviewed_by = request.user
+    identification_request.save(update_fields=["status", "reviewed_by", "updated_at"])
+    return JsonResponse({"success": True, "status": decision})
+
+
+@login_required
+@business_required
+@require_POST
+@permission_required('manage_products')
+def product_scan_quick_create_view(request):
+    barcode = request.POST.get("barcode", "").strip()
+    gtin = canonical_gtin(barcode)
+    name = request.POST.get("name", "").strip()
+    if not gtin or not name:
+        return JsonResponse({"error": "A valid barcode and product name are required."}, status=400)
+
+    existing = Product.objects.filter(
+        business=request.user.business,
+        barcode__in=barcode_lookup_values(barcode),
+    ).first()
+    if existing:
+        return JsonResponse({"error": f"This barcode already belongs to {existing.name}."}, status=409)
+
+    try:
+        purchase_price = Decimal(request.POST.get("purchase_price", ""))
+        selling_price = Decimal(request.POST.get("selling_price", ""))
+        current_stock = int(request.POST.get("quantity", ""))
+    except (InvalidOperation, TypeError, ValueError):
+        return JsonResponse({"error": "Enter valid buying price, selling price, and quantity."}, status=400)
+    if purchase_price < 0 or selling_price < 0 or current_stock < 0:
+        return JsonResponse({"error": "Prices and quantity cannot be negative."}, status=400)
+
+    category = None
+    category_id = request.POST.get("category_id", "").strip()
+    if category_id:
+        category = Category.objects.filter(
+            id=category_id,
+            business=request.user.business,
+            is_active=True,
+        ).first()
+        if not category:
+            return JsonResponse({"error": "Choose a category from this business."}, status=400)
+
+    unit = request.POST.get("unit", "PCS").strip().upper()
+    if unit not in dict(Product.UNIT_CHOICES):
+        unit = "PCS"
+    base_sku = f"BC-{barcode[-8:]}"
+    sku = base_sku
+    suffix = 1
+    while Product.objects.filter(business=request.user.business, sku=sku).exists():
+        sku = f"{base_sku}-{suffix}"
+        suffix += 1
+
+    product = Product.objects.create(
+        business=request.user.business,
+        category=category,
+        name=name[:200],
+        sku=sku,
+        barcode=barcode,
+        purchase_price=purchase_price,
+        selling_price=selling_price,
+        current_stock=current_stock,
+        unit=unit,
+        metadata={
+            "brand": request.POST.get("brand", "").strip()[:120],
+            "size": request.POST.get("size", "").strip()[:80],
+            "identification_source": request.POST.get("source", "").strip()[:40],
+        },
+        is_active=True,
+        status="ACTIVE",
+        created_by=request.user,
+    )
+    record_product_confirmation(product, request.user)
+    _resolve_matching_product_request(product, request.user)
+    return JsonResponse({
+        "id": str(product.pk),
+        "name": product.name,
+        "sku": product.sku,
+        "barcode": product.barcode,
+        "selling_price": str(product.selling_price),
+        "purchase_price": str(product.purchase_price),
+        "current_stock": product.current_stock,
+        "category_name": category.name if category else "",
+        "detail_url": reverse("products:detail", kwargs={"product_id": product.pk}),
     }, status=201)
 
 @login_required

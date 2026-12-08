@@ -263,7 +263,13 @@ class SaleItem(models.Model):
     
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     sale = models.ForeignKey(Sale, on_delete=models.CASCADE, related_name='sale_items')
-    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='sale_items')
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='sale_items',
+    )
     
     # Product details at time of sale
     product_name = models.CharField(max_length=200)
@@ -462,6 +468,7 @@ class MpesaTransaction(models.Model):
         ("timeout", "Timeout"),
     ]
     TRANSACTION_TYPES = [("STK", "STK Push"), ("C2B", "C2B")]
+    PROVIDER_CHOICES = [("DARAJA", "Safaricom Daraja"), ("PAYHERO", "PayHero")]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="mpesa_transactions")
@@ -472,8 +479,10 @@ class MpesaTransaction(models.Model):
         Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name="mpesa_transactions"
     )
     transaction_type = models.CharField(max_length=3, choices=TRANSACTION_TYPES, default="STK")
+    provider = models.CharField(max_length=12, choices=PROVIDER_CHOICES, default="DARAJA")
     phone = models.CharField(max_length=12, blank=True)
     amount = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)])
+    external_reference = models.CharField(max_length=100, blank=True)
     checkout_request_id = models.CharField(max_length=100, blank=True)
     merchant_request_id = models.CharField(max_length=100, blank=True)
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="initiated", db_index=True)
@@ -490,6 +499,7 @@ class MpesaTransaction(models.Model):
             models.Index(fields=["checkout_request_id"], name="mpesa_checkout_idx"),
             models.Index(fields=["mpesa_receipt"], name="mpesa_receipt_idx"),
             models.Index(fields=["business", "status"], name="mpesa_business_status_idx"),
+            models.Index(fields=["business", "provider", "status"], name="mpesa_provider_status_idx"),
         ]
         constraints = [
             models.UniqueConstraint(
@@ -501,6 +511,11 @@ class MpesaTransaction(models.Model):
                 fields=["business", "mpesa_receipt"],
                 condition=~models.Q(mpesa_receipt=""),
                 name="uniq_mpesa_transaction_receipt",
+            ),
+            models.UniqueConstraint(
+                fields=["external_reference"],
+                condition=~models.Q(external_reference=""),
+                name="uniq_mpesa_external_ref",
             ),
         ]
 

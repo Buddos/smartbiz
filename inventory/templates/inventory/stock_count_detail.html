@@ -60,11 +60,11 @@
             </div>
         </div>
 
-        <!-- Add Item Form (if draft) -->
-        {% if stock_count.status == 'DRAFT' %}
+        <!-- Add or update a count item while the count is active -->
+        {% if stock_count.status == 'DRAFT' or stock_count.status == 'IN_PROGRESS' %}
         <div class="card mb-6">
             <h3 class="text-base font-semibold text-primary-700 mb-4">
-                <i class="fas fa-plus-circle text-primary-500 mr-2"></i>Add Item to Count
+                <i class="fas fa-plus-circle text-primary-500 mr-2"></i>Scan or add a counted item
             </h3>
             <form method="POST" class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {% csrf_token %}
@@ -83,7 +83,7 @@
                 </div>
                 <div>
                     <button type="submit" class="btn-primary w-full">
-                        <i class="fas fa-plus mr-2"></i>Add Item
+                        <i class="fas fa-plus mr-2"></i>Save Count
                     </button>
                 </div>
             </form>

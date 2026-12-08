@@ -45,6 +45,20 @@ class DashboardRoutingTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "retail/dashboard.html")
 
+    def test_authenticated_user_still_lands_on_public_homepage(self):
+        admin = User.objects.create_user(
+            email="landing-admin@example.com",
+            password="test-password",
+            role="ADMIN",
+        )
+        self.client.force_login(admin)
+
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "home.html")
+        self.assertNotContains(response, "retail-app-shell")
+
     def test_dashboard_shows_saved_insights_and_inventory_alerts(self):
         product = Product.objects.create(
             business=self.business,
@@ -209,11 +223,13 @@ class RetailDashboardDataTests(TestCase):
         self.assertEqual(card["pending_approval"].plan_item.preview["title"], "Today's cash-up")
 
     def test_dashboard_api_is_tenant_isolated(self):
+        Customer.objects.create(business=self.business, name="Current Customer")
         other_business = Business.objects.create(
             name="Private Dashboard",
             business_type="RETAIL",
             email="private-dashboard@example.com",
         )
+        Customer.objects.create(business=other_business, name="Private Customer")
         other_owner = User.objects.create_user(
             email="private-dashboard-owner@example.com",
             password="test-password",
@@ -237,7 +253,11 @@ class RetailDashboardDataTests(TestCase):
         response = self.client.get(reverse("analytics:api_dashboard"), {"period": "today"})
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["total_revenue"], 0.0)
+        data = response.json()
+        self.assertEqual(data["total_revenue"], 0.0)
+        self.assertEqual(data["total_customers"], 1)
+        self.assertEqual(data["new_customers"], 1)
+        self.assertNotIn("Private Customer", response.content.decode())
 
 
 class AnalyticsExplorerTests(TestCase):

@@ -39,7 +39,6 @@ from .explanation_text import confidence_details, method_label
 from .assistant_tools import (
     ModelUnavailable,
     fallback_answer,
-    local_model_available,
     run_tool_calling,
 )
 from .services import get_data_quality_flags, run_intelligence_pipeline, run_sales_forecast
@@ -626,8 +625,6 @@ def assistant_view(request):
     return render(request, "ai_engine/assistant.html", {
         "title": "SmartBiz AI",
         "business": request.user.business,
-        "local_model_available": local_model_available(),
-        "assistant_role": request.user.role,
     })
 
 

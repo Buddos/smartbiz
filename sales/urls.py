@@ -15,6 +15,7 @@ urlpatterns = [
     path('mpesa/stk/<uuid:transaction_id>/status/', views.mpesa_stk_status_view, name='mpesa_stk_status'),
     path('mpesa/stk/<uuid:transaction_id>/cancel/', views.mpesa_stk_cancel_view, name='mpesa_stk_cancel'),
     path('mpesa/stk/<uuid:sale_id>/start/', views.mpesa_stk_start_view, name='mpesa_stk_start'),
+    path('mpesa/payhero/<uuid:sale_id>/start/', views.payhero_stk_start_view, name='payhero_stk_start'),
     path('mpesa/manual/<uuid:sale_id>/approve/', views.mpesa_approve_manual_sale_view, name='mpesa_approve_manual_sale'),
     path('mpesa/manual-payment/<uuid:payment_id>/approve/', views.mpesa_approve_manual_payment_view, name='mpesa_approve_manual_payment'),
     # Sale URLs

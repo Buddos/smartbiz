@@ -566,4 +566,17 @@ class RetailWorkspaceTests(TestCase):
 
         response = self.client.get(reverse("retail:cash_drawer"))
 
-        self.assertRedirects(response, reverse("dashboard"), fetch_redirect_response=False)
+        self.assertRedirects(response, reverse("platform_admin_dashboard"))
+
+    def test_admin_without_business_does_not_loop_on_dashboard(self):
+        admin = User.objects.create_user(
+            email="dashboard-admin@example.com",
+            password="test-password",
+            role="ADMIN",
+        )
+        self.client.force_login(admin)
+
+        response = self.client.get(reverse("dashboard"), follow=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.redirect_chain, [(reverse("platform_admin_dashboard"), 302)])

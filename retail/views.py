@@ -68,13 +68,19 @@ def clear_demo_data_view(request):
     return redirect("dashboard")
 
 
+def _redirect_without_business(request):
+    if request.user.is_superuser or request.user.role in {"ADMIN", "SUPER_ADMIN"}:
+        return redirect("platform_admin_dashboard")
+    messages.error(request, "Set up a retail business first.")
+    return redirect("businesses:setup")
+
+
 def retail_workspace_required(view):
     @wraps(view)
     def wrapped(request, *args, **kwargs):
         business = request.user.business
         if business is None:
-            messages.error(request, "Set up a retail business first.")
-            return redirect("dashboard")
+            return _redirect_without_business(request)
         return view(request, *args, **kwargs)
     return wrapped
 
@@ -175,8 +181,7 @@ def stock_workflow_workspace_required(view):
     def wrapped(request, *args, **kwargs):
         business = request.user.business
         if business is None:
-            messages.error(request, "Set up a retail business first.")
-            return redirect("dashboard")
+            return _redirect_without_business(request)
         return view(request, *args, **kwargs)
     return wrapped
 

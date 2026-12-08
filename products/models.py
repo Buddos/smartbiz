@@ -247,6 +247,136 @@ class Product(models.Model):
         
         super().save(*args, **kwargs)
 
+class ProductDirectoryEntry(models.Model):
+    SOURCE_CHOICES = [
+        ("SHOP_CONFIRMATION", "Shop confirmation"),
+        ("PLATFORM_CSV", "Platform CSV import"),
+    ]
+    STATUS_CHOICES = [
+        ("PENDING", "Pending"),
+        ("APPROVED", "Approved"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    gtin = models.CharField(max_length=14, unique=True)
+    name = models.CharField(max_length=200)
+    brand = models.CharField(max_length=120, blank=True)
+    size = models.CharField(max_length=80, blank=True)
+    unit = models.CharField(max_length=20, blank=True)
+    suggested_category = models.CharField(max_length=100, blank=True)
+    source = models.CharField(max_length=24, choices=SOURCE_CHOICES)
+    confirmations_count = models.PositiveIntegerField(default=0)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="PENDING")
+    review_required = models.BooleanField(default=False)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "products_directory_entry"
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.gtin})"
+
+
+class ProductDirectoryContribution(models.Model):
+    entry = models.ForeignKey(
+        ProductDirectoryEntry,
+        on_delete=models.CASCADE,
+        related_name="contributions",
+    )
+    business_key = models.CharField(max_length=64)
+    normalized_name = models.CharField(max_length=200)
+    name = models.CharField(max_length=200)
+    brand = models.CharField(max_length=120, blank=True)
+    size = models.CharField(max_length=80, blank=True)
+    unit = models.CharField(max_length=20, blank=True)
+    suggested_category = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "products_directory_contribution"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entry", "business_key"],
+                name="uniq_directory_contribution_per_shop",
+            ),
+        ]
+
+
+class ProductIdentificationUsage(models.Model):
+    business = models.ForeignKey(
+        Business,
+        on_delete=models.CASCADE,
+        related_name="product_identification_usage",
+    )
+    usage_date = models.DateField(default=timezone.localdate)
+    vision_calls = models.PositiveIntegerField(default=0)
+    image_bytes = models.PositiveBigIntegerField(default=0)
+    input_tokens = models.PositiveBigIntegerField(default=0)
+    output_tokens = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        db_table = "products_identification_usage"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "usage_date"],
+                name="uniq_product_identification_usage_per_day",
+            ),
+        ]
+
+
+class ProductIdentificationRequest(models.Model):
+    STATUS_CHOICES = [
+        ("PENDING", "Pending review"),
+        ("APPROVED", "Approved"),
+        ("REJECTED", "Rejected"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    business = models.ForeignKey(
+        Business,
+        on_delete=models.CASCADE,
+        related_name="product_identification_requests",
+    )
+    requested_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="product_identification_requests",
+    )
+    gtin = models.CharField(max_length=14)
+    name = models.CharField(max_length=200)
+    brand = models.CharField(max_length=120, blank=True)
+    size = models.CharField(max_length=80, blank=True)
+    unit = models.CharField(max_length=20, blank=True)
+    suggested_category = models.CharField(max_length=100, blank=True)
+    source = models.CharField(max_length=40, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="PENDING")
+    reviewed_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="product_identification_requests_reviewed",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "products_identification_request"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "gtin"],
+                condition=models.Q(status="PENDING"),
+                name="uniq_pending_product_request_per_business_gtin",
+            ),
+        ]
+
+
 class ProductVariant(models.Model):
     """Product variants (e.g., different sizes, colors)."""
     

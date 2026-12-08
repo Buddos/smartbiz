@@ -210,6 +210,20 @@
     text-decoration: underline;
 }
 
+.barcode-scanner-not-found ul {
+    margin: .45rem 0 0;
+    padding-left: 1.2rem;
+    color: #33443d;
+    font-weight: 500;
+}
+
+.barcode-scanner-not-found small {
+    display: block;
+    margin-top: .35rem;
+    color: #68766f;
+    font-weight: 400;
+}
+
 [data-purchase-receive-form] > label {
     display: block;
     margin: .35rem 0;

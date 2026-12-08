@@ -894,7 +894,7 @@ def get_dashboard_data_api(request):
         start_date = end_date - timedelta(days=6)
     else:
         start_date = end_date.replace(day=1)
-    cache_key = f"dashboard-api-v2:{business.pk}:{request.user.pk}:{period}"
+    cache_key = f"dashboard-api-v3:{business.pk}:{request.user.pk}:{period}"
     cached = cache.get(cache_key)
     if cached is not None:
         return JsonResponse(cached)
@@ -925,6 +925,11 @@ def get_dashboard_data_api(request):
         business=business,
         is_active=True,
     ).aggregate(total=Sum(F("current_stock") * F("purchase_price")))["total"] or 0
+    customers = Customer.objects.filter(business=business, is_active=True)
+    total_customers = customers.count()
+    new_customers = customers.filter(
+        created_at__date__range=[start_date, end_date]
+    ).count()
     owed = Sale.objects.filter(
         business=business,
         payment_method="CREDIT",
@@ -985,6 +990,8 @@ def get_dashboard_data_api(request):
         "net": None if missing_costs else float(revenue - cogs - expenses),
         "stock_value": float(stock_value),
         "money_owed": float(owed),
+        "total_customers": total_customers,
+        "new_customers": new_customers,
         "sales_breakdown": {
             "completed": all_period_sales.filter(order_status="COMPLETED").exclude(payment_status="REFUNDED").count(),
             "credit": all_period_sales.filter(order_status="COMPLETED", payment_method="CREDIT").exclude(payment_status="REFUNDED").count(),

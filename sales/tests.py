@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from accounts.models import User
 from businesses.models import Business, BusinessSettings
-from products.models import Product
+from products.models import Product, ProductIdentificationRequest
 from customers.models import Customer
 from retail.models import RetailCreditDue
 
@@ -14,6 +14,57 @@ from .models import Sale, Payment
 
 
 class SaleCreateFlowTests(TestCase):
+	def test_staff_custom_scanned_item_is_saved_without_stock_product(self):
+		business = Business.objects.create(
+			name='Custom Item Shop',
+			business_type='RETAIL',
+			email='custom-item@example.com',
+			phone_number='0700000051',
+		)
+		staff = User.objects.create_user(
+			email='custom-item-staff@example.com',
+			password='test',
+			role='STAFF',
+			business=business,
+		)
+		BusinessSettings.objects.create(
+			business=business,
+			accepted_payment_methods=['CASH'],
+			vat_registered=True,
+			tax_rate=16,
+			tax_inclusive=False,
+		)
+		ProductIdentificationRequest.objects.create(
+			business=business,
+			requested_by=staff,
+			gtin='06161104401675',
+			name='Unknown chocolate',
+		)
+		self.client.force_login(staff)
+
+		response = self.client.post(reverse('sales:create'), {
+			'customer': '', 'customer_name': 'Walk-in Customer', 'customer_phone': '',
+			'customer_email': '', 'payment_method': 'CASH', 'discount': '0',
+			'transaction_code': '', 'notes': '',
+			'sale_items-TOTAL_FORMS': '1', 'sale_items-INITIAL_FORMS': '0',
+			'sale_items-MIN_NUM_FORMS': '1', 'sale_items-MAX_NUM_FORMS': '1000',
+			'sale_items-0-product': 'Unknown chocolate',
+			'sale_items-0-is_custom_item': 'on',
+			'sale_items-0-custom_item_name': 'Unknown chocolate',
+			'sale_items-0-custom_item_barcode': '6161104401675',
+			'sale_items-0-quantity': '2',
+			'sale_items-0-unit_price': '35',
+		})
+
+		sale = Sale.objects.get(business=business)
+		item = sale.sale_items.get()
+		self.assertRedirects(response, reverse('sales:detail', kwargs={'sale_id': sale.pk}))
+		self.assertIsNone(item.product_id)
+		self.assertEqual(item.product_name, 'Unknown chocolate')
+		self.assertEqual(item.product_sku, '6161104401675')
+		self.assertEqual(item.quantity, 2)
+		self.assertEqual(item.total, Decimal('81.20'))
+
 	def test_receipt_uses_saved_business_preferences(self):
 		business = Business.objects.create(
 			name='Receipt Retail Shop',
@@ -241,15 +292,16 @@ class SaleCreateFlowTests(TestCase):
 		self.assertContains(response,"Completing sale")
 		self.assertContains(response,"Fresh Fri Oil")
 		self.assertContains(response,'data-barcode-scanner')
+fo		self.assertContains(response,'data-pos-quick-add')
+		self.assertContains(response,'data-quick-request')
 		self.assertContains(response,'data-not-found-message')
 		self.assertContains(response,"Add product")
-		self.assertContains(response,"Start scanning")
+		self.assertContains(response,"Scan with camera (F4)")
 		self.assertNotContains(response,"Focus mode")
 		self.assertNotContains(response,"Keyboard shortcuts")
 		self.assertNotContains(response,"hold-sale")
 		self.assertNotContains(response,"resume-sale")
-		self.assertNotContains(response,"purchase_price")
-		self.assertNotContains(response,"Margin")
+		self.assertNotContains(response,"Buying price")
 
 	def test_split_payments_update_balance_and_keep_stock_logic(self):
 		business=Business.objects.create(name="Split Retail",business_type="RETAIL",email="split@example.com",phone_number="0700000200")

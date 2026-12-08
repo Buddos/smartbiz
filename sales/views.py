@@ -44,7 +44,8 @@ from .forms import (
     ReturnForm,
     SaleSearchForm,
 )
-from products.models import Product, Category
+from products.models import Product, Category, ProductIdentificationRequest
+from products.barcodes import barcode_lookup_values, canonical_gtin
 from customers.models import Customer
 from accounts.models import User, UserActivity
 from inventory.models import InventoryTransaction
@@ -59,6 +60,13 @@ from .mpesa import (
     test_connection as test_daraja_connection,
 )
 from .mpesa_services import process_c2b_confirmation, process_stk_callback
+from .payhero import (
+    PayHeroError,
+    callback_secret_matches,
+    initiate_stk_push as initiate_payhero_stk_push,
+    payhero_is_configured,
+)
+from .payhero_services import process_payhero_callback
 from realtime.events import queue_business_event
 from retail.models import RetailCreditDue
 
@@ -347,6 +355,25 @@ def sale_create_view(request):
             )
 
         if form.is_valid() and formset.is_valid() and not manual_mpesa_duplicate:
+            for item_form in formset.forms:
+                if (
+                    not item_form.cleaned_data
+                    or item_form.cleaned_data.get('DELETE', False)
+                    or not item_form.cleaned_data.get('is_custom_item')
+                ):
+                    continue
+                barcode = item_form.cleaned_data.get('custom_item_barcode', '').strip()
+                gtin = canonical_gtin(barcode)
+                if not gtin or not ProductIdentificationRequest.objects.filter(
+                    business=business,
+                    gtin=gtin,
+                    status__in=["PENDING", "APPROVED"],
+                ).exists():
+                    item_form.add_error(
+                        'product',
+                        'A manager review request is required before selling this unlisted barcode.',
+                    )
+
             credit_customer = form.cleaned_data.get('customer')
             if form.cleaned_data.get('payment_method') == 'CREDIT' and credit_customer:
                 credit_total = sum(
@@ -375,6 +402,8 @@ def sale_create_view(request):
                     if not item_form.cleaned_data or item_form.cleaned_data.get('DELETE', False):
                         continue
                     product = item_form.cleaned_data['product']
+                    if product is None:
+                        continue
                     product_key = str(product.pk)
                     requested_quantities[product_key] = (
                         requested_quantities.get(product_key, 0)
@@ -456,7 +485,10 @@ def sale_create_view(request):
                                     if (
                                         not item.cleaned_data
                                         or item.cleaned_data.get('DELETE', False)
-                                        or not item.cleaned_data['product'].is_taxable
+                                        or (
+                                            item.cleaned_data['product'] is not None
+                                            and not item.cleaned_data['product'].is_taxable
+                                        )
                                     ):
                                         continue
                                     line_subtotal = (
@@ -514,10 +546,22 @@ def sale_create_view(request):
                         )
                     formset.instance = sale
                     sale_items = formset.save(commit=False)
+                    custom_forms = {
+                        id(item_form.instance): item_form
+                        for item_form in formset.forms
+                        if item_form.cleaned_data
+                        and not item_form.cleaned_data.get('DELETE', False)
+                    }
                     for sale_item in sale_items:
+                        item_form = custom_forms[id(sale_item)]
+                        if sale_item.product_id is None:
+                            sale_item.product_name = item_form.cleaned_data['custom_item_name'].strip()
+                            sale_item.product_sku = item_form.cleaned_data.get('custom_item_barcode', '').strip()
+                            sale_item.cost_price = Decimal("0")
                         sale_item.tax_rate = (
                             business_settings.tax_rate
-                            if business_settings.vat_registered and sale_item.product.is_taxable
+                            if business_settings.vat_registered
+                            and (sale_item.product is None or sale_item.product.is_taxable)
                             else Decimal("0")
                         )
                         sale_item.save()
@@ -753,6 +797,7 @@ def sale_create_view(request):
         'scanner_mode': 'pos',
         'scanner_business_id': str(business.pk),
         'scanner_user_id': str(request.user.pk),
+        'can_manage_products': request.user.has_permission('manage_products'),
     })
 
 @login_required
@@ -802,6 +847,7 @@ def sale_detail_view(request, sale_id):
         'mpesa_configured': MpesaBusinessSettings.objects.filter(
             business=business, encrypted_passkey__gt=""
         ).exists(),
+        'payhero_configured': payhero_is_configured(),
         'mpesa_transaction': latest_mpesa_transaction,
         'manual_mpesa_unverified': sale.metadata.get("manual_mpesa_status") == "unverified",
         'pos_success': pos_success,
@@ -1006,6 +1052,8 @@ def sale_delete_view(request, sale_id):
         # Restore stock
         for item in sale.sale_items.all():
             product = item.product
+            if product is None:
+                continue
             product.current_stock += item.quantity
             product.save()
         
@@ -1034,6 +1082,8 @@ def sale_cancel_view(request, sale_id):
         restock = request.POST.get("restock", "yes") == "yes"
         if restock:
             for item in sale.sale_items.select_related("product"):
+                if item.product_id is None:
+                    continue
                 product = Product.objects.select_for_update().get(
                     id=item.product_id,
                     business=request.user.business,
@@ -1298,6 +1348,102 @@ def mpesa_stk_start_view(request, sale_id):
 @login_required
 @business_required
 @permission_required("record_sales")
+@require_POST
+def payhero_stk_start_view(request, sale_id):
+    if not payhero_is_configured():
+        return JsonResponse({"error": "PayHero is not fully configured on the server."}, status=503)
+    try:
+        phone = normalize_phone(request.POST.get("phone"))
+    except ValueError as error:
+        return JsonResponse({"error": str(error)}, status=400)
+
+    with transaction.atomic():
+        sale = get_object_or_404(
+            Sale.objects.select_for_update(),
+            pk=sale_id,
+            business=request.user.business,
+        )
+        amount_due = sale.total - sale.amount_paid
+        if sale.payment_status == "PAID" or amount_due <= 0:
+            return JsonResponse({"error": "This sale is already paid."}, status=409)
+        if amount_due != amount_due.to_integral_value():
+            return JsonResponse({
+                "error": "STK Push supports whole Kenyan shillings. Use manual entry for this amount."
+            }, status=400)
+        if MpesaTransaction.objects.filter(
+            sale=sale,
+            transaction_type="STK",
+            status__in=["initiated", "pending"],
+            created_at__gte=timezone.now() - timedelta(seconds=90),
+        ).exists():
+            return JsonResponse({
+                "error": "An M-Pesa request is already waiting for confirmation."
+            }, status=409)
+
+        mpesa_transaction = MpesaTransaction.objects.create(
+            business=sale.business,
+            sale=sale,
+            transaction_type="STK",
+            provider="PAYHERO",
+            phone=phone,
+            amount=amount_due,
+            status="initiated",
+        )
+        mpesa_transaction.external_reference = f"SB-{mpesa_transaction.pk.hex}"
+        mpesa_transaction.save(update_fields=["external_reference"])
+
+    try:
+        initiate_payhero_stk_push(
+            amount=int(amount_due),
+            phone=phone,
+            external_reference=mpesa_transaction.external_reference,
+        )
+    except PayHeroError as error:
+        mpesa_transaction.status = "pending" if error.outcome_uncertain else "failed"
+        mpesa_transaction.result_description = str(error)[:1000]
+        mpesa_transaction.save(update_fields=[
+            "status", "result_description", "updated_at",
+        ])
+        queue_business_event(sale.business_id, "mpesa_transaction", "CREATE", mpesa_transaction.pk)
+        response_data = {
+            "transaction_id": str(mpesa_transaction.pk),
+            "status": mpesa_transaction.status,
+            "message": mpesa_transaction.result_description,
+            "status_url": reverse(
+                "sales:mpesa_stk_status",
+                kwargs={"transaction_id": mpesa_transaction.pk},
+            ),
+            "cancel_url": reverse(
+                "sales:mpesa_stk_cancel",
+                kwargs={"transaction_id": mpesa_transaction.pk},
+            ),
+        }
+        return JsonResponse(response_data, status=202 if error.outcome_uncertain else 502)
+
+    mpesa_transaction.status = "pending"
+    mpesa_transaction.result_description = "PayHero STK request sent."
+    mpesa_transaction.save(update_fields=[
+        "status", "result_description", "updated_at",
+    ])
+    queue_business_event(sale.business_id, "mpesa_transaction", "CREATE", mpesa_transaction.pk)
+    return JsonResponse({
+        "transaction_id": str(mpesa_transaction.pk),
+        "status": mpesa_transaction.status,
+        "message": mpesa_transaction.result_description,
+        "status_url": reverse(
+            "sales:mpesa_stk_status",
+            kwargs={"transaction_id": mpesa_transaction.pk},
+        ),
+        "cancel_url": reverse(
+            "sales:mpesa_stk_cancel",
+            kwargs={"transaction_id": mpesa_transaction.pk},
+        ),
+    })
+
+
+@login_required
+@business_required
+@permission_required("record_sales")
 @require_GET
 def mpesa_stk_status_view(request, transaction_id):
     mpesa_transaction = get_object_or_404(
@@ -1343,6 +1489,31 @@ def mpesa_stk_callback_view(request, callback_token):
     if isinstance(payload, dict):
         process_stk_callback(callback_token=callback_token, payload=payload)
     return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
+
+
+@csrf_exempt
+@require_POST
+def payhero_callback_view(request, callback_secret):
+    if not callback_secret_matches(callback_secret):
+        return JsonResponse({"error": "Not found."}, status=404)
+    content_length = request.META.get("CONTENT_LENGTH")
+    if content_length:
+        try:
+            if int(content_length) > 64_000:
+                return JsonResponse({"error": "Callback body is too large."}, status=413)
+        except ValueError:
+            return JsonResponse({"error": "Invalid content length."}, status=400)
+    body = request.body
+    if len(body) > 64_000:
+        return JsonResponse({"error": "Callback body is too large."}, status=413)
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return JsonResponse({"error": "Invalid JSON."}, status=400)
+    if not isinstance(payload, dict):
+        return JsonResponse({"error": "Callback must be a JSON object."}, status=400)
+    outcome = process_payhero_callback(payload)
+    return JsonResponse({"status": "ok" if outcome in {"applied", "duplicate", "failed"} else "ignored"})
 
 
 @csrf_exempt
@@ -1700,7 +1871,8 @@ def return_create_view(request, sale_id):
         # Pre-populate with sale items
         initial_items = {}
         for item in sale.sale_items.all():
-            initial_items[str(item.product.id)] = item.quantity
+            if item.product_id:
+                initial_items[str(item.product.id)] = item.quantity
         form = ReturnForm(initial={'items': json.dumps(initial_items)})
     
     return render(request, 'sales/return_form.html', {
@@ -1765,7 +1937,9 @@ def pos_repeat_last_sale_view(request):
                 'name': item.product_name,
                 'quantity': item.quantity,
                 'unit_price': str(item.unit_price),
-                'taxable': item.product.is_taxable,
+                'taxable': item.product.is_taxable if item.product_id else True,
+                'custom': item.product_id is None,
+                'barcode': item.product_sku if item.product_id is None else '',
             }
             for item in sale.sale_items.select_related('product')
         ],
@@ -1790,6 +1964,10 @@ def offline_catalog_view(request):
     for product in products:
         product["id"] = str(product["id"])
         product["selling_price"] = str(product["selling_price"])
+        product["barcode_variants"] = (
+            barcode_lookup_values(product["barcode"])
+            if product["barcode"] else []
+        )
 
     customers = Customer.objects.filter(
         business=business,

@@ -214,6 +214,38 @@
       {% elif section == "data" %}
       <section class="settings-panel">
         <h2>Data</h2><p class="settings-intro">Import, export or request an account action. Exports are logged.</p>
+        <form method="post" action="{% url 'businesses:settings_save' %}" class="settings-form">
+          {% csrf_token %}<input type="hidden" name="section" value="data">
+          <div class="settings-data-action">
+            <div>
+              <h3>Help improve SmartBiz's product list</h3>
+              <p>When you save a product with a barcode, SmartBiz can share only its barcode and product details with a shared list. Your shop name, prices, costs, stock, sales and customers are never added to that list. When you turn this off, your shop's confirmations are removed from it.</p>
+            </div>
+            <label class="settings-field">
+              <span><input type="checkbox" name="help_improve_product_directory" {% if settings.help_improve_product_directory %}checked{% endif %}> Share product details to improve the list</span>
+            </label>
+          </div>
+          <label class="settings-field">
+            <span>Daily AI photo identification limit</span>
+            <input class="settings-input" type="number" name="product_identification_photo_daily_limit" min="0" max="250" value="{{ settings.product_identification_photo_daily_limit }}">
+            <small>Shared by everyone in this shop. Set to 0 to turn off photo identification. Photos are processed for the request only and are not saved.</small>
+          </label>
+          <button class="settings-save" type="submit">Save data settings</button>
+        </form>
+        <div class="settings-divider"></div>
+        <div class="settings-data-action" data-scanner-settings data-user-id="{{ request.user.pk }}">
+          <div>
+            <h3>Barcode scanner preferences</h3>
+            <p>These controls are saved on this device for your user account. Scan mode, sound and vibration do not change another user's settings.</p>
+          </div>
+          <div class="grid gap-3">
+            <label class="settings-field"><span><input type="checkbox" data-sound-enabled> Scan confirmation sound</span></label>
+            <label class="settings-field"><span>Sound volume</span><input type="range" min="0" max="100" step="5" data-sound-volume></label>
+            <label class="settings-field"><span><input type="checkbox" data-vibration-enabled> Vibrate on feedback</span></label>
+            <label class="settings-field"><span>Scan mode</span><select class="settings-input" data-scan-mode><option value="continuous">Continuous</option><option value="single">One at a time</option></select></label>
+          </div>
+        </div>
+        <div class="settings-divider"></div>
         <div class="settings-data-action"><div><h3>Import products</h3><p>Upload product rows using the existing CSV import workflow.</p></div><a class="settings-secondary" href="{% url 'products:bulk_upload' %}">Import products</a></div>
         <div class="settings-data-action"><div><h3>Export all business data</h3><p>Download a tenant-scoped JSON archive of products, sales, customers, expenses and inventory records.</p></div><form method="post" action="{% url 'businesses:settings_export' %}">{% csrf_token %}<button class="settings-secondary" type="submit">Export all</button></form></div>
         <div class="settings-data-action"><div><h3>Clear demo data</h3><p>Remove demo records only. Real business records are not deleted.</p></div><form method="post" action="{% url 'retail:clear_demo_data' %}" onsubmit="return confirm('Clear demo data for this business? Real business records will remain.');">{% csrf_token %}<button class="settings-danger" type="submit">Clear demo data</button></form></div>
@@ -250,6 +282,37 @@
 {{ block.super }}
 <script>
 document.addEventListener("DOMContentLoaded", function () {
+  const scannerSettings = document.querySelector("[data-scanner-settings]");
+  if (scannerSettings) {
+    const key = `smartbiz-scanner-preferences-${scannerSettings.dataset.userId || "anonymous"}`;
+    const sound = scannerSettings.querySelector("[data-sound-enabled]");
+    const volume = scannerSettings.querySelector("[data-sound-volume]");
+    const vibration = scannerSettings.querySelector("[data-vibration-enabled]");
+    const scanMode = scannerSettings.querySelector("[data-scan-mode]");
+    let preferences = {};
+    try {
+      preferences = JSON.parse(localStorage.getItem(key) || "{}");
+    } catch (error) {
+      console.warn("Scanner preferences could not be read.", error);
+    }
+    sound.checked = preferences.sound !== false;
+    volume.value = String(preferences.volume ?? 70);
+    vibration.checked = preferences.vibration !== false;
+    scanMode.value = preferences.scanMode === "single" ? "single" : "continuous";
+    const save = () => {
+      try {
+        localStorage.setItem(key, JSON.stringify({
+          sound: sound.checked,
+          volume: Number(volume.value),
+          vibration: vibration.checked,
+          scanMode: scanMode.value,
+        }));
+      } catch (error) {
+        console.warn("Scanner preferences could not be saved.", error);
+      }
+    };
+    [sound, volume, vibration, scanMode].forEach(control => control.addEventListener("change", save));
+  }
   const preview = document.querySelector("[data-receipt-preview]");
   if (!preview) return;
   const header = document.querySelector('[name="receipt_header"]');

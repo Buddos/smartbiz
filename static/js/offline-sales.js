@@ -30,14 +30,15 @@
 
     function openDatabase() {
         return new Promise((resolve, reject) => {
-            const request = indexedDB.open(databaseName, 1);
+            const request = indexedDB.open(databaseName, 2);
             request.onupgradeneeded = () => {
                 const db = request.result;
-                db.createObjectStore("catalog", { keyPath: "id" });
-                db.createObjectStore("customers", { keyPath: "id" });
-                db.createObjectStore("branches", { keyPath: "id" });
-                db.createObjectStore("outbox", { keyPath: "client_sale_id" });
-                db.createObjectStore("meta", { keyPath: "key" });
+                if (!db.objectStoreNames.contains("catalog")) db.createObjectStore("catalog", { keyPath: "id" });
+                if (!db.objectStoreNames.contains("customers")) db.createObjectStore("customers", { keyPath: "id" });
+                if (!db.objectStoreNames.contains("branches")) db.createObjectStore("branches", { keyPath: "id" });
+                if (!db.objectStoreNames.contains("outbox")) db.createObjectStore("outbox", { keyPath: "client_sale_id" });
+                if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta", { keyPath: "key" });
+                if (!db.objectStoreNames.contains("barcodes")) db.createObjectStore("barcodes", { keyPath: "barcode" });
             };
             request.onsuccess = () => resolve(request.result);
             request.onerror = () => reject(request.error || new Error("Offline storage could not be opened."));
@@ -565,9 +566,30 @@
             app.currency = data.currency || "KES";
             app.cashierName = data.cashier_name || "";
             app.tax = data.tax || app.tax;
+            const barcodeIndex = new Map();
+            for (const product of data.products) {
+                for (const barcode of product.barcode_variants || []) {
+                    if (!barcode) continue;
+                    const existing = barcodeIndex.get(barcode);
+                    if (existing && existing.product_id !== product.id) {
+                        barcodeIndex.set(barcode, { barcode, ambiguous: true });
+                    } else if (!existing) {
+                        barcodeIndex.set(barcode, {
+                            barcode,
+                            product_id: product.id,
+                            name: product.name,
+                            price: product.selling_price,
+                            stock: product.current_stock,
+                            ambiguous: false,
+                        });
+                    }
+                }
+            }
             await writeStores([
                 ["catalog", null, true],
                 ...data.products.map((product) => ["catalog", product, false]),
+                ["barcodes", null, true],
+                ...[...barcodeIndex.values()].map((barcode) => ["barcodes", barcode, false]),
                 ["customers", null, true],
                 ...data.customers.map((customer) => ["customers", customer, false]),
                 ["branches", null, true],
@@ -588,7 +610,46 @@
     async function lookupBarcode(barcode) {
         if (initialization) await initialization;
         const code = String(barcode || "").trim();
-        return app.catalog.find((product) => String(product.barcode || "") === code) || null;
+        if (!app.db || !code) return null;
+        const transaction = app.db.transaction("barcodes", "readonly");
+        const entry = await requestResult(transaction.objectStore("barcodes").get(code));
+        if (!entry || entry.ambiguous) return null;
+        const product = app.catalog.find((item) => item.id === entry.product_id);
+        if (!product) return null;
+        return {
+            ...product,
+            selling_price: entry.price,
+            current_stock: entry.stock,
+        };
+    }
+
+    async function cacheBarcode(barcode, product) {
+        if (initialization) await initialization;
+        if (!app.db || !product || !product.id || !barcode) return;
+        const codes = new Set([
+            String(barcode).trim(),
+            ...(Array.isArray(product.barcode_variants) ? product.barcode_variants : []),
+        ]);
+        const entries = [];
+        for (const code of codes) {
+            if (!code) continue;
+            const transaction = app.db.transaction("barcodes", "readonly");
+            const existing = await requestResult(transaction.objectStore("barcodes").get(code));
+            if (existing && existing.ambiguous) continue;
+            if (existing && existing.product_id !== String(product.id)) {
+                entries.push(["barcodes", { barcode: code, ambiguous: true }, false]);
+                continue;
+            }
+            entries.push(["barcodes", {
+                barcode: code,
+                product_id: String(product.id),
+                name: String(product.name || ""),
+                price: String(product.selling_price || "0"),
+                stock: Number(product.current_stock || 0),
+                ambiguous: false,
+            }, false]);
+        }
+        if (entries.length) await writeStores(entries);
     }
 
     function wirePanel() {
@@ -613,7 +674,9 @@
             await renderOutbox();
         });
         document.addEventListener("smartbiz:barcode-found", (event) => {
-            if (event.detail.scanner.dataset.mode === "pos") addProduct(event.detail.product);
+            if (event.detail.scanner.dataset.mode === "pos" && !navigator.onLine) {
+                addProduct(event.detail.product);
+            }
         });
     }
 
@@ -659,6 +722,12 @@
                 refreshCatalog();
                 syncOutbox(true);
             });
+            window.addEventListener("focus", () => {
+                if (navigator.onLine) refreshCatalog();
+            });
+            document.addEventListener("visibilitychange", () => {
+                if (!document.hidden && navigator.onLine) refreshCatalog();
+            });
             window.addEventListener("offline", () => setStatus("Offline. New sales are saved on this device."));
             const regularSubmit = document.querySelector("#saleForm button[type=submit]");
             const updateConnectivity = () => {
@@ -687,7 +756,7 @@
         }
     }
 
-    window.SmartBizOfflineSales = { lookupBarcode };
+    window.SmartBizOfflineSales = { cacheBarcode, lookupBarcode };
     document.addEventListener("DOMContentLoaded", () => {
         initialization = init();
     });

@@ -181,6 +181,45 @@ def business_settings_save(request):
     if request.user.role == "MANAGER" and section not in {"sales", "notifications"}:
         return JsonResponse({"success": False, "error": "You cannot change this settings section."}, status=403)
 
+    if section == "data" and request.user.role != "MANAGER":
+        share_enabled = request.POST.get("help_improve_product_directory") == "on"
+        try:
+            photo_limit = int(request.POST.get("product_identification_photo_daily_limit", "30"))
+        except (TypeError, ValueError):
+            messages.error(request, "Enter a whole number for the daily photo limit.")
+            return _settings_section_redirect(request, "data")
+        if not 0 <= photo_limit <= 250:
+            messages.error(request, "The daily photo limit must be between 0 and 250.")
+            return _settings_section_redirect(request, "data")
+
+        was_enabled = settings.help_improve_product_directory
+        with transaction.atomic():
+            settings.help_improve_product_directory = share_enabled
+            settings.product_identification_photo_daily_limit = photo_limit
+            settings.save(update_fields=[
+                "help_improve_product_directory",
+                "product_identification_photo_daily_limit",
+                "updated_at",
+            ])
+            if was_enabled and not share_enabled:
+                from products.identification import remove_business_directory_contributions
+
+                remove_business_directory_contributions(business)
+            UserActivity.objects.create(
+                user=request.user,
+                business=business,
+                action="UPDATE",
+                model_name="BusinessSettings",
+                object_id=str(settings.pk),
+                changes={
+                    "help_improve_product_directory": share_enabled,
+                    "product_identification_photo_daily_limit": photo_limit,
+                },
+                ip_address=request.META.get("REMOTE_ADDR"),
+                user_agent=request.META.get("HTTP_USER_AGENT", ""),
+            )
+        messages.success(request, "Data settings saved.")
+        return _settings_section_redirect(request, "data")
     if section == "profile" and request.user.role != "MANAGER":
         form = BusinessProfileSettingsForm(request.POST, request.FILES, instance=business)
     elif section == "sales":

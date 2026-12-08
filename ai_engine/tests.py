@@ -188,16 +188,16 @@ class PrivateAssistantTests(TestCase):
 		self.assertEqual(maximum_length.status_code, 200)
 		self.assertEqual(oversized.status_code, 400)
 
-	def test_assistant_page_uses_local_chat_without_external_metrics_bridge(self):
+	def test_assistant_page_uses_external_chat_with_aggregate_read_only_bridge(self):
 		response = self.client.get("/ai/assistant/")
 
 		self.assertEqual(response.status_code, 200)
-		self.assertContains(response, "data-ai-composer")
-		self.assertContains(response, "Who owes me the most?")
-		self.assertContains(response, "Local AI model unavailable")
-		self.assertNotContains(response, "data-smartbiz-assistant-frame")
-		self.assertNotContains(response, "heartful-design-ai.lovable.app")
-		self.assertNotContains(response, "smartbiz-assistant-bridge.js")
+		self.assertContains(response, "data-smartbiz-assistant-frame")
+		self.assertContains(response, "heartful-design-ai.lovable.app")
+		self.assertContains(response, "smartbiz-assistant-bridge.js")
+		self.assertContains(response, "Conversation handling and retention are governed by the external service.")
+		self.assertNotContains(response, "data-ai-composer")
+		self.assertNotContains(response, "data-ai-approval-url-template")
 
 	def test_full_business_report_combines_business_scoped_platform_records(self):
 		Product.objects.create(

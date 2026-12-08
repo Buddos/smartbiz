@@ -1,0 +1,63 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Product Directory | SmartBiz Platform Admin</title>
+  <style>
+    body{margin:0;background:#f4f7f6;color:#0f172a;font:15px system-ui,sans-serif}
+    main{max-width:980px;margin:40px auto;padding:0 20px}
+    a{color:#0f6e56}.card{background:#fff;border:1px solid #dfe7e3;border-radius:12px;padding:24px;margin:20px 0}
+    h1,h2{margin-top:0}.muted{color:#52635d}.entry{display:grid;grid-template-columns:1fr minmax(240px,360px);gap:20px;align-items:center;padding:16px 0;border-top:1px solid #e5ece8}
+    label{display:grid;gap:6px;font-weight:600}.entry input,.upload input{padding:10px;border:1px solid #cbd5d1;border-radius:7px}
+    button{border:0;border-radius:7px;background:#0f6e56;color:white;padding:10px 15px;font-weight:700;cursor:pointer}
+    .message{padding:12px;background:#e8f5ef;border-radius:8px;margin:10px 0}.upload{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+    @media(max-width:680px){.entry{grid-template-columns:1fr}.upload{align-items:stretch;flex-direction:column}}
+  </style>
+</head>
+<body>
+<main>
+  <p><a href="{% url 'platform_admin_dashboard' %}">← Platform Admin</a></p>
+  <h1>SmartBiz Product Directory</h1>
+  <p class="muted">Import verified public product details or review conflicting shop confirmations. The directory stores no shop names, prices, costs, stock, sales or customer details.</p>
+
+  {% if messages %}
+    {% for message in messages %}<p class="message">{{ message }}</p>{% endfor %}
+  {% endif %}
+
+  <section class="card">
+    <h2>Import a CSV</h2>
+    <p class="muted">Required columns: <code>gtin,name</code>. Optional columns: <code>brand,size,unit,category</code>. Valid GTIN check digits are required. Imported rows are approved as platform-supplied suggestions.</p>
+    <form method="post" enctype="multipart/form-data" action="{% url 'product_directory_admin' %}" class="upload">
+      {% csrf_token %}<input type="hidden" name="action" value="import">
+      <label>Product directory CSV<input type="file" name="file" accept=".csv,text/csv" required></label>
+      <button type="submit">Import CSV</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Pending and conflicting entries</h2>
+    {% for entry in entries %}
+      <article class="entry">
+        <div>
+          <strong>{{ entry.gtin }} · {{ entry.name }}</strong>
+          <p class="muted">{{ entry.confirmations_count }} confirmations · {{ entry.get_status_display }}{% if entry.review_required %} · Conflicting names need review{% endif %}</p>
+          {% for contribution in entry.contributions.all %}
+            <span>{{ contribution.name }}{% if contribution.brand %} · {{ contribution.brand }}{% endif %}</span>{% if not forloop.last %}<br>{% endif %}
+          {% endfor %}
+        </div>
+        <form method="post" action="{% url 'product_directory_admin' %}">
+          {% csrf_token %}<input type="hidden" name="action" value="approve">
+          <input type="hidden" name="entry_id" value="{{ entry.pk }}">
+          <label>Canonical product name<input name="name" maxlength="200" value="{{ entry.name }}" required></label>
+          <button type="submit">Approve this name</button>
+        </form>
+      </article>
+    {% empty %}
+      <p class="muted">There are no pending or conflicting entries.</p>
+    {% endfor %}
+  </section>
+</main>
+</body>
+</html>

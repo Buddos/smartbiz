@@ -43,6 +43,16 @@
     .offline-cart-total { border-top:1px solid #cbd9d3; padding-top:.75rem; font-size:1.05rem; }
     .offline-empty-cart { color:#607168; font-size:.9rem; }
     .offline-pending-list[hidden] { display:none; }
+    .barcode-scanner[data-mode="pos"] .barcode-camera-view { max-height: 48vh; }
+    .scanned-line-highlight { animation: scanned-line-flash 1.1s ease-out; }
+    @keyframes scanned-line-flash { 0%,35% { background:#dcfce7; border-color:#16a34a; } 100% { background:#f9fafb; } }
+    .scan-quick-add { border:1px solid #d5e4dd; border-radius:.8rem; background:#f8fcfa; padding:1rem; margin:.75rem 0; }
+    .scan-quick-add[hidden] { display:none; }
+    @media (max-width: 640px) {
+        .barcode-scanner[data-mode="pos"] .barcode-camera-view { min-height: 12rem; max-height:50vh; }
+        .barcode-scanner[data-mode="pos"] .barcode-camera-view video { min-height: 12rem; max-height:50vh; }
+        .scan-quick-add:not([hidden]) { position:fixed; z-index:60; inset:auto 0 0; max-height:60vh; overflow-y:auto; border-radius:1rem 1rem 0 0; box-shadow:0 -8px 30px rgba(0,0,0,.2); }
+    }
     @media print { .offline-sales-panel { display:none; } }
 </style>
 {% endblock %}
@@ -183,6 +193,31 @@
                 <!-- Sale Items -->
                 <div>
                     {% include "partials/barcode_scanner.html" with scanner_mode="pos" scanner_business_id=user.business_id scanner_user_id=user.pk only %}
+                    <section class="scan-quick-add" data-pos-quick-add data-invoice-mode="{{ invoice_mode|yesno:'true,false' }}" data-create-url="{% url 'products:scan_quick_create' %}" data-request-url="{% url 'products:identification_request' %}" data-can-manage="{{ can_manage_products|yesno:'true,false' }}" hidden>
+                        <div class="flex items-start justify-between gap-3">
+                            <div><h3 class="font-semibold text-primary-800">New product</h3><p class="text-sm text-gray-600" data-quick-source></p></div>
+                            <button type="button" class="btn-outline text-sm" data-quick-close>Close</button>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                            <label class="text-sm">Product name<input class="input-field" data-quick-name maxlength="200" required></label>
+                            <label class="text-sm">Barcode<input class="input-field" data-quick-barcode inputmode="numeric" readonly></label>
+                            {% if can_manage_products %}<label class="text-sm">Buying price<input class="input-field" data-quick-cost type="number" min="0" step="0.01" inputmode="decimal" value="0"></label>{% endif %}
+                            <label class="text-sm">Selling price<input class="input-field" data-quick-price type="number" min="0" step="0.01" inputmode="decimal" required></label>
+                            <label class="text-sm">Quantity<input class="input-field" data-quick-quantity type="number" min="1" step="1" inputmode="numeric" value="1" required></label>
+                            <label class="text-sm">Category<select class="input-field" data-quick-category><option value="">Uncategorized</option>{% for category in pos_categories %}<option value="{{ category.id }}">{{ category.name }}</option>{% endfor %}</select></label>
+                        </div>
+                        {% if can_manage_products %}<p class="mt-2 text-sm text-gray-600" data-quick-margin></p>{% endif %}
+                        <p class="mt-1 text-sm text-amber-700" data-quick-error role="status"></p>
+                        {% if can_manage_products %}
+                        <div class="flex flex-wrap gap-2 mt-3">
+                            <button type="button" class="btn-primary" data-quick-save>Add product and sale</button>
+                            <button type="button" class="btn-outline" data-quick-save-next>Save and scan next</button>
+                        </div>
+                        {% else %}
+                        <p class="mt-2 text-sm text-gray-700">Ask the manager to add this item. The sale can continue with a custom item line.</p>
+                        <button type="button" class="btn-primary mt-3" data-quick-request>Add to sale and request product</button>
+                    </section>
+                    {% endif %}
                     <h3 class="text-lg font-semibold text-primary-700 mb-4">
                         <i class="fas fa-list text-primary-500 mr-2"></i>{% if invoice_mode %}Invoice Items{% else %}{{ sale_template.item_label }}{% endif %}
                     </h3>
@@ -194,6 +229,7 @@
                             <div class="formset-item">
                                 <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
                                     {{ item_form.id }}
+                                    {{ item_form.is_custom_item }}{{ item_form.custom_item_name }}{{ item_form.custom_item_barcode }}
                                     <div>
                                         <label class="block text-xs text-gray-500 mb-1">{{ sale_template.product_label }}</label>
                                         {{ item_form.product }}
@@ -322,6 +358,9 @@
                 input.value = '';
             }
         });
+        newItem.querySelector('input[name$="-is_custom_item"]').value = '';
+        newItem.querySelector('input[name$="-custom_item_name"]').value = '';
+        newItem.querySelector('input[name$="-custom_item_barcode"]').value = '';
         
         container.appendChild(newItem);
         formset.value = total + 1;
@@ -398,8 +437,11 @@
     function addScannedProduct(product) {
         const scanner = document.querySelector('#saleForm [data-barcode-scanner][data-mode="pos"]');
         if (Number(product.current_stock) <= 0) {
-            scanner.querySelector('[data-scanner-status]').textContent = 'This product is out of stock.';
-            return;
+            if (!{{ allow_out_of_stock_sales|yesno:"true,false" }}) {
+                scanner.querySelector('[data-scanner-status]').textContent = 'This product is out of stock. Business settings currently prevent selling it.';
+                return;
+            }
+            if (!window.confirm(`${product.name} is out of stock. Continue with this sale?`)) return;
         }
         const rows = Array.from(document.querySelectorAll('#formsetContainer .formset-item'));
         let row = rows.find(item => item.querySelector('input[name$="-product"]').value.trim().toLowerCase() === product.name.toLowerCase());
@@ -420,14 +462,173 @@
             row.querySelector('input[name$="-quantity"]').value = '1';
             row.querySelector('input[name$="-unit_price"]').value = product.selling_price;
         }
+        row.classList.remove('scanned-line-highlight');
+        void row.offsetWidth;
+        row.classList.add('scanned-line-highlight');
         calculateTotals();
     }
+
+    function addCustomScannedProduct(name, barcode, quantity, unitPrice) {
+        const rows = Array.from(document.querySelectorAll('#formsetContainer .formset-item'));
+        let row = rows.find(item =>
+            item.querySelector('input[name$="-is_custom_item"]')?.value === 'on'
+            && item.querySelector('input[name$="-custom_item_barcode"]')?.value === barcode
+        );
+        if (!row) {
+            row = rows.find(item => !item.querySelector('input[name$="-product"]').value.trim());
+            if (!row) {
+                document.getElementById('addItem').click();
+                row = document.querySelector('#formsetContainer .formset-item:last-child');
+            }
+            row.querySelector('input[name$="-product"]').value = name;
+            row.querySelector('input[name$="-is_custom_item"]').value = 'on';
+            row.querySelector('input[name$="-custom_item_name"]').value = name;
+            row.querySelector('input[name$="-custom_item_barcode"]').value = barcode;
+            row.querySelector('input[name$="-quantity"]').value = String(quantity);
+            row.querySelector('input[name$="-unit_price"]').value = String(unitPrice);
+        } else {
+            const quantityField = row.querySelector('input[name$="-quantity"]');
+            quantityField.value = String((parseInt(quantityField.value, 10) || 0) + Number(quantity));
+        }
+        row.classList.remove('scanned-line-highlight');
+        void row.offsetWidth;
+        row.classList.add('scanned-line-highlight');
+        calculateTotals();
+    }
+
+    const scanQuickAdd = document.querySelector('[data-pos-quick-add]');
+    const scannerRoot = document.querySelector('#saleForm [data-barcode-scanner][data-mode="pos"]');
+    let activeUnknown = null;
+    function csrfForScan() {
+        return document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)?.[1] || '';
+    }
+    function setQuickAddFromEvent(event) {
+        if (!scanQuickAdd || scanQuickAdd.dataset.invoiceMode === 'true' || event.detail.scanner !== scannerRoot) return;
+        const result = event.detail.identification || {};
+        const suggestion = result.suggestion || result.suggestions?.[0] || {};
+        const barcode = event.detail.barcode || '';
+        activeUnknown = { barcode, result, suggestion };
+        scanQuickAdd.querySelector('[data-quick-barcode]').value = barcode;
+        scanQuickAdd.querySelector('[data-quick-name]').value = suggestion.name || '';
+        const costInput = scanQuickAdd.querySelector('[data-quick-cost]');
+        if (costInput) costInput.value = '';
+        scanQuickAdd.querySelector('[data-quick-price]').value = '';
+        scanQuickAdd.querySelector('[data-quick-quantity]').value = '1';
+        const category = scanQuickAdd.querySelector('[data-quick-category]');
+        category.value = '';
+        if (suggestion.category) {
+            const matchingCategory = Array.from(category.options).find(option =>
+                option.textContent.trim().toLowerCase() === suggestion.category.toLowerCase()
+            );
+            if (matchingCategory) category.value = matchingCategory.value;
+        }
+        scanQuickAdd.querySelector('[data-quick-source]').textContent = suggestion.source
+            ? `Suggested by ${suggestion.source}. Confirm details before adding.`
+            : 'No product match found. Enter the product name and prices.';
+        scanQuickAdd.querySelector('[data-quick-error]').textContent = '';
+        scanQuickAdd.hidden = false;
+        if (suggestion.name) scanQuickAdd.querySelector('[data-quick-name]').focus();
+    }
+    document.addEventListener('smartbiz:barcode-not-found', setQuickAddFromEvent);
+    scanQuickAdd?.querySelector('[data-quick-close]')?.addEventListener('click', () => {
+        scanQuickAdd.hidden = true;
+    });
+    const updateQuickMargin = () => {
+        if (!scanQuickAdd) return;
+        const output = scanQuickAdd.querySelector('[data-quick-margin]');
+        if (!output) return;
+        const cost = Number(scanQuickAdd.querySelector('[data-quick-cost]').value || 0);
+        const price = Number(scanQuickAdd.querySelector('[data-quick-price]').value || 0);
+        const margin = price > 0 ? ((price - cost) / price) * 100 : 0;
+        output.textContent = price > 0
+            ? `Estimated gross margin: ${margin.toFixed(1)}%${price < cost ? ' — selling price is below buying price.' : ''}`
+            : 'Enter a selling price to see the margin.';
+    };
+    scanQuickAdd?.querySelectorAll('[data-quick-cost], [data-quick-price]').forEach(input =>
+        input.addEventListener('input', updateQuickMargin)
+    );
+    function quickProductPayload() {
+        const value = selector => scanQuickAdd.querySelector(selector)?.value.trim() || '';
+        return {
+            barcode: value('[data-quick-barcode]'),
+            name: value('[data-quick-name]'),
+            brand: activeUnknown?.suggestion.brand || '',
+            size: activeUnknown?.suggestion.size || '',
+            unit: activeUnknown?.suggestion.unit || 'PCS',
+            source: activeUnknown?.suggestion.source || 'manual',
+            category_id: value('[data-quick-category]'),
+            category: scanQuickAdd.querySelector('[data-quick-category]').selectedOptions[0]?.textContent.trim() || '',
+            purchase_price: value('[data-quick-cost]') || '0',
+            selling_price: value('[data-quick-price]'),
+            quantity: value('[data-quick-quantity]'),
+        };
+    }
+    async function submitQuickProduct(saveNext = false) {
+        if (!activeUnknown) return;
+        const payload = quickProductPayload();
+        const errorBox = scanQuickAdd.querySelector('[data-quick-error]');
+        if (!payload.name || !payload.selling_price || Number(payload.quantity) < 1) {
+            errorBox.textContent = 'Enter a product name, selling price, and quantity.';
+            return;
+        }
+        if (Number(payload.selling_price) < Number(payload.purchase_price)
+            && !window.confirm('The selling price is below the buying price. Continue?')) return;
+        const body = new URLSearchParams(payload);
+        try {
+            const response = await fetch(scanQuickAdd.dataset.createUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'X-CSRFToken': decodeURIComponent(csrfForScan()), 'Accept': 'application/json' },
+                body,
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Could not create product.');
+            if (!saveNext) addScannedProduct(result);
+            scanQuickAdd.hidden = true;
+            scannerRoot.querySelector('[data-scanner-status]').textContent = saveNext
+                ? `${result.name} saved. Scan the next product.`
+                : `${result.name} saved and added to the sale.`;
+        } catch (error) {
+            errorBox.textContent = error.message;
+        }
+    }
+    scanQuickAdd?.querySelector('[data-quick-save]')?.addEventListener('click', () => submitQuickProduct(false));
+    scanQuickAdd?.querySelector('[data-quick-save-next]')?.addEventListener('click', () => submitQuickProduct(true));
+    scanQuickAdd?.querySelector('[data-quick-request]')?.addEventListener('click', async () => {
+        if (!activeUnknown) return;
+        const payload = quickProductPayload();
+        const errorBox = scanQuickAdd.querySelector('[data-quick-error]');
+        if (!payload.name || !payload.selling_price || Number(payload.quantity) < 1) {
+            errorBox.textContent = 'Enter a product name, selling price, and quantity.';
+            return;
+        }
+        try {
+            const response = await fetch(scanQuickAdd.dataset.requestUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'X-CSRFToken': decodeURIComponent(csrfForScan()), 'Accept': 'application/json' },
+                body: new URLSearchParams(payload),
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Could not save product request.');
+            addCustomScannedProduct(payload.name, payload.barcode, payload.quantity, payload.selling_price);
+            scanQuickAdd.hidden = true;
+            scannerRoot.querySelector('[data-scanner-status]').textContent = `${result.message} Sale continues with a custom item line.`;
+        } catch (error) {
+            errorBox.textContent = error.message;
+        }
+    });
 
     document.addEventListener('smartbiz:barcode-found', function(event) {
         const scanner = event.detail.scanner;
         if (scanner.dataset.mode !== 'pos' || !document.getElementById('saleForm').contains(scanner)) return;
         if (window.SmartBizOfflineSales && !navigator.onLine) return;
         addScannedProduct(event.detail.product);
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'F4' || !scannerRoot || !document.getElementById('saleForm').contains(scannerRoot)) return;
+        event.preventDefault();
+        scannerRoot.querySelector('[data-camera-start]')?.click();
     });
     
     // Event listeners for calculation

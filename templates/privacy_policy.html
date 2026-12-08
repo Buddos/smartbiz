@@ -322,12 +322,13 @@
           <li><strong>Account & Profile Information:</strong> Full name, email address, phone number, encrypted password credentials, business role (Owner, Manager, Staff), and business profile details.</li>
           <li><strong>Business & Transaction Data:</strong> Product inventories, stock levels, retail pricing, sales records, customer lists, and operating expense entries created through your business workspace.</li>
           <li><strong>Analysis Data:</strong> Aggregated business metrics used to generate insights and forecasts. Assistant questions and answers are processed to provide a response but are not saved to your account.</li>
+          <li><strong>Optional product-list contribution:</strong> When enabled in Settings → Data, barcode and product details from products you save may be contributed to SmartBiz's shared product directory. The directory does not contain a shop name, prices, costs, stock, sales or customer details. Turning the setting off removes that shop's directory confirmations.</li>
           <li><strong>Technical & Session Data:</strong> IP addresses, browser types, session timestamps, device identifiers, and login activity logs used for security auditing and account protection.</li>
         </ul>
       </section>
 
       <div class="legal-callout">
-        <p>🔒 <strong>Strict Data Isolation:</strong> Your business records, revenue figures, and inventory details are kept strictly segregated by business account. We never share or sell your business numbers to competitors or third-party marketers.</p>
+        <p>🔒 <strong>Strict Data Isolation:</strong> Your business records remain segregated by business account. SmartBiz does not sell them to competitors or marketers. When you use the external SmartBiz AI assistant, only the aggregate metrics described below are shared with that service.</p>
       </div>
 
       <section>
@@ -348,8 +349,10 @@
           SmartBiz AI integrates machine learning and intelligent models to analyze your business trends and provide recommendations.
         </p>
         <ul>
-          <li><strong>No Model Training On Private Data:</strong> Your proprietary sales, profit margins, and inventory quantities are not used to train public or external AI models.</li>
-          <li><strong>Isolated Inference:</strong> When you request AI analysis, only the relevant numerical summaries and prompts are securely processed in isolated execution contexts.</li>
+          <li><strong>External assistant summaries:</strong> While you use the external assistant, SmartBiz sends aggregate sales counts and revenue, inventory counts and value, customer counts, expenses, and profit summaries. It does not send customer names or contact details, product names, individual transactions, credentials, or SmartBiz action access.</li>
+          <li><strong>External conversation processing:</strong> Questions and answers are handled by the external assistant service. Its own privacy, retention, and model-training terms apply; SmartBiz cannot verify or guarantee how that service stores or uses conversation content.</li>
+          <li><strong>Internal Autopilot:</strong> SmartBiz's action registry, approvals, and execution controls remain within the platform. The external assistant receives no permission to execute those actions.</li>
+          <li><strong>Product photo identification:</strong> When you choose photo identification, one resized image is sent only to the configured SmartBiz loopback vision model for that request. SmartBiz does not retain the image or use it for model training. The photo-identification request count and image byte usage are recorded per business for daily limits.</li>
           <li><strong>Advisory Nature:</strong> AI-generated forecasts and suggestions are supplementary tools intended to assist your operational judgment.</li>
         </ul>
       </section>

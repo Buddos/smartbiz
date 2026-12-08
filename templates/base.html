@@ -281,7 +281,7 @@
         }
     </style>
     
-    {% if user.is_authenticated and user.business and request.GET.from != 'admin' %}
+    {% if user.is_authenticated and user.business and request.resolver_match.url_name != 'home' and request.GET.from != 'admin' %}
     <link rel="stylesheet" href="{% static 'css/retail.css' %}">
     {% endif %}
     {% if request.GET.from == 'admin' %}
@@ -293,14 +293,14 @@
     <link rel="stylesheet" href="{% static 'css/dashboard-readable.css' %}">
 </head>
 <body>
-    {% if user.is_authenticated and user.business and request.GET.from != 'admin' %}
+    {% if user.is_authenticated and user.business and request.resolver_match.url_name != 'home' and request.GET.from != 'admin' %}
     <div class="retail-app-shell retail-readable dashboard-readable">
         {% include 'retail/_sidebar.html' %}
         <div class="retail-workspace">
             {% include 'retail/_topbar.html' %}
             <div class="retail-main">
     {% endif %}
-    <main class="{% if user.is_authenticated and user.business and request.GET.from != 'admin' %}dashboard-readable{% endif %}">
+    <main class="{% if user.is_authenticated and user.business and request.resolver_match.url_name != 'home' and request.GET.from != 'admin' %}dashboard-readable{% endif %}">
         <!-- Messages -->
         {% if messages %}
             <div class="fixed top-4 right-4 z-50 space-y-2 max-w-md w-full">
@@ -326,7 +326,7 @@
 
         {% block content %}{% endblock %}
     </main>
-    {% if user.is_authenticated and user.business and request.GET.from != 'admin' %}
+    {% if user.is_authenticated and user.business and request.resolver_match.url_name != 'home' and request.GET.from != 'admin' %}
             </div>
         </div>
     </div>
@@ -361,7 +361,7 @@
     {% endif %}
     <script src="{% static 'js/dashboard-notifications.js' %}" defer></script>
     <script src="{% static 'js/dashboard-account-menu.js' %}" defer></script>
-    {% if user.is_authenticated and user.business and request.GET.from != 'admin' %}
+    {% if user.is_authenticated and user.business and request.resolver_match.url_name != 'home' and request.GET.from != 'admin' %}
     <script src="{% static 'js/retail.js' %}" defer></script>
     {% endif %}
 </body>

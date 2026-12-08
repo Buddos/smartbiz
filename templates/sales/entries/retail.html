@@ -11,6 +11,10 @@
   .pos-stock-in { background:#dcfce7; color:#166534; }
   .pos-payment-method.active { border-color:#0f6e56; background:#effaf6; color:#0f6e56; }
   .pos-cart-list { max-height: calc(100vh - 390px); overflow-y:auto; }
+  .pos-scanned-highlight { animation: pos-scan-flash 1.1s ease-out; }
+  @keyframes pos-scan-flash { 0%,35% { background:#dcfce7; outline:2px solid #16a34a; } 100% { background:transparent; outline-color:transparent; } }
+  .pos-scan-sheet { border:1px solid #d5e4dd; border-radius:.8rem; background:#f8fcfa; padding:1rem; }
+  .pos-scan-sheet[hidden] { display:none !important; }
   @media (min-width:768px) {
     .pos-mobile-bar { display:none; }
   }
@@ -18,6 +22,7 @@
     .pos-desktop-cart { display:none; }
     .pos-mobile-bar { display:flex; }
     .pos-product-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .pos-scan-sheet:not([hidden]) { position:fixed; z-index:55; inset:auto 0 0; max-height:60vh; overflow-y:auto; border-radius:1rem 1rem 0 0; box-shadow:0 -8px 30px rgba(0,0,0,.2); }
   }
 </style>
 {% endblock %}
@@ -29,6 +34,7 @@
       data-tax-inclusive="{{ pos_tax_inclusive|yesno:'true,false' }}"
       data-discount-limit="{{ discount_approval_limit|default:20 }}"
       data-allow-out-of-stock="{{ allow_out_of_stock_sales|yesno:'true,false' }}"
+      data-can-manage-products="{{ can_manage_products|yesno:'true,false' }}"
       novalidate>
   <div hidden data-offline-sales-panel data-offline-checkout>
     View pending sales
@@ -83,8 +89,34 @@
           <input id="pos-search" class="pos-search input-field w-full pl-10" autocomplete="off"
                  placeholder="Search name, SKU or scan barcode..." autofocus>
         </div>
+        <button type="button" class="btn-outline px-3" data-pos-scan-trigger title="Scan with camera (F4)">Scan</button>
       </div>
-      {% include 'partials/barcode_scanner.html' with scanner_mode="pos" scanner_business_id=user.business_id only %}
+      {% include 'partials/barcode_scanner.html' with scanner_mode="pos" scanner_business_id=user.business_id scanner_user_id=user.pk only %}
+      <section id="pos-scan-quick-add" class="pos-scan-sheet mb-4" data-pos-quick-add data-create-url="{% url 'products:scan_quick_create' %}" data-request-url="{% url 'products:identification_request' %}" data-invoice-mode="false" hidden>
+        <div class="flex items-start justify-between gap-3">
+          <div><h2 class="font-semibold text-primary-800">New product</h2><p class="text-sm text-gray-600" data-quick-source></p></div>
+          <button type="button" class="btn-outline text-sm" data-quick-close>Close</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+          <label class="text-sm">Product name<input class="input-field" data-quick-name maxlength="200" required></label>
+          <label class="text-sm">Barcode<input class="input-field" data-quick-barcode inputmode="numeric" readonly></label>
+          {% if can_manage_products %}<label class="text-sm">Buying price<input class="input-field" data-quick-cost type="number" min="0" step="0.01" inputmode="decimal" value="0"></label>{% endif %}
+          <label class="text-sm">Selling price<input class="input-field" data-quick-price type="number" min="0" step="0.01" inputmode="decimal" required></label>
+          <label class="text-sm">Quantity<input class="input-field" data-quick-quantity type="number" min="1" step="1" inputmode="numeric" value="1" required></label>
+          <label class="text-sm">Category<select class="input-field" data-quick-category><option value="">Uncategorized</option>{% for category in pos_categories %}<option value="{{ category.id }}">{{ category.name }}</option>{% endfor %}</select></label>
+        </div>
+        {% if can_manage_products %}<p class="mt-2 text-sm text-gray-600" data-quick-margin></p>{% endif %}
+        <p class="mt-1 text-sm text-amber-700" data-quick-error role="status"></p>
+        {% if can_manage_products %}
+        <div class="flex flex-wrap gap-2 mt-3">
+          <button type="button" class="btn-primary" data-quick-save>Add product and sale</button>
+          <button type="button" class="btn-outline" data-quick-save-next>Save and scan next</button>
+        </div>
+        {% else %}
+        <p class="mt-2 text-sm text-gray-700">Ask the manager to add this item. The sale can continue with a custom item line.</p>
+        <button type="button" class="btn-primary mt-3" data-quick-request>Add to sale and request product</button>
+        {% endif %}
+      </section>
 
       <div class="mb-4 flex gap-2 overflow-x-auto pb-1" id="category-chips">
         <button type="button" class="pos-chip active rounded-full border px-3 py-1.5 text-sm" data-category="">All</button>
@@ -304,6 +336,9 @@
   const state = { cart: new Map(), category: "", discount: 0, discountType: "KES", paymentMethod: defaultMethod, splitPayments: [], pendingCrossSell: null };
   const money = value => `${currency} ${new Intl.NumberFormat("en-KE",{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(value)||0)}`;
   const round = value => Math.round((Number(value)+Number.EPSILON)*100)/100;
+  const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, character => ({
+    "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+  })[character]);
 
   function totals() {
     const subtotal = [...state.cart.values()].reduce((sum,line)=>sum+line.price*line.quantity,0);
@@ -345,16 +380,17 @@
   function renderCart() {
     const totalsValue=totals();
     const cartHTML=[...state.cart.values()].map(line=>`
-      <div class="py-3 flex gap-2 items-center">
-        <div class="min-w-0 flex-1"><strong class="block truncate">${line.name}</strong><span class="text-xs text-gray-500">${money(line.price)} each</span></div>
+      <div class="py-3 flex gap-2 items-center ${line.justAdded?"pos-scanned-highlight":""}">
+        <div class="min-w-0 flex-1"><strong class="block truncate">${escapeHTML(line.name)}</strong><span class="text-xs text-gray-500">${money(line.price)} each</span></div>
         <div class="flex items-center gap-1">
-          <button type="button" class="cart-minus w-8 h-8 rounded border" data-id="${line.id}">−</button>
-          <input class="cart-qty input-field w-14 text-center" data-id="${line.id}" value="${line.quantity}" inputmode="numeric">
-          <button type="button" class="cart-plus w-8 h-8 rounded border" data-id="${line.id}">+</button>
+          <button type="button" class="cart-minus w-8 h-8 rounded border" data-id="${escapeHTML(line.id)}">−</button>
+          <input class="cart-qty input-field w-14 text-center" data-id="${escapeHTML(line.id)}" value="${line.quantity}" inputmode="numeric">
+          <button type="button" class="cart-plus w-8 h-8 rounded border" data-id="${escapeHTML(line.id)}">+</button>
         </div>
         <strong class="w-20 text-right">${money(line.price*line.quantity)}</strong>
-        <button type="button" class="cart-remove text-danger-600 px-1" data-id="${line.id}" aria-label="Remove"><i class="fa-solid fa-trash"></i></button>
+        <button type="button" class="cart-remove text-danger-600 px-1" data-id="${escapeHTML(line.id)}" aria-label="Remove"><i class="fa-solid fa-trash"></i></button>
       </div>`).join("");
+    state.cart.forEach(line=>{line.justAdded=false;});
     document.getElementById("cart-lines").innerHTML=cartHTML||'<p class="py-8 text-center text-sm text-gray-500">Cart is empty</p>';
     document.getElementById("cart-lines-mobile").innerHTML=cartHTML||'<p class="py-8 text-center text-sm text-gray-500">Cart is empty</p>';
     const count=[...state.cart.values()].reduce((sum,line)=>sum+line.quantity,0);
@@ -387,11 +423,19 @@
       const wrap=document.createElement("div");
       wrap.id="pos-generated-sale-item";
       wrap.hidden=true;
-      for(const [name,value] of [
+      const fields=[
         [`sale_items-${index}-product`,line.name],
         [`sale_items-${index}-quantity`,line.quantity],
         [`sale_items-${index}-unit_price`,line.price],
-      ]) { const input=document.createElement("input"); input.name=name; input.value=value; wrap.append(input); }
+      ];
+      if(line.custom) {
+        fields.push(
+          [`sale_items-${index}-is_custom_item`,"on"],
+          [`sale_items-${index}-custom_item_name`,line.name],
+          [`sale_items-${index}-custom_item_barcode`,line.barcode],
+        );
+      }
+      for(const [name,value] of fields) { const input=document.createElement("input"); input.name=name; input.value=value; wrap.append(input); }
       document.getElementById("pos-sale-form").append(wrap);
     });
   }
@@ -433,12 +477,150 @@
         if(!confirm(`Only ${stock} unit(s) are in stock. Add another anyway?`))return false;
       }
       existing.quantity+=1;
-    } else state.cart.set(id,{id,name:button.dataset.name,sku:button.dataset.sku,price:Number(button.dataset.price),stock,taxable:button.dataset.taxable==="true",quantity:1,crossSellSourceId});
+    } else state.cart.set(id,{id,name:button.dataset.name,sku:button.dataset.sku,price:Number(button.dataset.price),stock,taxable:button.dataset.taxable==="true",quantity:1,crossSellSourceId,justAdded:true});
+    if(existing)existing.justAdded=true;
     if(crossSellSourceId)state.pendingCrossSell=null;
     if(button.dataset.oftenBoughtId)state.pendingCrossSell={sourceProductId:id,productId:button.dataset.oftenBoughtId};
     renderCart();
     return true;
   }
+
+  function addCustomProduct(name,barcode,quantity,price) {
+    const id=`custom-${barcode}`;
+    const existing=state.cart.get(id);
+    if(existing) {
+      existing.quantity+=Number(quantity);
+      existing.justAdded=true;
+    } else {
+      state.cart.set(id,{id,name,sku:barcode,barcode,price:Number(price),stock:-1,taxable:true,quantity:Number(quantity),custom:true,justAdded:true});
+    }
+    renderCart();
+  }
+
+  const scannerRoot=form.querySelector('[data-barcode-scanner][data-mode="pos"]');
+  const scanQuickAdd=document.getElementById("pos-scan-quick-add");
+  let activeUnknown=null;
+  document.querySelector("[data-pos-scan-trigger]").onclick=()=>scannerRoot.querySelector("[data-camera-start]").click();
+  document.addEventListener("keydown",event=>{
+    if(event.key!=="F4"||event.altKey||event.ctrlKey||event.metaKey)return;
+    event.preventDefault();
+    scannerRoot.querySelector("[data-camera-start]").click();
+  });
+  function showQuickAdd(event) {
+    if(event.detail.scanner!==scannerRoot)return;
+    const identification=event.detail.identification||{};
+    const suggestion=identification.suggestion||identification.suggestions?.[0]||{};
+    activeUnknown={barcode:event.detail.barcode||"",suggestion};
+    scanQuickAdd.querySelector("[data-quick-barcode]").value=activeUnknown.barcode;
+    scanQuickAdd.querySelector("[data-quick-name]").value=suggestion.name||"";
+    const costInput=scanQuickAdd.querySelector("[data-quick-cost]");
+    if(costInput)costInput.value="";
+    scanQuickAdd.querySelector("[data-quick-price]").value="";
+    scanQuickAdd.querySelector("[data-quick-quantity]").value="1";
+    const category=scanQuickAdd.querySelector("[data-quick-category]");
+    category.value="";
+    if(suggestion.category) {
+      const option=[...category.options].find(item=>item.textContent.trim().toLowerCase()===suggestion.category.toLowerCase());
+      if(option)category.value=option.value;
+    }
+    scanQuickAdd.querySelector("[data-quick-source]").textContent=suggestion.source
+      ?`Suggested by ${suggestion.source}. Confirm the details before adding.`
+      :"No product match found. Enter the product name and prices.";
+    scanQuickAdd.querySelector("[data-quick-error]").textContent="";
+    scanQuickAdd.hidden=false;
+    if(suggestion.name)scanQuickAdd.querySelector("[data-quick-name]").focus();
+  }
+  document.addEventListener("smartbiz:barcode-not-found",showQuickAdd);
+  scanQuickAdd.querySelector("[data-quick-close]").onclick=()=>{scanQuickAdd.hidden=true;};
+  function updateQuickMargin() {
+    const output=scanQuickAdd.querySelector("[data-quick-margin]");
+    if(!output)return;
+    const cost=Number(scanQuickAdd.querySelector("[data-quick-cost]").value||0);
+    const price=Number(scanQuickAdd.querySelector("[data-quick-price]").value||0);
+    const margin=price>0?(price-cost)/price*100:0;
+    output.textContent=price>0
+      ?`Estimated gross margin: ${margin.toFixed(1)}%${price<cost?" — selling price is below buying price.":""}`
+      :"Enter a selling price to see the margin.";
+  }
+  scanQuickAdd.querySelectorAll("[data-quick-cost],[data-quick-price]").forEach(input=>input.addEventListener("input",updateQuickMargin));
+  function quickProductPayload() {
+    const value=selector=>scanQuickAdd.querySelector(selector)?.value.trim()||"";
+    const category=scanQuickAdd.querySelector("[data-quick-category]");
+    return {
+      barcode:value("[data-quick-barcode]"),
+      name:value("[data-quick-name]"),
+      brand:activeUnknown?.suggestion.brand||"",
+      size:activeUnknown?.suggestion.size||"",
+      unit:activeUnknown?.suggestion.unit||"PCS",
+      source:activeUnknown?.suggestion.source||"manual",
+      category_id:value("[data-quick-category]"),
+      category:category.selectedOptions[0]?.textContent.trim()||"",
+      purchase_price:value("[data-quick-cost]")||"0",
+      selling_price:value("[data-quick-price]"),
+      quantity:value("[data-quick-quantity]"),
+    };
+  }
+  function addScannedShopProduct(product) {
+    const source=[...document.querySelectorAll("#pos-all-products .pos-product")]
+      .find(button=>button.dataset.productId===String(product.id));
+    const tile=document.createElement("button");
+    tile.type="button";
+    tile.dataset.productId=product.id;
+    tile.dataset.name=product.name;
+    tile.dataset.sku=source?.dataset.sku||product.sku||product.barcode||"";
+    tile.dataset.price=product.selling_price;
+    tile.dataset.stock=product.current_stock;
+    tile.dataset.taxable=source?.dataset.taxable||String(product.is_taxable!==false);
+    if(addProduct(tile))scannerRoot.querySelector("[data-scanner-status]").textContent=`Added ${product.name} to the sale.`;
+  }
+  async function saveScannedProduct(saveNext=false) {
+    if(!activeUnknown)return;
+    const payload=quickProductPayload();
+    const error=scanQuickAdd.querySelector("[data-quick-error]");
+    if(!payload.name||!payload.selling_price||Number(payload.quantity)<1) {
+      error.textContent="Enter a product name, selling price, and quantity.";
+      return;
+    }
+    if(Number(payload.selling_price)<Number(payload.purchase_price)
+      &&!confirm("The selling price is below the buying price. Continue?"))return;
+    try {
+      const response=await fetch(scanQuickAdd.dataset.createUrl,{
+        method:"POST",credentials:"same-origin",
+        headers:{"X-CSRFToken":form.querySelector('[name="csrfmiddlewaretoken"]').value,"Accept":"application/json"},
+        body:new URLSearchParams(payload),
+      });
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||"Could not create product.");
+      if(!saveNext)addScannedShopProduct(result);
+      scanQuickAdd.hidden=true;
+      scannerRoot.querySelector("[data-scanner-status]").textContent=saveNext
+        ?`${result.name} saved. Scan the next product.`
+        :`${result.name} saved and added to the sale.`;
+    } catch(errorResult) { error.textContent=errorResult.message; }
+  }
+  scanQuickAdd.querySelector("[data-quick-save]")?.addEventListener("click",()=>saveScannedProduct(false));
+  scanQuickAdd.querySelector("[data-quick-save-next]")?.addEventListener("click",()=>saveScannedProduct(true));
+  scanQuickAdd.querySelector("[data-quick-request]")?.addEventListener("click",async()=>{
+    if(!activeUnknown)return;
+    const payload=quickProductPayload();
+    const error=scanQuickAdd.querySelector("[data-quick-error]");
+    if(!payload.name||!payload.selling_price||Number(payload.quantity)<1) {
+      error.textContent="Enter a product name, selling price, and quantity.";
+      return;
+    }
+    try {
+      const response=await fetch(scanQuickAdd.dataset.requestUrl,{
+        method:"POST",credentials:"same-origin",
+        headers:{"X-CSRFToken":form.querySelector('[name="csrfmiddlewaretoken"]').value,"Accept":"application/json"},
+        body:new URLSearchParams(payload),
+      });
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||"Could not save product request.");
+      addCustomProduct(payload.name,payload.barcode,payload.quantity,payload.selling_price);
+      scanQuickAdd.hidden=true;
+      scannerRoot.querySelector("[data-scanner-status]").textContent=`${result.message} Sale continues with a custom item line.`;
+    } catch(errorResult) { error.textContent=errorResult.message; }
+  });
 
   function filterProducts() {
     const query=document.getElementById("pos-search").value.trim().toLowerCase();
@@ -617,32 +799,20 @@
     if(!response.ok)return alert("No previous sale found.");
     const sale = await response.json();
     state.cart=new Map();
-    sale.lines.forEach(line=>state.cart.set(line.product_id,{id:line.product_id,name:line.name,price:Number(line.unit_price),stock:999,taxable:line.taxable===true,quantity:line.quantity}));
+    sale.lines.forEach(line=>{
+      const id=line.custom?`custom-${line.barcode}`:line.product_id;
+      state.cart.set(id,{id,name:line.name,sku:line.barcode||"",barcode:line.barcode||"",price:Number(line.unit_price),
+        stock:line.custom?-1:999,taxable:line.taxable===true,quantity:line.quantity,custom:line.custom===true});
+    });
     state.discount=Number(sale.discount)||0;renderCart();
   };
 
   setPaymentMethod(defaultMethod);
 
   document.addEventListener("smartbiz:barcode-found",event=>{
-    const source=[...document.querySelectorAll("#pos-all-products .pos-product")]
-      .find(button=>button.dataset.productId===event.detail.product.id
-        ||button.dataset.barcode===event.detail.barcode||button.dataset.sku===event.detail.barcode);
-    if(source){
-      const tile=document.createElement("button");
-      tile.type="button";
-      tile.dataset.productId=source.dataset.productId;
-      tile.dataset.name=source.dataset.name;
-      tile.dataset.sku=source.dataset.sku;
-      tile.dataset.price=source.dataset.price;
-      tile.dataset.stock=source.dataset.stock;
-      tile.dataset.taxable=source.dataset.taxable;
-      if(addProduct(tile)) {
-        event.detail.scanner.querySelector("[data-scanner-status]").textContent=`Added ${source.dataset.name} to the sale.`;
-      }
-    } else {
-      event.detail.scanner.querySelector("[data-scanner-status]").textContent=
-        "Product was found but is not available in this sale catalog.";
-    }
+    if(event.detail.scanner!==scannerRoot||!event.detail.product)return;
+    if(window.SmartBizOfflineSales&&!navigator.onLine)return;
+    addScannedShopProduct(event.detail.product);
   });
 
   loadCart();

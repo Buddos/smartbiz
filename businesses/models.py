@@ -193,6 +193,8 @@ class BusinessSettings(models.Model):
         default=Decimal("12.00"),
         validators=[MinValueValidator(Decimal("0.01")), MaxValueValidator(Decimal("90.00"))],
     )
+    help_improve_product_directory = models.BooleanField(default=True)
+    product_identification_photo_daily_limit = models.PositiveSmallIntegerField(default=30)
     quiet_hours_start = models.TimeField(null=True, blank=True)
     quiet_hours_end = models.TimeField(null=True, blank=True)
     

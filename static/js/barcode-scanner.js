@@ -60,11 +60,13 @@
         const sound = root.querySelector("[data-sound-enabled]");
         const volume = root.querySelector("[data-sound-volume]");
         const vibration = root.querySelector("[data-vibration-enabled]");
+        const continuous = root.querySelector("[data-continuous]");
         try {
             const preferences = JSON.parse(window.localStorage.getItem(preferencesKey(root)) || "{}");
             if (sound) sound.checked = preferences.sound !== false;
             if (volume) volume.value = String(preferences.volume ?? 70);
             if (vibration) vibration.checked = preferences.vibration !== false;
+            if (continuous) continuous.checked = preferences.scanMode !== "single";
         } catch (error) {
             console.warn("Scanner preferences could not be read.", error);
         }
@@ -74,11 +76,13 @@
         const sound = root.querySelector("[data-sound-enabled]");
         const volume = root.querySelector("[data-sound-volume]");
         const vibration = root.querySelector("[data-vibration-enabled]");
+        const continuous = root.querySelector("[data-continuous]");
         try {
             window.localStorage.setItem(preferencesKey(root), JSON.stringify({
                 sound: sound ? sound.checked : true,
                 volume: volume ? Number(volume.value) : 70,
                 vibration: vibration ? vibration.checked : true,
+                scanMode: continuous && !continuous.checked ? "single" : "continuous",
             }));
         } catch (error) {
             console.warn("Scanner preferences could not be saved.", error);
@@ -108,10 +112,57 @@
         }
     }
 
-    function dispatch(name, root, barcode, product) {
+    function dispatch(name, root, barcode, product, identification = null) {
         document.dispatchEvent(new CustomEvent(name, {
-            detail: { scanner: root, barcode, product },
+            detail: { scanner: root, barcode, product, identification },
         }));
+    }
+
+    function csrfToken() {
+        const match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+        return match ? decodeURIComponent(match[1]) : "";
+    }
+
+    function showIdentificationSuggestions(root, result) {
+        const notice = root.querySelector("[data-not-found]");
+        const list = root.querySelector("[data-identification-suggestions]");
+        const attribution = root.querySelector("[data-identification-attribution]");
+        const suggestions = result.suggestions || [];
+        if (list) {
+            list.replaceChildren();
+            suggestions.slice(0, 3).forEach((suggestion) => {
+                const item = document.createElement("li");
+                const details = [
+                    suggestion.name,
+                    suggestion.brand,
+                    suggestion.size,
+                ].filter(Boolean).join(" · ");
+                item.textContent = `${details || "Possible match"} (${Math.round((suggestion.confidence || 0) * 100)}% confidence)`;
+                list.appendChild(item);
+            });
+        }
+        if (attribution) {
+            const source = result.suggestion && result.suggestion.attribution;
+            attribution.textContent = source || "";
+        }
+        if (notice) notice.hidden = false;
+    }
+
+    async function pollExternalSuggestion(root, barcode) {
+        for (let attempt = 0; attempt < 8; attempt += 1) {
+            await new Promise((resolve) => window.setTimeout(resolve, 500));
+            const response = await fetch(`${root.dataset.identifyUrl}?gtin=${encodeURIComponent(barcode)}`, {
+                credentials: "same-origin",
+                headers: { Accept: "application/json" },
+                cache: "no-store",
+            });
+            if (!response.ok) return null;
+            const result = await response.json();
+            if (result.status === "found_external") return result;
+            if (result.status === "found_in_directory") return result;
+            if (!result.external_pending) return null;
+        }
+        return null;
     }
 
     function recordMetric(root, values) {
@@ -130,7 +181,7 @@
         }));
     }
 
-    function showNotFound(root, barcode) {
+    function showNotFound(root, barcode, identification = null) {
         const notice = root.querySelector("[data-not-found]");
         const message = root.querySelector("[data-not-found-message]");
         const link = root.querySelector("[data-create-product-link]");
@@ -145,7 +196,7 @@
             notice.hidden = false;
             setStatus(root, `Barcode scanned: ${barcode}.`);
         }
-        dispatch("smartbiz:barcode-not-found", root, barcode, null);
+        dispatch("smartbiz:barcode-not-found", root, barcode, null, identification);
     }
 
     async function lookup(root, value, metadata = {}) {
@@ -171,7 +222,7 @@
                     setStatus(root, `Found ${offlineProduct.name} in the saved catalog.`);
                     dispatch("smartbiz:barcode-found", root, barcode, offlineProduct);
                     metric("found");
-                    return "found";
+                    return Number(offlineProduct.current_stock) <= 0 ? "unknown" : "found";
                 }
                 showNotFound(root, barcode);
                 metric("unknown", "not-in-offline-catalog");
@@ -183,28 +234,48 @@
                 setStatus(root, `Found ${cached.name}.`);
                 dispatch("smartbiz:barcode-found", root, barcode, cached);
                 metric("found");
-                return "found";
+                return Number(cached.current_stock) <= 0 ? "unknown" : "found";
             }
 
             setStatus(root, `Barcode scanned: ${barcode}. Checking the catalog…`);
-            const url = new URL(root.dataset.apiUrl, window.location.origin);
-            url.searchParams.set("barcode", barcode);
+            const url = new URL(root.dataset.identifyUrl, window.location.origin);
+            url.searchParams.set("gtin", barcode);
             const response = await fetch(url.toString(), {
                 credentials: "same-origin",
                 headers: { Accept: "application/json" },
             });
-            if (response.status === 404) {
-                showNotFound(root, barcode);
-                metric("unknown", "not-in-catalog");
-                return "unknown";
-            }
             if (!response.ok) throw new Error(`Barcode lookup failed (${response.status}).`);
-            const product = await response.json();
-            writeCache(root, barcode, product);
-            setStatus(root, `Found ${product.name}.`);
-            dispatch("smartbiz:barcode-found", root, barcode, product);
-            metric("found");
-            return "found";
+            const result = await response.json();
+            if (result.status === "found_in_shop") {
+                const product = result.product;
+                writeCache(root, barcode, product);
+                if (window.SmartBizOfflineSales && window.SmartBizOfflineSales.cacheBarcode) {
+                    window.SmartBizOfflineSales.cacheBarcode(barcode, product).catch(() => {});
+                }
+                setStatus(root, `Found ${product.name}.`);
+                dispatch("smartbiz:barcode-found", root, barcode, product);
+                metric("found");
+                return Number(product.current_stock) <= 0 ? "unknown" : "found";
+            }
+            showNotFound(root, barcode, result);
+            if (result.status === "found_in_directory") {
+                showIdentificationSuggestions(root, { suggestions: [result.suggestion] });
+                setStatus(root, `Possible match: ${result.suggestion.name}. Confirm before adding.`);
+            } else if (result.status === "found_external") {
+                showIdentificationSuggestions(root, { suggestions: [result.suggestion], suggestion: result.suggestion });
+                setStatus(root, `External suggestion: ${result.suggestion.name}. Confirm before adding.`);
+            } else {
+                showIdentificationSuggestions(root, result);
+                if (result.external_pending) {
+                    pollExternalSuggestion(root, barcode).then((external) => {
+                        if (!external) return;
+                        showIdentificationSuggestions(root, external);
+                        setStatus(root, `Suggestion ready: ${external.suggestion.name}. Confirm before adding.`);
+                    });
+                }
+            }
+            metric("unknown", "not-in-shop-catalog");
+            return "unknown";
         } catch (error) {
             console.error("Barcode lookup failed.", error);
             setStatus(root, `Barcode ${barcode} was scanned, but lookup failed. Check your connection and try again.`);
@@ -302,6 +373,8 @@
         let decoderName = "unknown";
         let torchEnabled = false;
         let lastInvalidBuzzAt = 0;
+        let liveFailedAttempts = 0;
+        let liveVisionInFlight = false;
         let frameConfirmation = new core.FrameConfirmation();
         let sameCodeGuard = new core.SameCodeGuard();
 
@@ -326,6 +399,7 @@
             noReadSince = Date.now();
             measurementStartedAt = noReadSince;
             cameraStartedAt = noReadSince;
+            liveFailedAttempts = 0;
             passIndex = 0;
             window.clearTimeout(noReadTimer);
             window.clearTimeout(fallbackTimer);
@@ -462,6 +536,24 @@
             }
             frameConfirmation.reset();
             sameCodeGuard.noDetection(Date.now());
+            liveFailedAttempts += 1;
+            if (liveFailedAttempts === 2 && !liveVisionInFlight && video && video.readyState >= 2) {
+                liveVisionInFlight = true;
+                createImageBitmap(video).then(async (bitmap) => {
+                    try {
+                        const blob = await compressPhotoForVision(bitmap);
+                        await identifyPhotoBlob(blob);
+                    } catch (error) {
+                        console.warn("Live photo rescue could not run.", error);
+                    } finally {
+                        liveVisionInFlight = false;
+                        liveFailedAttempts = 0;
+                    }
+                }).catch((error) => {
+                    liveVisionInFlight = false;
+                    console.warn("Live photo rescue frame could not be prepared.", error);
+                });
+            }
             if (
                 data.brightness !== null
                 && data.brightness < 55
@@ -659,6 +751,77 @@
             }
         }
 
+        async function compressPhotoForVision(fileOrBitmap) {
+            const bitmap = fileOrBitmap instanceof ImageBitmap
+                ? fileOrBitmap
+                : await createImageBitmap(fileOrBitmap);
+            try {
+                const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+                const canvas = document.createElement("canvas");
+                canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+                canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+                const context = canvas.getContext("2d", { alpha: false });
+                if (!context) throw new Error("The photo could not be prepared.");
+                context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                return await new Promise((resolve, reject) => {
+                    canvas.toBlob((blob) => {
+                        if (blob) resolve(blob);
+                        else reject(new Error("The photo could not be compressed."));
+                    }, "image/jpeg", 0.82);
+                });
+            } finally {
+                if (typeof bitmap.close === "function" && !(fileOrBitmap instanceof ImageBitmap)) {
+                    bitmap.close();
+                } else if (typeof bitmap.close === "function") {
+                    bitmap.close();
+                }
+            }
+        }
+
+        async function identifyPhotoBlob(blob) {
+            prepareAudio();
+            setStatus(root, "Checking the product photo locally. The image is resized before upload.");
+            const form = new FormData();
+            form.append("photo", blob, "product.jpg");
+            try {
+                const response = await fetch(root.dataset.identifyPhotoUrl, {
+                    method: "POST",
+                    credentials: "same-origin",
+                    headers: {
+                        "X-CSRFToken": csrfToken(),
+                        Accept: "application/json",
+                    },
+                    body: form,
+                });
+                const result = await response.json();
+                if (!response.ok) {
+                    setStatus(root, result.error || "Photo identification is unavailable.");
+                    playFeedback(root, "error");
+                    return;
+                }
+                if (result.status === "found_in_shop") {
+                    const product = result.product;
+                    writeCache(root, product.gtin || "", product);
+                    setStatus(root, `Found ${product.name}.`);
+                    dispatch("smartbiz:barcode-found", root, product.gtin, product);
+                    playFeedback(root, "found");
+                    return;
+                }
+                showIdentificationSuggestions(root, result);
+                setStatus(
+                    root,
+                    result.status === "unknown"
+                        ? (result.message || "No verified barcode. Possible matches are shown.")
+                        : "Possible product match.",
+                );
+                playFeedback(root, "unknown");
+            } catch (error) {
+                console.error("Product photo identification failed.", error);
+                setStatus(root, "The product photo could not be identified. Try manual entry.");
+                playFeedback(root, "error");
+            }
+        }
+
         async function decodePhoto(file) {
             if (!file) return;
             if (cameraRunning) stopCamera();
@@ -704,8 +867,14 @@
                     if (lastData.detections.length) reportLab(lastData, elapsedMs, passes);
                     else if (labResult) labResult.textContent = `No barcode found. Passes tried: ${passes.join(", ")}. Elapsed: ${elapsedMs} ms.`;
                 }
-                setStatus(root, "No readable barcode found in the photo. Try better light or type the digits.");
-                playFeedback(root, "error");
+                try {
+                    const rescueBlob = await compressPhotoForVision(file);
+                    await identifyPhotoBlob(rescueBlob);
+                } catch (error) {
+                    console.warn("Photo rescue preprocessing failed.", error);
+                    setStatus(root, "No readable barcode found in the photo. Try better light or type the digits.");
+                    playFeedback(root, "error");
+                }
                 recordMetric(root, {
                     timeToFirstDecodeMs: elapsedMs,
                     pass: passes[passes.length - 1],

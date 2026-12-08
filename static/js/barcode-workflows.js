@@ -32,7 +32,14 @@ document.addEventListener("smartbiz:barcode-found", (event) => {
                 "This product is not available for this stock count.";
             return;
         }
+        const sameProduct = product.value === detail.product.id;
         product.value = detail.product.id;
+        quantity.value = sameProduct
+            ? String((Number.parseInt(quantity.value || "0", 10) || 0) + 1)
+            : "1";
+        quantity.dispatchEvent(new Event("input", { bubbles: true }));
         quantity.focus();
+        detail.scanner.querySelector("[data-scanner-status]").textContent =
+            `${detail.product.name}: counted ${quantity.value}.`;
     }
 });

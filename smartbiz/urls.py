@@ -4,12 +4,18 @@ from django.contrib import admin
 from django.urls import include, path
 
 from accounts.platform_admin_views import platform_admin_dashboard_view
+from products.identification_views import product_directory_admin_view
 from retail.views import retail_dashboard_view
 from smartbiz.views import home, onboarding, privacy_policy, terms_conditions
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("platform-admin/", platform_admin_dashboard_view, name="platform_admin_dashboard"),
+    path(
+        "platform-admin/product-directory/",
+        product_directory_admin_view,
+        name="product_directory_admin",
+    ),
     path("", home, name="home"),
     path("onboarding/", onboarding, name="onboarding"),
     path("privacy-policy/", privacy_policy, name="privacy_policy"),
@@ -26,7 +32,7 @@ urlpatterns = [
     path("ai/", include("ai_engine.urls")),
     path("reports/", include("reports.urls")),
     path("retail/", include("retail.urls")),
-    path("api/", include("api.urls")),
+    path("api/", include("api.urls", namespace="api")),
 ]
 
 if settings.DEBUG:

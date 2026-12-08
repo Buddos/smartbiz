@@ -8,67 +8,42 @@
     <div>
       <p class="ai-eyebrow"><i class="fa-solid fa-sparkles" aria-hidden="true"></i> SMARTBIZ AI</p>
       <h1>SmartBiz AI</h1>
-      <p>Ask questions about your shop or request a registered action. Every change follows Autopilot policy.</p>
+      <p>Your everyday conversations are powered by the external SmartBiz AI assistant.</p>
     </div>
   </header>
 
-  <section class="ai-assistant-card" aria-label="SmartBiz AI assistant">
+  <section class="ai-assistant-card smartbiz-ai-embed-card" aria-label="External SmartBiz AI assistant">
     <header class="ai-assistant-top">
       <div class="ai-assistant-identity">
         <span class="ai-assistant-mark" aria-hidden="true"><i class="fa-solid fa-sparkles"></i></span>
         <div>
           <div class="ai-assistant-title-line">
-            <h2>SmartBiz Business Assistant</h2>
-            <span class="ai-live-pill"><i aria-hidden="true"></i> Shop-scoped</span>
+            <h2>SmartBiz AI assistant</h2>
+            <span class="ai-live-pill"><i aria-hidden="true"></i> External assistant</span>
           </div>
-          <p>Read your records, review recommendations, and prepare safe actions.</p>
+          <p>Autopilot and business actions continue to run inside SmartBiz.</p>
         </div>
       </div>
-      <span class="ai-context-badge"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Actions use the Autopilot registry</span>
+      <span class="ai-context-badge"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Read-only business summaries</span>
     </header>
 
-    <div class="ai-chat-body">
-      <div class="ai-welcome" data-ai-welcome>
-        <span class="ai-welcome-orb"><span class="ai-welcome-icon"><i class="fa-solid fa-comment-dots" aria-hidden="true"></i></span></span>
-        <p class="ai-welcome-kicker">YOUR RETAIL COPILOT</p>
-        <h3>What would you like to know or do?</h3>
-        <p>Try “Who owes me the most?” or “Record transport 600 cash”.</p>
-      </div>
-
-      <div class="ai-conversation" data-ai-conversation aria-live="polite">
-      </div>
-
-      {% if not local_model_available %}
-      <div class="ai-setup-notice" role="status">
-        <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
-        <div>
-          <strong>Local AI model unavailable</strong>
-          <p>Read questions use SmartBiz’s built-in intent matcher. Actions are unavailable until a loopback-only model is configured. Shop data is never sent to an external AI provider.</p>
-        </div>
-      </div>
-      {% endif %}
-
-      <form class="ai-composer" data-ai-composer action="{% url 'ai_engine:assistant_question' %}" method="post"
-            data-ai-role="{{ assistant_role }}"
-            data-ai-approval-url-template="{% url 'ai_engine:assistant_approval_decision' approval_id='00000000-0000-0000-0000-000000000000' decision='approve' %}"
-            data-ai-undo-url-template="{% url 'ai_engine:assistant_undo' activity_id='00000000-0000-0000-0000-000000000000' %}">
-        {% csrf_token %}
-        <input type="hidden" name="turn_id" value="">
-        <div class="ai-composer-input">
-          <span class="ai-composer-icon" aria-hidden="true"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
-          <textarea name="question" maxlength="1000" rows="2" placeholder="Ask about your business or describe one action…" aria-label="Your question" required></textarea>
-          <button class="ai-send-button" type="submit" aria-label="Send question"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
-        </div>
-        <div class="ai-composer-meta">
-          <span><i class="fa-solid fa-lock" aria-hidden="true"></i> Shop data stays local to SmartBiz</span>
-          <span data-ai-character-count>0 / 1000</span>
-        </div>
-        <p class="ai-thinking-status" data-ai-status aria-live="polite"></p>
-        <p class="ai-form-error" data-ai-error role="alert" hidden></p>
-      </form>
-    </div>
-    <p class="ai-privacy-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Chat turns are processed for this request only and are not saved as conversation history. The configured model must be loopback-only; customer records are read live within this business. No platform WhatsApp messages are sent. A human confirmation is required unless the shop’s policy explicitly allows Auto.</p>
+    <p class="ai-privacy-note">
+      The external assistant receives aggregate sales, inventory, customer-count, expense and profit metrics only.
+      It does not receive customer details, product names, individual transactions or SmartBiz action access.
+      Conversation handling and retention are governed by the external service.
+    </p>
+    <p class="ai-thinking-status" data-smartbiz-assistant-data-status role="status" aria-live="polite">
+      Connecting to the external assistant…
+    </p>
+    <iframe
+      class="smartbiz-ai-embed"
+      data-smartbiz-assistant-frame
+      data-currency="{{ business.currency }}"
+      src="https://heartful-design-ai.lovable.app/"
+      title="External SmartBiz AI assistant"
+      referrerpolicy="strict-origin-when-cross-origin"
+      allow="clipboard-write"></iframe>
   </section>
 </div>
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/ai-assistant.js' %}" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/smartbiz-assistant-bridge.js' %}" defer></script>{% endblock %}

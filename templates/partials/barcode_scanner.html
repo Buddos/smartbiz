@@ -2,6 +2,8 @@
 <section class="barcode-scanner" data-barcode-scanner
          data-mode="{{ scanner_mode }}"
          data-api-url="{% url 'products:api_barcode' %}"
+         data-identify-url="{% url 'api:product_identify' %}"
+         data-identify-photo-url="{% url 'api:product_identify_photo' %}"
          data-create-url="{% url 'products:create' %}"
          data-core-url="{% static 'js/barcode-scanner-core.js' %}"
          data-worker-url="{% static 'js/barcode-decoder-worker.js' %}"
@@ -11,12 +13,12 @@
          data-user-id="{{ scanner_user_id }}"
          aria-label="Barcode scanner">
     <div class="barcode-scanner-actions">
-        <button type="button" class="barcode-scanner-button" data-camera-start>
-            {% if scanner_mode == "pos" %}Start scanning{% else %}Use camera{% endif %}
+        <button type="button" class="barcode-scanner-button" data-camera-start title="{% if scanner_mode == 'pos' %}Scan with camera (F4){% else %}Open camera scanner{% endif %}">
+            {% if scanner_mode == "pos" %}Start camera{% else %}Use camera{% endif %}
         </button>
         <button type="button" class="barcode-scanner-button" data-camera-stop hidden>Stop camera</button>
         <button type="button" class="barcode-scanner-button" data-torch-toggle hidden aria-pressed="false">Turn camera light on</button>
-        <label class="barcode-continuous-toggle"><input type="checkbox" data-continuous checked> Keep scanning</label>
+        <label class="barcode-continuous-toggle"><input type="checkbox" data-continuous data-scanner-preference checked> Continuous scan mode</label>
         <label class="barcode-zoom-control" hidden>
             <span>Zoom</span>
             <input type="range" min="1" max="1" step="0.1" value="1" data-zoom-control aria-label="Camera zoom">
@@ -49,7 +51,7 @@
         <input type="file" accept="image/*" capture="environment" data-photo-input hidden>
     {% endif %}
     <p class="barcode-scanner-status" data-scanner-status role="status" aria-live="polite"></p>
-    <p class="barcode-https-note">Camera scanning requires HTTPS. Photos are decoded locally and are not uploaded; items without a visible barcode cannot be identified from the photo alone.</p>
+    <p class="barcode-https-note">Camera scanning requires HTTPS. Product photos are resized and sent only to SmartBiz's configured local vision model; images are not saved or used for training.</p>
     <details class="barcode-scanner-preferences">
         <summary>Sound and vibration settings</summary>
         <label><input type="checkbox" data-sound-enabled data-scanner-preference> Scan sounds on</label>
@@ -59,6 +61,8 @@
     <p class="barcode-scanner-not-found" data-not-found hidden>
         <span data-not-found-message></span>
         <a data-create-product-link href="{% url 'products:create' %}">Add product</a>
+        <ul data-identification-suggestions></ul>
+        <small data-identification-attribution></small>
     </p>
     {% if scanner_mode == "pos" %}
         <input type="text" class="barcode-wedge-input" data-barcode-wedge aria-label="Barcode scanner input"

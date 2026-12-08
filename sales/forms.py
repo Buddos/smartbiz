@@ -65,6 +65,10 @@ class SaleForm(forms.ModelForm):
 class SaleItemForm(forms.ModelForm):
     """Form for sale items."""
 
+    is_custom_item = forms.BooleanField(required=False, widget=forms.HiddenInput())
+    custom_item_name = forms.CharField(required=False, max_length=200, widget=forms.HiddenInput())
+    custom_item_barcode = forms.CharField(required=False, max_length=50, widget=forms.HiddenInput())
+
     product = forms.CharField(
         label='Product name',
         widget=forms.TextInput(attrs={
@@ -95,6 +99,9 @@ class SaleItemForm(forms.ModelForm):
 
     def clean_product(self):
         product_name = self.cleaned_data.get('product', '').strip()
+        custom_key = f'{self.prefix}-is_custom_item'
+        if self.data.get(custom_key) in {'1', 'true', 'on'}:
+            return None
         if not self.business:
             raise forms.ValidationError('A business is required to select a product.')
         product = self.product_queryset.filter(
@@ -103,6 +110,12 @@ class SaleItemForm(forms.ModelForm):
         if not product:
             raise forms.ValidationError('Enter the exact name or SKU of an active product in your catalog.')
         return product
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get('is_custom_item') and not cleaned_data.get('custom_item_name', '').strip():
+            self.add_error('custom_item_name', 'A name is required for a custom sale item.')
+        return cleaned_data
 
 class BaseSaleItemFormSet(forms.BaseInlineFormSet):
     def __init__(self, *args, **kwargs):

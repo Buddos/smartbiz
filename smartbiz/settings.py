@@ -38,6 +38,22 @@ if csrf_origins_env := os.environ.get("CSRF_TRUSTED_ORIGINS"):
 
 # Required behind Vercel reverse proxy for HTTPS detection
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+PRODUCT_IDENTIFICATION_VISION_ENABLED = (
+    os.environ.get("PRODUCT_IDENTIFICATION_VISION_ENABLED", "true").lower()
+    in {"true", "1", "t", "yes"}
+)
+PRODUCT_IDENTIFICATION_VISION_MODEL = os.environ.get(
+    "PRODUCT_IDENTIFICATION_VISION_MODEL", ""
+)
+PRODUCT_IDENTIFICATION_EXTERNAL_ENABLED = (
+    os.environ.get("PRODUCT_IDENTIFICATION_EXTERNAL_ENABLED", "false").lower()
+    in {"true", "1", "t", "yes"}
+)
+PAYHERO_API_USERNAME = os.environ.get("PAYHERO_API_USERNAME", "").strip()
+PAYHERO_API_PASSWORD = os.environ.get("PAYHERO_API_PASSWORD", "").strip()
+PAYHERO_CHANNEL_ID = os.environ.get("PAYHERO_CHANNEL_ID", "").strip()
+PAYHERO_CALLBACK_URL = os.environ.get("PAYHERO_CALLBACK_URL", "").strip()
+PAYHERO_CALLBACK_SECRET = os.environ.get("PAYHERO_CALLBACK_SECRET", "").strip()
 
 
 INSTALLED_APPS = [
