@@ -5,19 +5,26 @@
     </button>
     <section class="dashboard-notifications-panel" id="dashboardNotificationsPanel" data-notifications-panel hidden aria-label="Notifications">
         <div class="dashboard-notifications-heading">
-            <div><strong>Notifications</strong><span>{% if unread_count %}{{ unread_count }} need attention{% else %}You're all caught up{% endif %}</span></div>
+            <div><strong>Notifications</strong><span data-notifications-summary>{% if unread_count %}{{ unread_count }} need attention{% else %}You're all caught up{% endif %}</span></div>
             <button class="dashboard-notifications-close" type="button" data-notifications-close aria-label="Close notifications"><i class="fas fa-times" aria-hidden="true"></i></button>
         </div>
+        {% if unread_count %}
+            <div class="dashboard-notifications-actions">
+                <button type="button" data-notifications-mark-all data-url="{{ mark_all_read_url }}">Mark all as read</button>
+            </div>
+        {% endif %}
+        <p class="dashboard-notifications-status" data-notifications-status role="status" aria-live="polite"></p>
         <div class="dashboard-notifications-list">
             {% for item in items %}
-                <div class="dashboard-notification">
+                <article class="dashboard-notification" data-notification-item data-source-type="{{ item.source_type }}" data-source-id="{{ item.source_id }}">
                     <span class="dashboard-notification-icon"><i class="fas {{ item.icon }}" aria-hidden="true"></i></span>
                     <div class="dashboard-notification-copy">
                         {% if item.url %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}<strong>{{ item.title }}</strong>{% endif %}
                         <p>{{ item.message }}</p>
                         <time>{{ item.timestamp|timesince }} ago</time>
                     </div>
-                </div>
+                    <button class="dashboard-notification-read" type="button" data-notification-mark-read data-url="{{ item.mark_read_url }}" aria-label="Mark {{ item.title }} as read">Mark read</button>
+                </article>
             {% empty %}
                 <p class="dashboard-notifications-empty">No new notifications.</p>
             {% endfor %}

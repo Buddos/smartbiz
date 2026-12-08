@@ -4,41 +4,14 @@
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/ai-assistant.css' %}">{% endblock %}
 {% block page %}
 <div class="ai-workspace">
-  <header class="ai-page-heading">
-    <div>
-      <p class="ai-eyebrow"><i class="fa-solid fa-sparkles" aria-hidden="true"></i> SMARTBIZ AI</p>
-      <h1>SmartBiz AI</h1>
-      <p>Your everyday conversations are powered by the external SmartBiz AI assistant.</p>
-    </div>
-  </header>
-
   <section class="ai-assistant-card smartbiz-ai-embed-card" aria-label="External SmartBiz AI assistant">
-    <header class="ai-assistant-top">
-      <div class="ai-assistant-identity">
-        <span class="ai-assistant-mark" aria-hidden="true"><i class="fa-solid fa-sparkles"></i></span>
-        <div>
-          <div class="ai-assistant-title-line">
-            <h2>SmartBiz AI assistant</h2>
-            <span class="ai-live-pill"><i aria-hidden="true"></i> External assistant</span>
-          </div>
-          <p>Autopilot and business actions continue to run inside SmartBiz.</p>
-        </div>
-      </div>
-      <span class="ai-context-badge"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Read-only business summaries</span>
-    </header>
-
-    <p class="ai-privacy-note">
-      The external assistant receives aggregate sales, inventory, customer-count, expense and profit metrics only.
-      It does not receive customer details, product names, individual transactions or SmartBiz action access.
-      Conversation handling and retention are governed by the external service.
-    </p>
-    <p class="ai-thinking-status" data-smartbiz-assistant-data-status role="status" aria-live="polite">
-      Connecting to the external assistant…
-    </p>
     <iframe
       class="smartbiz-ai-embed"
       data-smartbiz-assistant-frame
       data-currency="{{ business.currency }}"
+      data-business-name="{{ business.name }}"
+      data-dashboard-path="/"
+      data-assistant-path="{{ request.path }}"
       src="https://heartful-design-ai.lovable.app/"
       title="External SmartBiz AI assistant"
       referrerpolicy="strict-origin-when-cross-origin"

@@ -15,7 +15,7 @@ from ai_engine.models import (
     PlanItem,
     PlanRun,
 )
-from analytics.models import BusinessInsight
+from analytics.models import BusinessInsight, DashboardNotificationRead
 from businesses.models import Business
 from customers.models import Customer
 from expenses.models import Expense, ExpenseCategory
@@ -95,6 +95,117 @@ class DashboardRoutingTests(TestCase):
         self.assertContains(response, "Sales are declining")
         self.assertContains(response, "Only two units remain.")
         self.assertContains(response, "Sales are improving")
+
+    def test_notification_can_be_marked_read_and_is_scoped_to_the_user(self):
+        insight = BusinessInsight.objects.create(
+            business=self.business,
+            insight_type="RISK",
+            title="Read me",
+            description="This notification should disappear.",
+        )
+        notification_url = reverse(
+            "analytics:notification_mark_read",
+            kwargs={"source_type": "business_insight", "source_id": insight.pk},
+        )
+
+        unread = self.client.get(reverse("dashboard"))
+        self.assertContains(unread, "Read me")
+        self.assertContains(unread, "Mark all as read")
+        self.assertIn("csrftoken", unread.cookies)
+
+        marked = self.client.post(notification_url)
+
+        self.assertEqual(marked.status_code, 200)
+        self.assertTrue(DashboardNotificationRead.objects.filter(
+            business=self.business,
+            user=self.owner,
+            source_type="business_insight",
+            source_id=insight.pk,
+        ).exists())
+        self.assertFalse(insight.__class__.objects.get(pk=insight.pk).is_read)
+        self.assertNotContains(
+            self.client.get(reverse("dashboard")),
+            f'data-source-id="{insight.pk}"',
+        )
+
+        another_owner = User.objects.create_user(
+            email="second-owner@example.com",
+            password="test-password",
+            role="OWNER",
+            business=self.business,
+        )
+        self.client.force_login(another_owner)
+        self.assertContains(
+            self.client.get(reverse("dashboard")),
+            f'data-source-id="{insight.pk}"',
+        )
+
+    def test_mark_all_notifications_read_removes_visible_sources(self):
+        product = Product.objects.create(
+            business=self.business,
+            name="Read-all stock",
+            sku="READ-ALL-001",
+            created_by=self.owner,
+        )
+        BusinessInsight.objects.create(
+            business=self.business,
+            insight_type="RISK",
+            title="Business insight",
+            description="Insight text.",
+        )
+        AIInsight.objects.create(
+            business=self.business,
+            insight_type="SALES",
+            title="AI insight",
+            observation="AI notification.",
+        )
+        InventoryAlert.objects.create(
+            business=self.business,
+            product=product,
+            alert_type="LOW_STOCK",
+            message="Inventory notification.",
+        )
+
+        response = self.client.post(reverse("analytics:notifications_mark_all_read"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["read_count"], 3)
+        self.assertEqual(
+            DashboardNotificationRead.objects.filter(
+                business=self.business,
+                user=self.owner,
+            ).count(),
+            3,
+        )
+        dashboard = self.client.get(reverse("dashboard"))
+        for source_id in (
+            BusinessInsight.objects.get(title="Business insight").pk,
+            AIInsight.objects.get(title="AI insight").pk,
+            InventoryAlert.objects.get(message="Inventory notification.").pk,
+        ):
+            self.assertNotContains(dashboard, f'data-source-id="{source_id}"')
+        self.assertContains(dashboard, "You're all caught up")
+
+    def test_notification_read_endpoint_rejects_another_tenant(self):
+        other_business = Business.objects.create(
+            name="Other notifications",
+            business_type="RETAIL",
+            email="other-notifications@example.com",
+        )
+        insight = BusinessInsight.objects.create(
+            business=other_business,
+            insight_type="RISK",
+            title="Private notification",
+            description="Not for this user.",
+        )
+
+        response = self.client.post(reverse(
+            "analytics:notification_mark_read",
+            kwargs={"source_type": "business_insight", "source_id": insight.pk},
+        ))
+
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(DashboardNotificationRead.objects.exists())
 
     @patch("analytics.views.run_intelligence_pipeline", return_value=[])
     def test_generate_insights_uses_ai_engine(self, run_pipeline):

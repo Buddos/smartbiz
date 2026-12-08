@@ -195,9 +195,10 @@ class PrivateAssistantTests(TestCase):
 		self.assertContains(response, "data-smartbiz-assistant-frame")
 		self.assertContains(response, "heartful-design-ai.lovable.app")
 		self.assertContains(response, "smartbiz-assistant-bridge.js")
-		self.assertContains(response, "Conversation handling and retention are governed by the external service.")
+		self.assertContains(response, "smartbiz-ai-embed-card")
 		self.assertNotContains(response, "data-ai-composer")
 		self.assertNotContains(response, "data-ai-approval-url-template")
+		self.assertNotContains(response, "SmartBiz AI assistant</h2>")
 
 	def test_full_business_report_combines_business_scoped_platform_records(self):
 		Product.objects.create(

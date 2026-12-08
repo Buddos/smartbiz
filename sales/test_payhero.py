@@ -25,7 +25,7 @@ CALLBACK_SECRET = "test-payhero-callback-secret-1234"
     PAYHERO_API_USERNAME="test-user",
     PAYHERO_API_PASSWORD="test-password",
     PAYHERO_CHANNEL_ID="123",
-    PAYHERO_CALLBACK_URL="https://shop.example.test/api/payments/payhero/callback/",
+    PAYHERO_CALLBACK_URL="https://shop.example.test/api/payments/payhero/callback",
     PAYHERO_CALLBACK_SECRET=CALLBACK_SECRET,
 )
 class PayHeroTests(TestCase):
@@ -287,11 +287,13 @@ class PayHeroTests(TestCase):
             kwargs={"callback_secret": CALLBACK_SECRET},
         )
         payload = {
-            "Status": "Success",
-            "ExternalReference": transaction.external_reference,
-            "Amount": 100,
-            "MpesaReceiptNumber": "PAYHERO123",
-            "PhoneNumber": 254712345678,
+            "status": True,
+            "response": {
+                "Amount": 100,
+                "MPESA_Reference": "PAYHERO123",
+                "Source": "0712345678",
+                "User_Reference": transaction.external_reference,
+            },
         }
 
         rejected = self.client.post(
@@ -321,6 +323,34 @@ class PayHeroTests(TestCase):
             MpesaTransaction.objects.get(pk=transaction.pk).status,
             "success",
         )
+
+    def test_documented_failed_callback_marks_transaction_failed(self):
+        transaction = MpesaTransaction.objects.create(
+            business=self.business,
+            sale=self.sale,
+            transaction_type="STK",
+            provider="PAYHERO",
+            amount=Decimal("100.00"),
+            status="pending",
+            external_reference="SB-failed-payment",
+        )
+        response = self.client.post(
+            reverse("api:payhero_callback", kwargs={"callback_secret": CALLBACK_SECRET}),
+            data=json.dumps({
+                "status": False,
+                "response": {
+                    "Amount": 100,
+                    "MPESA_Reference": "",
+                    "User_Reference": transaction.external_reference,
+                },
+            }),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.json()["status"], "ok")
+        transaction.refresh_from_db()
+        self.assertEqual(transaction.status, "failed")
+        self.assertFalse(Payment.objects.filter(sale=self.sale).exists())
 
     def test_callback_rejects_amount_mismatch_and_preserves_sale_balance(self):
         transaction = MpesaTransaction.objects.create(

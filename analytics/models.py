@@ -112,6 +112,37 @@ class BusinessInsight(models.Model):
     def __str__(self):
         return f"{self.title} - {self.business.name}"
 
+
+class DashboardNotificationRead(models.Model):
+    SOURCE_TYPES = [
+        ("business_insight", "Business insight"),
+        ("ai_insight", "AI insight"),
+        ("inventory_alert", "Inventory alert"),
+    ]
+
+    business = models.ForeignKey(
+        Business, on_delete=models.CASCADE, related_name="notification_reads"
+    )
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="dashboard_notification_reads"
+    )
+    source_type = models.CharField(max_length=32, choices=SOURCE_TYPES)
+    source_id = models.UUIDField()
+    read_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "analytics_dashboard_notification_read"
+        indexes = [
+            models.Index(fields=["business", "user", "read_at"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "user", "source_type", "source_id"],
+                name="uniq_dashboard_notification_read",
+            ),
+        ]
+
+
 class ExportLog(models.Model):
     """Track data exports for audit purposes."""
     

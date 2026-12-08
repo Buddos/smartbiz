@@ -13,8 +13,16 @@ logger = logging.getLogger(__name__)
 
 @transaction.atomic
 def _apply_payhero_callback(payload):
+    details = payload.get("response")
+    if not isinstance(details, dict):
+        details = {}
+
     external_reference = str(
-        payload.get("ExternalReference", payload.get("external_reference", ""))
+        payload.get("ExternalReference")
+        or payload.get("external_reference")
+        or details.get("User_Reference")
+        or details.get("ExternalReference")
+        or ""
     ).strip()
     if not external_reference or len(external_reference) > 100:
         logger.warning("PayHero callback did not include an external reference.")
@@ -33,11 +41,21 @@ def _apply_payhero_callback(payload):
     if record.status == "success":
         return "duplicate"
 
-    status = str(payload.get("Status", payload.get("status", ""))).strip().lower()
+    raw_status = payload.get("status")
+    if raw_status is None or raw_status == "":
+        raw_status = payload.get("Status", "")
+    if isinstance(raw_status, bool):
+        status = "success" if raw_status else "failed"
+    else:
+        status = str(raw_status).strip().lower()
     if status in {"failed", "failure"}:
         record.status = "failed"
         record.result_description = str(
-            payload.get("Description", payload.get("Message", "PayHero payment failed."))
+            payload.get("Description")
+            or payload.get("Message")
+            or details.get("Description")
+            or details.get("Message")
+            or "PayHero payment failed."
         )[:1000]
         record.raw_callback = payload
         record.save(update_fields=[
@@ -49,12 +67,21 @@ def _apply_payhero_callback(payload):
         logger.warning("PayHero callback had an unrecognized payment status.")
         return "ignored"
 
+    callback_amount_value = payload.get("Amount")
+    if callback_amount_value is None:
+        callback_amount_value = payload.get("amount")
+    if callback_amount_value is None:
+        callback_amount_value = details.get("Amount")
     try:
-        callback_amount = Decimal(str(payload.get("Amount", payload.get("amount"))))
+        callback_amount = Decimal(str(callback_amount_value))
     except (InvalidOperation, TypeError, ValueError):
         callback_amount = None
     receipt = str(
-        payload.get("MpesaReceiptNumber", payload.get("mpesa_receipt", ""))
+        payload.get("MpesaReceiptNumber")
+        or payload.get("mpesa_receipt")
+        or details.get("MPESA_Reference")
+        or details.get("MpesaReceiptNumber")
+        or ""
     ).strip().upper()
     if callback_amount != record.amount or not receipt or len(receipt) > 50:
         record.result_description = (
@@ -84,7 +111,11 @@ def _apply_payhero_callback(payload):
     record.result_code = "0"
     record.result_description = "Payment verified by PayHero callback."
     record.raw_callback = payload
-    phone_value = payload.get("PhoneNumber", payload.get("phone_number"))
+    phone_value = (
+        payload.get("PhoneNumber")
+        or payload.get("phone_number")
+        or details.get("Source")
+    )
     if phone_value:
         try:
             record.phone = normalize_phone(phone_value)

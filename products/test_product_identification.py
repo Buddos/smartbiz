@@ -10,6 +10,7 @@ from PIL import Image
 
 from accounts.models import User
 from businesses.models import Business, BusinessSettings
+from sales.models import Sale, SaleItem
 
 from .barcodes import barcode_lookup_values, canonical_gtin
 from .identification import (
@@ -410,3 +411,47 @@ class ProductIdentificationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "unknown")
         self.assertEqual(response["Cache-Control"], "private, no-store")
+
+    def test_scanned_product_can_be_added_and_checked_out_from_pos(self):
+        created = self.client.post(reverse("products:scan_quick_create"), {
+            "barcode": "6161104401675",
+            "name": "Kabras Chocolate",
+            "purchase_price": "40",
+            "selling_price": "65",
+            "quantity": "3",
+            "unit": "PCS",
+        })
+
+        self.assertEqual(created.status_code, 201)
+        product = Product.objects.get(pk=created.json()["id"], business=self.business)
+        pos_page = self.client.get(reverse("sales:create"))
+        self.assertEqual(pos_page.status_code, 200)
+        self.assertContains(pos_page, 'data-barcode-scanner')
+        self.assertContains(pos_page, 'data-mode="pos"')
+        self.assertContains(pos_page, 'data-pos-scan-trigger')
+        self.assertContains(pos_page, 'document.addEventListener("smartbiz:barcode-found"')
+
+        sale_response = self.client.post(reverse("sales:create"), {
+            "customer": "",
+            "customer_name": "Walk-in Customer",
+            "customer_phone": "",
+            "customer_email": "",
+            "payment_method": "CASH",
+            "discount": "0",
+            "transaction_code": "",
+            "notes": "",
+            "sale_items-TOTAL_FORMS": "1",
+            "sale_items-INITIAL_FORMS": "0",
+            "sale_items-MIN_NUM_FORMS": "1",
+            "sale_items-MAX_NUM_FORMS": "1000",
+            "sale_items-0-product": product.name,
+            "sale_items-0-quantity": "1",
+            "sale_items-0-unit_price": "65",
+        })
+
+        sale = Sale.objects.get(business=self.business)
+        self.assertRedirects(
+            sale_response,
+            reverse("sales:detail", kwargs={"sale_id": sale.pk}),
+        )
+        self.assertEqual(SaleItem.objects.get(sale=sale).product, product)

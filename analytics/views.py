@@ -24,6 +24,11 @@ from .models import BusinessMetric, BusinessInsight, ExportLog
 from accounts.decorators import business_required, role_required
 from accounts.models import UserActivity
 from ai_engine.services import run_intelligence_pipeline
+from .notification_service import (
+    notification_cache_key,
+    visible_notification_records,
+)
+from .models import DashboardNotificationRead
 
 def get_dashboard_data(business, start_date, end_date):
     """Get all dashboard data."""
@@ -1020,6 +1025,51 @@ def mark_insight_read(request, insight_id):
     insight.save()
     
     return JsonResponse({'success': True})
+
+
+@login_required
+@business_required
+@require_POST
+def mark_dashboard_notification_read(request, source_type, source_id):
+    source_exists = any(
+        kind == source_type and record.pk == source_id
+        for kind, record in visible_notification_records(
+            request.user, request.user.business
+        )
+    )
+    if not source_exists:
+        return JsonResponse({"error": "Notification not found."}, status=404)
+
+    DashboardNotificationRead.objects.get_or_create(
+        business=request.user.business,
+        user=request.user,
+        source_type=source_type,
+        source_id=source_id,
+    )
+    cache.delete(notification_cache_key(request.user, request.user.business))
+    return JsonResponse({"success": True})
+
+
+@login_required
+@business_required
+@require_POST
+def mark_all_dashboard_notifications_read(request):
+    records = visible_notification_records(request.user, request.user.business)
+    DashboardNotificationRead.objects.bulk_create(
+        [
+            DashboardNotificationRead(
+                business=request.user.business,
+                user=request.user,
+                source_type=source_type,
+                source_id=record.pk,
+            )
+            for source_type, record in records
+        ],
+        ignore_conflicts=True,
+    )
+    cache.delete(notification_cache_key(request.user, request.user.business))
+    return JsonResponse({"success": True, "read_count": len(records)})
+
 
 @login_required
 @business_required

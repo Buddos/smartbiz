@@ -17,6 +17,12 @@ urlpatterns = [
     path('insights/<uuid:insight_id>/read/', views.mark_insight_read, name='mark_read'),
     path('insights/<uuid:insight_id>/dismiss/', views.dismiss_insight, name='dismiss'),
     path('insights/<uuid:insight_id>/action/', views.action_insight, name='action'),
+    path('notifications/read-all/', views.mark_all_dashboard_notifications_read, name='notifications_mark_all_read'),
+    path(
+        'notifications/<str:source_type>/<uuid:source_id>/read/',
+        views.mark_dashboard_notification_read,
+        name='notification_mark_read',
+    ),
     
     # API Endpoints
     path('api/dashboard-data/', views.get_dashboard_data_api, name='api_dashboard'),

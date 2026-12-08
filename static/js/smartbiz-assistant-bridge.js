@@ -90,7 +90,7 @@
                 delete dashboard.net;
             }
 
-            frame.contentWindow.postMessage({
+            const payload = {
                 type: "smartbiz:data",
                 data: {
                     dashboard,
@@ -98,12 +98,27 @@
                     inventoryStats,
                     currency: frame.dataset.currency || "",
                     period: "dashboard_summary",
+                    business: {
+                        name: frame.dataset.businessName || "",
+                    },
+                    page: {
+                        dashboardPath: frame.dataset.dashboardPath || "/",
+                        assistantPath: frame.dataset.assistantPath || "/ai/assistant/",
+                        path: window.location.pathname,
+                        title: document.title,
+                    },
                 },
+            };
+
+            frame.contentWindow.postMessage(payload, assistantOrigin);
+            frame.contentWindow.postMessage({
+                type: "smartbiz:context",
+                context: payload.data,
             }, assistantOrigin);
-            status.textContent = "Connected. Only aggregate business summaries are shared.";
+            if (status) status.textContent = "Connected. Dashboard summaries are available.";
         } catch (error) {
             console.error("Could not refresh external assistant business summaries.", error);
-            status.textContent = "Business summaries could not be refreshed. The external assistant may have stale figures.";
+            if (status) status.textContent = "Business summaries could not be refreshed. The external assistant may have stale figures.";
         } finally {
             sending = false;
         }

@@ -321,3 +321,46 @@
     .ai-thinking-status:not(:empty), .ai-form-error { padding-left: 0; }
     .ai-message { max-width: 100%; }
 }
+
+/* External assistant takes the complete dashboard workspace. */
+.ai-workspace {
+    width: 100%;
+    height: calc(100dvh - 114px);
+    min-height: 420px;
+    margin: 0;
+    padding: 0;
+}
+
+.smartbiz-ai-embed-card {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 14px;
+    box-shadow: none;
+}
+
+.smartbiz-ai-embed {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+}
+
+@media (max-width: 760px) {
+    .ai-workspace {
+        height: calc(100dvh - 106px);
+        min-height: 380px;
+        margin: 0;
+        padding: 0;
+    }
+
+    .smartbiz-ai-embed-card {
+        border-radius: 10px;
+    }
+}
+
+@media (max-height: 620px) {
+    .ai-workspace {
+        height: calc(100dvh - 106px);
+        min-height: 360px;
+    }
+}

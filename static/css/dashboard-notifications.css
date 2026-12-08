@@ -107,11 +107,56 @@
     color: #1a2b3c;
 }
 
+.dashboard-notifications-actions {
+    display: flex;
+    justify-content: flex-end;
+    padding: 8px 16px;
+    border-bottom: 1px solid #f0f2f5;
+}
+
+.dashboard-notifications-actions button,
+.dashboard-notification-read {
+    border: 0;
+    background: transparent;
+    color: #1b7a4d;
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+.dashboard-notifications-actions button:hover,
+.dashboard-notification-read:hover {
+    text-decoration: underline;
+}
+
+.dashboard-notifications-actions button:disabled,
+.dashboard-notification-read:disabled {
+    cursor: wait;
+    opacity: .6;
+}
+
+.dashboard-notifications-status {
+    margin: 0;
+    padding: 0 16px;
+    color: #a32d2d;
+    font-size: 11px;
+}
+
+.dashboard-notifications-status:empty {
+    display: none;
+}
+
 .dashboard-notification {
     display: flex;
+    align-items: flex-start;
     gap: 11px;
     padding: 12px 16px;
     border-bottom: 1px solid #f0f2f5;
+}
+
+.dashboard-notification-copy {
+    flex: 1;
 }
 
 .dashboard-notification-icon {
