@@ -45,6 +45,12 @@ class PlatformAdminDashboardTests(TestCase):
         response = self.client.get("/platform-admin/")
         self.assertEqual(response.status_code, 302)
 
+    def test_platform_admin_requires_login_and_django_admin_route_is_unavailable(self):
+        response = self.client.get("/platform-admin/")
+        self.assertRedirects(response, "/accounts/login/?next=/platform-admin/")
+        self.assertEqual(self.client.get("/admin/").status_code, 404)
+        self.assertEqual(self.client.get("/admin").status_code, 404)
+
     def test_all_admin_sidebar_pages_work_and_no_retail_workspace_link(self):
         self.client.force_login(self.platform_admin)
         for tab in ("overview", "roles", "businesses", "users", "sessions", "audit"):

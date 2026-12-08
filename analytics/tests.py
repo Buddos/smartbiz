@@ -58,6 +58,9 @@ class DashboardRoutingTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "home.html")
         self.assertNotContains(response, "retail-app-shell")
+        self.assertContains(response, f'href="{reverse("accounts:login")}"')
+        self.assertContains(response, "Log in")
+        self.assertNotContains(response, "Open workspace")
 
     def test_dashboard_shows_saved_insights_and_inventory_alerts(self):
         product = Product.objects.create(
