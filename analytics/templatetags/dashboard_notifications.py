@@ -6,6 +6,7 @@ from django.urls import reverse
 from analytics.notification_service import (
     dashboard_notification_items,
     notification_cache_key,
+    notification_read_tracking_available,
 )
 
 
@@ -36,11 +37,17 @@ def dashboard_notifications(context):
     if cached_payload is not None:
         return cached_payload
 
-    items = dashboard_notification_items(user, business)
+    read_tracking_available = notification_read_tracking_available()
+    items = dashboard_notification_items(
+        user,
+        business,
+        read_tracking_available=read_tracking_available,
+    )
 
     payload = {
         "items": items,
         "unread_count": len(items),
+        "read_tracking_available": read_tracking_available,
         "can_view_inventory_alerts": can_view_inventory_alerts,
         "can_view_ai_insights": can_view_ai_insights,
         "mark_all_read_url": reverse("analytics:notifications_mark_all_read"),

@@ -26,6 +26,7 @@ from accounts.models import UserActivity
 from ai_engine.services import run_intelligence_pipeline
 from .notification_service import (
     notification_cache_key,
+    notification_read_tracking_available,
     visible_notification_records,
 )
 from .models import DashboardNotificationRead
@@ -1031,6 +1032,11 @@ def mark_insight_read(request, insight_id):
 @business_required
 @require_POST
 def mark_dashboard_notification_read(request, source_type, source_id):
+    if not notification_read_tracking_available():
+        return JsonResponse(
+            {"error": "Notification read controls are unavailable until the database migration is applied."},
+            status=503,
+        )
     source_exists = any(
         kind == source_type and record.pk == source_id
         for kind, record in visible_notification_records(
@@ -1054,6 +1060,11 @@ def mark_dashboard_notification_read(request, source_type, source_id):
 @business_required
 @require_POST
 def mark_all_dashboard_notifications_read(request):
+    if not notification_read_tracking_available():
+        return JsonResponse(
+            {"error": "Notification read controls are unavailable until the database migration is applied."},
+            status=503,
+        )
     records = visible_notification_records(request.user, request.user.business)
     DashboardNotificationRead.objects.bulk_create(
         [

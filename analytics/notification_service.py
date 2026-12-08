@@ -1,3 +1,4 @@
+from django.db import connection
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
@@ -6,6 +7,13 @@ from ai_engine.models import AIInsight
 from inventory.models import InventoryAlert
 
 from .models import BusinessInsight, DashboardNotificationRead
+
+
+def notification_read_tracking_available():
+    return (
+        DashboardNotificationRead._meta.db_table
+        in connection.introspection.table_names()
+    )
 
 
 def visible_notification_records(user, business):
@@ -53,13 +61,15 @@ def visible_notification_records(user, business):
     return records
 
 
-def dashboard_notification_items(user, business):
-    reads = set(
-        DashboardNotificationRead.objects.filter(
-            business=business,
-            user=user,
-        ).values_list("source_type", "source_id")
-    )
+def dashboard_notification_items(user, business, *, read_tracking_available=True):
+    reads = set()
+    if read_tracking_available:
+        reads = set(
+            DashboardNotificationRead.objects.filter(
+                business=business,
+                user=user,
+            ).values_list("source_type", "source_id")
+        )
     insight_url = reverse("ai_engine:home") + "#insights"
     alert_url = reverse("inventory:alerts")
     items = []
@@ -107,4 +117,7 @@ def dashboard_notification_items(user, business):
 
 
 def notification_cache_key(user, business):
-    return f"dash_notif:{business.id}:{user.id}:{user.role}:{int(user.is_superuser)}"
+    return (
+        f"dash_notif:v2:{business.id}:{user.id}:"
+        f"{user.role}:{int(user.is_superuser)}"
+    )

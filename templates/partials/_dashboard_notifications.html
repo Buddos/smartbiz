@@ -8,7 +8,9 @@
             <div><strong>Notifications</strong><span data-notifications-summary>{% if unread_count %}{{ unread_count }} need attention{% else %}You're all caught up{% endif %}</span></div>
             <button class="dashboard-notifications-close" type="button" data-notifications-close aria-label="Close notifications"><i class="fas fa-times" aria-hidden="true"></i></button>
         </div>
-        {% if unread_count %}
+        {% if unread_count and not read_tracking_available %}
+            <p class="dashboard-notifications-migration-warning" role="status">Read controls are temporarily unavailable until a database update completes.</p>
+        {% elif unread_count %}
             <div class="dashboard-notifications-actions">
                 <button type="button" data-notifications-mark-all data-url="{{ mark_all_read_url }}">Mark all as read</button>
             </div>
@@ -23,7 +25,7 @@
                         <p>{{ item.message }}</p>
                         <time>{{ item.timestamp|timesince }} ago</time>
                     </div>
-                    <button class="dashboard-notification-read" type="button" data-notification-mark-read data-url="{{ item.mark_read_url }}" aria-label="Mark {{ item.title }} as read">Mark read</button>
+                    {% if read_tracking_available %}<button class="dashboard-notification-read" type="button" data-notification-mark-read data-url="{{ item.mark_read_url }}" aria-label="Mark {{ item.title }} as read">Mark read</button>{% endif %}
                 </article>
             {% empty %}
                 <p class="dashboard-notifications-empty">No new notifications.</p>

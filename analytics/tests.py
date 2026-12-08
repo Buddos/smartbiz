@@ -207,6 +207,36 @@ class DashboardRoutingTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertFalse(DashboardNotificationRead.objects.exists())
 
+    @patch(
+        "analytics.templatetags.dashboard_notifications.notification_read_tracking_available",
+        return_value=False,
+    )
+    def test_dashboard_remains_available_before_notification_table_migration(self, _available):
+        BusinessInsight.objects.create(
+            business=self.business,
+            insight_type="RISK",
+            title="Migration-safe notification",
+            description="This alert remains visible during the migration.",
+        )
+
+        response = self.client.get(reverse("dashboard"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Migration-safe notification")
+        self.assertContains(response, "Read controls are temporarily unavailable")
+        self.assertNotContains(response, "data-notification-mark-read")
+        self.assertNotContains(response, "data-notifications-mark-all")
+
+    @patch(
+        "analytics.views.notification_read_tracking_available",
+        return_value=False,
+    )
+    def test_notification_read_endpoint_reports_migration_unavailable(self, _available):
+        response = self.client.post(reverse("analytics:notifications_mark_all_read"))
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(DashboardNotificationRead.objects.count(), 0)
+
     @patch("analytics.views.run_intelligence_pipeline", return_value=[])
     def test_generate_insights_uses_ai_engine(self, run_pipeline):
         response = self.client.post(reverse("analytics:generate_insights"))
