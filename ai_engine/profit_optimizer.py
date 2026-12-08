@@ -536,7 +536,20 @@ def preview_pricing_guidance(business, params):
     if current_price <= 0 or cost <= 0:
         raise ValueError("A positive selling price and cost are required for pricing guidance.")
     demand = _stable_demand(business, product, as_of)
-    proposed = _proposed_shelf_price(current_price, cost, target)
+    requested_price = params.get("requested_price")
+    if requested_price is not None:
+        try:
+            proposed = _decimal(requested_price).quantize(_CENT)
+        except (InvalidOperation, TypeError, ValueError) as error:
+            raise ValueError("The requested price is invalid.") from error
+        if not proposed.is_finite() or proposed <= current_price:
+            raise ValueError("A proposed price must be above the current price.")
+        if proposed > current_price * Decimal("1.08"):
+            raise ValueError("The proposed price exceeds the 8% change limit.")
+        if (proposed - cost) / proposed * 100 < target:
+            raise ValueError("The proposed price would fall below the target margin.")
+    else:
+        proposed = _proposed_shelf_price(current_price, cost, target)
     if not demand["stable"] or not proposed:
         raise ValueError("Stable demand and a price within the 8% cap are required.")
     stats = _sales_stats(business, product, as_of - timedelta(days=29), as_of)
@@ -1986,33 +1999,41 @@ def measure_recommendation_outcomes(business, now=None):
 
 
 def preview_apply_price(business, params):
-    try:
-        recommendation_id = UUID(str(params.get("recommendation_id")))
-    except (TypeError, ValueError, AttributeError) as error:
-        raise ValueError("A valid pricing recommendation is required.") from error
-    recommendation = AIRecommendation.objects.filter(
-        business=business,
-        id=recommendation_id,
-        action_key="profit.pricing_guidance",
-        status="ACCEPTED",
-    ).first()
-    if not recommendation:
-        raise ValueError("Accept a current pricing suggestion before requesting a price change.")
-    item = recommendation.plan_items.filter(business=business).order_by("-created_at").first()
-    if not item or item.preview.get("product_id") != str(params.get("product_id")):
-        raise ValueError("The pricing recommendation does not match this product.")
     product = _product_or_error(business, params.get("product_id"))
     proposed = _decimal(params.get("new_price"))
     current = _decimal(product.selling_price)
     cost = _decimal(product.purchase_price)
     target = target_margin_percent(business)
-    allowed = _proposed_shelf_price(current, cost, target)
-    if proposed != _decimal(item.preview.get("suggested_price")) or proposed != allowed:
-        raise ValueError("The product price or pricing policy changed; refresh the suggestion.")
+    recommendation = None
+    recommendation_id = params.get("recommendation_id")
+    if recommendation_id:
+        recommendation = AIRecommendation.objects.filter(
+            business=business,
+            id=recommendation_id,
+            action_key="profit.pricing_guidance",
+            status="ACCEPTED",
+        ).first()
+        if not recommendation:
+            raise ValueError("Accept a current pricing suggestion before requesting a price change.")
+        item = recommendation.plan_items.filter(business=business).order_by("-created_at").first()
+        if not item or item.preview.get("product_id") != str(product.pk):
+            raise ValueError("The pricing recommendation does not match this product.")
+        allowed = _proposed_shelf_price(current, cost, target)
+        if proposed != _decimal(item.preview.get("suggested_price")) or proposed != allowed:
+            raise ValueError("The product price or pricing policy changed; refresh the suggestion.")
+        impact_estimate = recommendation.impact_estimate
+    else:
+        guidance = preview_pricing_guidance(
+            business,
+            {"product_id": str(product.pk), "requested_price": str(proposed)},
+        )
+        if proposed != _decimal(guidance["suggested_price"]):
+            raise ValueError("The product price or pricing policy changed; refresh the scenario.")
+        impact_estimate = guidance["impact_estimate"]
     return {
         "title": f"Owner confirmation: change {product.name} price",
         "recommendation_category": "Profit",
-        "recommendation_id": str(recommendation.id),
+        "recommendation_id": str(recommendation.id) if recommendation else None,
         "product_id": str(product.pk),
         "product": product.name,
         "price_before": str(current),
@@ -2021,7 +2042,7 @@ def preview_apply_price(business, params):
         "target_margin_percent": str(target),
         "resulting_margin_percent": str(((proposed - cost) / proposed * 100).quantize(Decimal("0.01"))),
         "price_change_percent": str(((proposed - current) / current * 100).quantize(Decimal("0.01"))),
-        "impact_estimate": recommendation.impact_estimate,
+        "impact_estimate": impact_estimate,
         "estimated_value": "0",
         "item_count": 1,
         "summary": "No price changes until the owner approves this preview.",
@@ -2091,21 +2112,28 @@ def _id_params(field):
 
 
 def _apply_price_params(params):
-    if not isinstance(params, dict) or set(params) != {"product_id", "new_price", "recommendation_id"}:
-        raise ValueError("This action requires a product, proposed price, and accepted recommendation.")
+    if not isinstance(params, dict) or set(params) not in (
+        {"product_id", "new_price"},
+        {"product_id", "new_price", "recommendation_id"},
+    ):
+        raise ValueError("This action requires a product and proposed price.")
     try:
         product_id = str(UUID(str(params["product_id"])))
-        recommendation_id = str(UUID(str(params["recommendation_id"])))
         price = Decimal(str(params["new_price"]))
     except (TypeError, ValueError, AttributeError, InvalidOperation) as error:
         raise ValueError("The product, price, or recommendation is invalid.") from error
-    if price <= 0:
+    if not price.is_finite() or price <= 0:
         raise ValueError("The proposed price must be greater than zero.")
-    return {
+    normalized = {
         "product_id": product_id,
         "new_price": str(price.quantize(_CENT)),
-        "recommendation_id": recommendation_id,
     }
+    if "recommendation_id" in params:
+        try:
+            normalized["recommendation_id"] = str(UUID(str(params["recommendation_id"])))
+        except (TypeError, ValueError, AttributeError) as error:
+            raise ValueError("The pricing recommendation is invalid.") from error
+    return normalized
 
 
 def _analysis_action(
@@ -2260,7 +2288,7 @@ def profit_action_definitions():
                     "new_price": {"type": "string"},
                     "recommendation_id": uuid_prop,
                 },
-                "required": ["product_id", "new_price", "recommendation_id"],
+                "required": ["product_id", "new_price"],
                 "additionalProperties": False,
             },
             risk="high",

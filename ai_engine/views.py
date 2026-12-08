@@ -5,6 +5,7 @@ import uuid
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Q, Sum
 from django.http import JsonResponse
@@ -35,12 +36,13 @@ from .models import (
     PlanItem,
 )
 from .explanation_text import confidence_details, method_label
-from .services import (
-    answer_question,
-    get_data_quality_flags,
-    run_intelligence_pipeline,
-    run_sales_forecast,
+from .assistant_tools import (
+    ModelUnavailable,
+    fallback_answer,
+    local_model_available,
+    run_tool_calling,
 )
+from .services import get_data_quality_flags, run_intelligence_pipeline, run_sales_forecast
 from sales.models import Sale
 
 
@@ -49,6 +51,9 @@ from sales.models import Sale
 @role_required(["OWNER", "MANAGER", "ACCOUNTANT"])
 def intelligence_home(request):
     business = request.user.business
+    selected_tab = request.GET.get("tab", "insights").lower()
+    if selected_tab not in {"insights", "actions"}:
+        selected_tab = "insights"
     insight_queryset = AIInsight.objects.filter(business=business).filter(
         Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now())
     )
@@ -250,6 +255,12 @@ def intelligence_home(request):
         activities = EngineActivity.objects.filter(business=business).select_related(
             "actor_user",
         ).order_by("-created_at")[:10]
+        done_activities = list(
+            EngineActivity.objects.filter(
+                business=business,
+                status="EXECUTED",
+            ).select_related("actor_user").order_by("-created_at")[:20]
+        )
         now = timezone.now()
         for activity in activities:
             activity.can_undo = bool(
@@ -260,6 +271,22 @@ def intelligence_home(request):
             )
             activity.preview_text = json.dumps(activity.before_snapshot, indent=2, sort_keys=True)
             activity.result_text = json.dumps(activity.result, indent=2, sort_keys=True)
+        for activity in done_activities:
+            activity.action_description = get_action(activity.action_key).description
+            activity.result_text = json.dumps(activity.result, indent=2, sort_keys=True)
+            activity.can_undo = bool(
+                activity.reversible
+                and activity.undo_expires_at
+                and activity.undo_expires_at > now
+            )
+            activity.measured_impact_text = json.dumps(
+                activity.measured_impact, indent=2, sort_keys=True,
+            ) if activity.measured_impact else ""
+            activity.expected_impact_text = json.dumps(
+                activity.expected_impact, indent=2, sort_keys=True,
+            ) if activity.expected_impact else ""
+        for approval in approvals:
+            approval.action_description = get_action(approval.action_key).description
         autopilot_context = {
             "autopilot_settings": autopilot_settings,
             "autopilot_readiness": readiness,
@@ -267,6 +294,7 @@ def intelligence_home(request):
             "autopilot_approvals": approvals,
             "autopilot_suggestions": suggestions,
             "autopilot_activities": activities,
+            "autopilot_done_activities": done_activities,
             "autopilot_can_configure": request.user.role in {"OWNER", "MANAGER"},
             "autopilot_can_approve": request.user.role in {"OWNER", "MANAGER", "ACCOUNTANT"},
             "autopilot_can_manage": request.user.role in {"OWNER", "MANAGER"},
@@ -283,6 +311,7 @@ def intelligence_home(request):
         "selected_category": category,
         "selected_status": status_filter,
         "monday_summary": monday_summary,
+        "selected_tab": selected_tab,
         "title": "AI Insights",
         **autopilot_context,
     })
@@ -296,6 +325,8 @@ def _trust_summary_for_view(business, action_key):
 
 def _autopilot_error(request, error):
     messages.error(request, str(error))
+    if request.POST.get("next") == "smart-automation":
+        return redirect(reverse("businesses:settings") + "?section=smart-automation")
     return redirect("ai_engine:home")
 
 
@@ -336,6 +367,8 @@ def autopilot_pause_view(request):
         changes={"paused": pause},
     )
     messages.success(request, "Autopilot paused." if pause else "Autopilot resumed.")
+    if request.POST.get("next") == "smart-automation":
+        return redirect(reverse("businesses:settings") + "?section=smart-automation")
     return redirect("ai_engine:home")
 
 
@@ -371,6 +404,8 @@ def autopilot_business_autonomy_view(request):
         changes={"autonomy_from": previous, "autonomy_to": autonomy},
     )
     messages.success(request, f"Business-level Autopilot mode updated to {settings.get_autonomy_display()}.")
+    if request.POST.get("next") == "smart-automation":
+        return redirect(reverse("businesses:settings") + "?section=smart-automation")
     return redirect("ai_engine:home")
 
 
@@ -439,6 +474,8 @@ def autopilot_autonomy_view(request, action_key):
         changes={"action_key": action.key, "from": old_value, "to": autonomy},
     )
     messages.success(request, f"{action.description} mode updated to {autonomy.title()}.")
+    if request.POST.get("next") == "smart-automation":
+        return redirect(reverse("businesses:settings") + "?section=smart-automation")
     return redirect("ai_engine:home")
 
 
@@ -589,7 +626,114 @@ def assistant_view(request):
     return render(request, "ai_engine/assistant.html", {
         "title": "SmartBiz AI",
         "business": request.user.business,
+        "local_model_available": local_model_available(),
+        "assistant_role": request.user.role,
     })
+
+
+@login_required
+@role_required(["ADMIN", "SUPER_ADMIN"])
+@never_cache
+@require_GET
+def scanner_lab_view(request):
+    return render(request, "ai_engine/scanner_lab.html", {
+        "title": "Scanner lab",
+        "scanner_mode": "scanner-lab",
+        "scanner_business_id": "",
+        "scanner_user_id": request.user.pk,
+    })
+
+
+def _assistant_rate_limited(user, business):
+    window = timezone.now().strftime("%Y%m%d%H%M")
+    key = f"smartbiz-assistant-rate:{business.pk}:{user.pk}:{window}"
+    if cache.add(key, 1, timeout=60):
+        return False
+    try:
+        return cache.incr(key) > 15
+    except ValueError:
+        cache.add(key, 1, timeout=60)
+        return False
+
+
+def _assistant_period(question):
+    today = timezone.localdate()
+    start = today.replace(day=1)
+    end = today
+    lowered = question.casefold()
+    if "last month" in lowered or "previous month" in lowered:
+        end = start - timedelta(days=1)
+        start = end.replace(day=1)
+    elif "last 7 days" in lowered or "past 7 days" in lowered:
+        start = today - timedelta(days=6)
+    elif "last week" in lowered or "previous week" in lowered:
+        end = today - timedelta(days=today.weekday() + 1)
+        start = end - timedelta(days=6)
+    elif "this week" in lowered or "week to date" in lowered:
+        start = today - timedelta(days=today.weekday())
+    elif "yesterday" in lowered:
+        start = end = today - timedelta(days=1)
+    elif "today" in lowered:
+        start = end = today
+    elif "last 30 days" in lowered or "past 30 days" in lowered:
+        start = today - timedelta(days=29)
+    return start, end
+
+
+def _assistant_transparency(request, question, result):
+    start, end = _assistant_period(question)
+    lowered = question.casefold()
+    topic = "sales"
+    data_used = "completed sales and entered expenses"
+    report_url = (
+        reverse("ai_engine:assistant_data")
+        + f"?start={start.isoformat()}&end={end.isoformat()}"
+    )
+    if result.get("card"):
+        topic = "actions"
+        data_used = "registered action preview and current policy checks"
+        report_url = reverse("ai_engine:home") + "?tab=actions"
+    elif any(term in lowered for term in ("owe", "debt", "credit balance", "debtor")):
+        topic = "customers"
+        data_used = "open credit sales in this business"
+        report_url = reverse("retail:credit")
+    elif any(term in lowered for term in ("stock", "inventory", "reorder")):
+        topic = "stock"
+        data_used = "current product stock and reorder levels"
+        report_url += "&topic=stock"
+    elif any(term in lowered for term in ("profit", "margin")):
+        topic = "profit"
+        data_used = "completed sales and recorded sale-item costs"
+        report_url += "&topic=profit"
+    elif any(term in lowered for term in ("expense", "spending", "costs")):
+        topic = "expenses"
+        data_used = "entered expenses"
+        report_url += "&topic=expenses"
+    elif any(term in lowered for term in ("top", "best", "sold the most", "products", "best seller")):
+        topic = "products"
+        data_used = "completed sale items by product"
+        report_url += "&topic=products"
+
+    confidence = (
+        "Deterministic policy decision and registered action preview."
+        if result.get("card")
+        else "Figures come from tenant-scoped records; language-model wording is not a data source."
+    )
+    limitations = (
+        "Only saved records are included. SmartBiz does not move money or send WhatsApp messages."
+    )
+    based_on = {
+        "period": f"{start:%d %b %Y}–{end:%d %b %Y}",
+        "data": data_used,
+        "report_url": report_url,
+        "method": "Registered query tools and tenant-scoped business records",
+        "confidence": confidence,
+        "freshness": timezone.now().isoformat(),
+        "limitations": limitations,
+    }
+    if request.user.role == "ACCOUNTANT" and topic not in {"sales", "expenses", "profit", "actions"}:
+        based_on["limitations"] += " Some non-financial data is restricted for your role."
+    return based_on
 
 
 @login_required
@@ -606,78 +750,148 @@ def assistant_question_view(request):
         return JsonResponse({"error": "Enter a question to continue."}, status=400)
     if len(question) > 1000:
         return JsonResponse({"error": "Questions must be 1,000 characters or fewer."}, status=400)
+    if _assistant_rate_limited(request.user, business):
+        return JsonResponse(
+            {"error": "Please wait a minute before sending more assistant requests."},
+            status=429,
+        )
 
-    answer = answer_question(business, question)
-    if any(term in question.lower() for term in ("profit", "margin", "profitable")):
-        from sales.models import SaleItem
+    try:
+        turn_id = str(uuid.UUID(request.POST.get("turn_id", "")))
+    except ValueError:
+        turn_id = str(uuid.uuid4())
+    try:
+        result = run_tool_calling(
+            business,
+            request.user,
+            question,
+            [],
+            turn_id,
+        )
+    except ModelUnavailable:
+        result = {"answer": fallback_answer(business, question), "tool_results": []}
+    except (ValueError, PermissionError):
+        result = {
+            "answer": "I couldn't complete that safely. Please clarify the product, payment, or action.",
+            "tool_results": [],
+        }
+    if result is None:
+        result = {"answer": fallback_answer(business, question), "tool_results": []}
 
-        today = timezone.localdate()
-        start = today.replace(day=1)
-        if "last month" in question.lower() or "previous month" in question.lower():
-            end = start - timedelta(days=1)
-            start = end.replace(day=1)
-        else:
-            end = today
-        missing_costs = SaleItem.objects.filter(
-            sale__business=business,
-            sale__order_status="COMPLETED",
-            sale__sale_date__date__gte=start,
-            sale__sale_date__date__lte=end,
-            cost_price__lte=0,
-        ).exists()
-        if missing_costs:
-            answer = _(
-                "I cannot calculate gross profit reliably because some sale items have no cost price. "
-                "Add the missing cost prices, then ask again."
-            )
-
-    today = timezone.localdate()
-    answer_period_start = today.replace(day=1)
-    answer_period_end = today
-    lowered_question = question.lower()
-    if "last month" in lowered_question or "previous month" in lowered_question:
-        answer_period_end = answer_period_start - timedelta(days=1)
-        answer_period_start = answer_period_end.replace(day=1)
-    elif "last 7 days" in lowered_question or "past 7 days" in lowered_question:
-        answer_period_start = today - timedelta(days=6)
-    elif "last week" in lowered_question or "previous week" in lowered_question:
-        answer_period_end = today - timedelta(days=today.weekday() + 1)
-        answer_period_start = answer_period_end - timedelta(days=6)
-    elif "this week" in lowered_question or "week to date" in lowered_question:
-        answer_period_start = today - timedelta(days=today.weekday())
-    elif "yesterday" in lowered_question:
-        answer_period_start = answer_period_end = today - timedelta(days=1)
-    elif "today" in lowered_question:
-        answer_period_start = answer_period_end = today
-    elif "last 30 days" in lowered_question or "past 30 days" in lowered_question:
-        answer_period_start = today - timedelta(days=29)
-
-    topic = "sales"
-    report_url = (
-        reverse("ai_engine:assistant_data")
-        + f"?start={answer_period_start.isoformat()}&end={answer_period_end.isoformat()}"
-    )
-    data_used = _("completed sales and entered expenses")
-    if any(term in lowered_question for term in ("stock", "inventory", "reorder")):
-        data_used = _("current product stock and reorder levels")
-        topic = "stock"
-    elif any(term in lowered_question for term in ("profit", "margin")):
-        data_used = _("completed sales and recorded sale-item costs")
-        topic = "profit"
-    elif any(term in lowered_question for term in ("expense", "spending", "costs")):
-        data_used = _("entered expenses")
-        topic = "expenses"
-    if any(term in lowered_question for term in ("top", "best", "sold the most", "products", "best seller")):
-        data_used = _("completed sale items by product")
-        topic = "products"
-    if topic != "sales":
-        report_url += f"&topic={topic}"
+    based_on = _assistant_transparency(request, question, result)
     return JsonResponse({
-        "answer": answer,
-        "based_on": {
-            "period": f"{answer_period_start:%d %b %Y}–{answer_period_end:%d %b %Y}",
-            "data": data_used,
-            "report_url": report_url,
+        "answer": result["answer"],
+        "based_on": based_on,
+        "card": result.get("card"),
+        "model_used": result.get("model_used", False),
+    })
+
+
+@login_required
+@business_required
+@role_required(["OWNER", "MANAGER", "ACCOUNTANT", "ADMIN", "SUPER_ADMIN"])
+@require_POST
+def assistant_approval_decision_view(request, approval_id, decision):
+    if decision not in {"approve", "edit", "reject"}:
+        return JsonResponse({"error": _("Choose approve, edit, or reject.")}, status=400)
+    approval = get_object_or_404(
+        ApprovalRequest,
+        id=approval_id,
+        business=request.user.business,
+    )
+    try:
+        edited_params = None
+        if decision == "edit":
+            edited_params = json.loads(request.POST.get("params", ""))
+            if not isinstance(edited_params, dict):
+                raise ValueError("Edited action parameters must be an object.")
+        outcome = decide_approval(
+            approval.pk,
+            request.user.business,
+            request.user,
+            decision,
+            edited_params=edited_params,
+            rejection_reason=request.POST.get("reason", ""),
+        )
+    except (ValueError, PermissionError) as error:
+        return JsonResponse({"error": str(error)}, status=400)
+    if isinstance(outcome, dict) and outcome.get("expired"):
+        return JsonResponse({"error": _("This approval request expired.")}, status=409)
+    if decision == "edit":
+        approval.refresh_from_db()
+        action = get_action(approval.action_key)
+        return JsonResponse({
+            "answer": _("The preview was updated. Review it before approving."),
+            "card": {
+                "type": "confirmation",
+                "action_key": approval.action_key,
+                "approval_id": str(approval.pk),
+                "preview": approval.dry_run_preview,
+                "params": approval.params,
+                "reason": approval.reason,
+                "approver_roles": approval.approver_roles,
+                "can_approve": (
+                    request.user.role in approval.approver_roles
+                    and (not action.financial or request.user.role == "ACCOUNTANT")
+                ),
+                "summary": approval.dry_run_preview.get("summary", action.description),
+            },
+        })
+    if decision == "reject":
+        return JsonResponse({
+            "answer": _("The action was rejected and the reason recorded."),
+            "card": {"type": "result", "summary": _("Rejected by %(name)s.") % {
+                "name": request.user.get_full_name() or request.user.email,
+            }},
+        })
+    if outcome and outcome.status == "FAILED":
+        return JsonResponse({
+            "error": _("The approved action failed and was recorded: %(error)s") % {
+                "error": outcome.result.get("error", "unknown error"),
+            },
+        }, status=400)
+    action = get_action(approval.action_key)
+    result = {
+        "answer": _("Approved and completed through the registered action."),
+        "card": {
+            "type": "result",
+            "action_key": approval.action_key,
+            "activity_id": str(outcome.pk) if outcome else "",
+            "summary": (
+                outcome.result.get("summary")
+                or outcome.before_snapshot.get("summary")
+                or f"{action.description} completed."
+            ) if outcome else _("The action was approved."),
+            "preview": outcome.before_snapshot if outcome else {},
+            "result": outcome.after_snapshot if outcome else {},
+            "can_undo": bool(
+                outcome
+                and outcome.reversible
+                and request.user.role in {"OWNER", "MANAGER"}
+            ),
+        },
+    }
+    return JsonResponse(result)
+
+
+@login_required
+@business_required
+@role_required(["OWNER", "MANAGER"])
+@require_POST
+def assistant_undo_view(request, activity_id):
+    try:
+        activity = undo_activity(activity_id, request.user.business, request.user)
+    except (ValueError, PermissionError) as error:
+        return JsonResponse({"error": str(error)}, status=400)
+    return JsonResponse({
+        "answer": _("The action was undone."),
+        "card": {
+            "type": "result",
+            "activity_id": str(activity.pk),
+            "summary": _("Undone by %(name)s.") % {
+                "name": request.user.get_full_name() or request.user.email,
+            },
+            "can_undo": False,
         },
     })
 

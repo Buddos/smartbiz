@@ -12,6 +12,7 @@ from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from django.db import IntegrityError, transaction
 from django.db.models import Q, Sum, Count, Avg
@@ -873,19 +874,20 @@ def invoice_pdf_view(request, sale_id):
     styles.add(ParagraphStyle(name='InvoiceLabel', parent=styles['Normal'], fontSize=8, leading=10, textColor=colors.HexColor('#71817a'), uppercase=True))
     styles.add(ParagraphStyle(name='InvoiceRight', parent=styles['Normal'], fontSize=9, leading=12, alignment=TA_RIGHT))
     styles.add(ParagraphStyle(name='InvoiceTotal', parent=styles['Normal'], fontSize=11, leading=14, fontName='Helvetica-Bold'))
+    styles.add(ParagraphStyle(name='InvoiceProduct', parent=styles['Normal'], fontSize=8.5, leading=11, wordWrap='CJK', splitLongWords=1))
     story = []
 
-    business_lines = [Paragraph('<b><font color="#0f6e56" size="18">SmartBiz AI</font></b>', styles['Normal']), Paragraph(f'<b><font color="#17211e" size="16">{escape(business.name)}</font></b>', styles['Normal'])]
+    logo_path = finders.find('images/logo.png')
+    if not logo_path:
+        raise FileNotFoundError('SmartBiz invoice logo is unavailable.')
+    logo_width, logo_height = ImageReader(logo_path).getSize()
+    logo_scale = min((23 * mm) / logo_width, (23 * mm) / logo_height)
+    brand_logo = Image(logo_path, width=logo_width * logo_scale, height=logo_height * logo_scale)
+    brand_logo.hAlign = 'LEFT'
+    business_lines = [brand_logo, Paragraph(f'<b><font color="#17211e" size="16">{escape(business.name)}</font></b>', styles['Normal'])]
     if business.address or business.city:
         business_lines.append(Paragraph(f'{escape(business.address or "")}{", " if business.address and business.city else ""}{escape(business.city or "")}', styles['InvoiceSmall']))
     business_lines.append(Paragraph(f'{escape(business.phone_number or "")} {"·" if business.phone_number and business.email else ""} {escape(business.email or "")}', styles['InvoiceSmall']))
-    if business.logo and business.logo.name:
-        try:
-            logo = Image(business.logo.path, width=16 * mm, height=16 * mm)
-            logo.hAlign = 'LEFT'
-            business_lines.insert(0, logo)
-        except (OSError, AttributeError):
-            pass
     invoice_lines = [Paragraph('<font size="25">INVOICE</font>', styles['Normal']), Paragraph(f'#{invoice_number}', styles['InvoiceSmall'])]
     if sale.metadata.get('offline_sync'):
         invoice_lines.append(Paragraph('<b>Offline receipt · synchronized</b>', styles['InvoiceSmall']))
@@ -907,7 +909,7 @@ def invoice_pdf_view(request, sale_id):
 
     table_data = [[Paragraph('<b>Product</b>', styles['InvoiceSmall']), Paragraph('<b>Qty</b>', styles['InvoiceSmall']), Paragraph(f'<b>Unit Price ({escape(currency)})</b>', styles['InvoiceSmall']), Paragraph(f'<b>Amount ({escape(currency)})</b>', styles['InvoiceSmall'])]]
     for item in items:
-        table_data.append([Paragraph(escape(item.product_name), styles['Normal']), str(item.quantity), f'{item.unit_price:,.2f}', f'{item.total:,.2f}'])
+        table_data.append([Paragraph(escape(item.product_name), styles['InvoiceProduct']), Paragraph(str(item.quantity), styles['InvoiceRight']), Paragraph(f'{item.unit_price:,.2f}', styles['InvoiceRight']), Paragraph(f'{item.total:,.2f}', styles['InvoiceRight'])])
     invoice_table = Table(table_data, colWidths=[75 * mm, 20 * mm, 35 * mm, 40 * mm], repeatRows=1)
     invoice_table.setStyle(TableStyle([('GRID', (0, 0), (-1, -1), 0.35, colors.HexColor('#dfe7e3')), ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#f4f8f6')), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('ALIGN', (1, 1), (-1, -1), 'RIGHT'), ('TOPPADDING', (0, 0), (-1, -1), 8), ('BOTTOMPADDING', (0, 0), (-1, -1), 8)]))
     story.extend([invoice_table, Spacer(1, 7 * mm)])

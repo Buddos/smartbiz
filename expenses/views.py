@@ -17,6 +17,7 @@ from accounts.decorators import business_required, permission_required
 from accounts.models import UserActivity
 from .forms import ExpenseCategoryForm, ExpenseForm, RecurringExpenseForm
 from .models import Expense, ExpenseCategory, RecurringExpense
+from .services import record_expense
 from .services import _next_recurring_date, confirm_recurring_expense
 
 
@@ -462,17 +463,16 @@ def expense_create_view(request):
     if request.method == "POST":
         form = ExpenseForm(request.POST, request.FILES, business=request.user.business)
         if form.is_valid():
-            expense = form.save(commit=False)
-            expense.business = request.user.business
-            expense.created_by = request.user
-            expense.save()
-            UserActivity.objects.create(
-                user=request.user,
-                action="CREATE",
-                model_name="Expense",
-                object_id=str(expense.id),
-                changes={"amount": str(expense.amount), "title": expense.title},
+            expense = record_expense(
                 business=request.user.business,
+                actor=request.user,
+                title=form.cleaned_data["title"],
+                amount=form.cleaned_data["amount"],
+                expense_date=form.cleaned_data["expense_date"],
+                payment_method=form.cleaned_data["payment_method"],
+                category=form.cleaned_data["category"],
+                notes=form.cleaned_data["notes"],
+                receipt=form.cleaned_data["receipt"],
             )
             messages.success(request, "Expense recorded.")
             return redirect("expenses:list")

@@ -1,0 +1,27 @@
+{% extends 'layouts/app.html' %}
+{% load static %}
+{% block title %}SmartBiz monthly value report | {{ user.business.name }}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/reports.css' %}">{% endblock %}
+{% block page %}
+<main class="report-library">
+  <header class="report-heading">
+    <div><p class="report-eyebrow">Autopilot outcomes</p><h1>SmartBiz monthly value report</h1><p>Expected ranges and measured outcomes from this business's own records.</p></div>
+    <a class="report-card-link" href="{% url 'reports:autopilot_value_pdf' %}?start={{ report.start|date:'Y-m-d' }}&amp;end={{ report.end|date:'Y-m-d' }}">Download PDF</a>
+  </header>
+  <form method="get" class="report-period-form">
+    <label>From <input type="date" name="start" value="{{ report.start|date:'Y-m-d' }}" required></label>
+    <label>To <input type="date" name="end" value="{{ report.end|date:'Y-m-d' }}" required></label>
+    <button type="submit">Update report</button>
+  </form>
+  <p>{{ report.action_count }} completed action(s) · {{ report.minutes_saved }} estimated minutes saved in the selected period.</p>
+  <div class="report-table-wrap">
+    <table class="report-table">
+      <thead><tr><th>Measure</th><th>Expected</th><th>Measured</th><th>Caveat</th></tr></thead>
+      <tbody>{% for row in report.rows %}
+      <tr><th scope="row">{{ row.metric }}</th><td>{{ row.expected }}</td><td>{{ row.measured }}</td><td>{{ row.caveat }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+  <p class="report-disclaimer">Values are limited to recorded business data. Estimates are ranges where supported; unavailable measurements are not treated as zero.</p>
+</main>
+{% endblock %}

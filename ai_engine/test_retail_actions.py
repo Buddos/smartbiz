@@ -154,7 +154,7 @@ class RetailActionTests(TestCase):
 
     def test_action_registry_has_detectors_typed_inputs_limits_and_undo(self):
         definitions = action_catalog()
-        self.assertEqual(len(definitions), 24)
+        self.assertEqual(len(definitions), 25)
         for action in definitions:
             with self.subTest(action=action.key):
                 self.assertTrue(callable(action.detector))
@@ -176,16 +176,26 @@ class RetailActionTests(TestCase):
             "fixes": ["Add cost prices and sales history."],
         }
         for action in action_catalog():
-            params = {}
-            for name, schema in action.input_schema.get("properties", {}).items():
-                if schema.get("format") == "uuid":
-                    params[name] = str(uuid4())
-                elif schema.get("type") == "string":
-                    params[name] = (
-                        "1"
-                        if name == "new_price"
-                        else (schema.get("enum") or ["2026-01-01"])[0]
-                    )
+            if action.key == "expenses.record_assistant_expense":
+                params = {
+                    "title": "Transport",
+                    "amount": "50001",
+                    "expense_date": "2026-01-01",
+                    "payment_method": "CASH",
+                    "vendor": "",
+                    "notes": "",
+                }
+            else:
+                params = {}
+                for name, schema in action.input_schema.get("properties", {}).items():
+                    if schema.get("format") == "uuid":
+                        params[name] = str(uuid4())
+                    elif schema.get("type") == "string":
+                        params[name] = (
+                            "1"
+                            if name == "new_price"
+                            else (schema.get("enum") or ["2026-01-01"])[0]
+                        )
             config, _ = ActionAutonomy.objects.update_or_create(
                 business=self.business,
                 action_key=action.key,
@@ -654,13 +664,13 @@ class RetailActionTests(TestCase):
         self.assertFalse(AIInsight.objects.filter(pk=result["insight_id"]).exists())
 
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
-    def test_digest_uses_in_app_and_enabled_email_and_undo_keeps_delivery_audit(self):
+    def test_weekly_digest_uses_enabled_email_and_undo_keeps_delivery_audit(self):
         settings = BusinessSettings.objects.get(business=self.business)
         settings.email_notifications = True
         settings.save(update_fields=["email_notifications"])
         sale = self.sale(number="DIGEST-1", amount=125, paid=125)
         params = {
-            "period": "daily",
+            "period": "weekly",
             "period_start": timezone.localdate().isoformat(),
             "period_end": timezone.localdate().isoformat(),
         }
@@ -679,6 +689,29 @@ class RetailActionTests(TestCase):
         insight = AIInsight.objects.get(pk=result["insight_id"])
         self.assertEqual(insight.status, "dismissed")
         self.assertTrue(InsightDelivery.objects.filter(insight=insight, status="SENT").exists())
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_daily_digest_does_not_send_an_immediate_email(self):
+        settings = BusinessSettings.objects.get(business=self.business)
+        settings.email_notifications = True
+        settings.alert_weekly_summary = True
+        settings.save(update_fields=["email_notifications", "alert_weekly_summary"])
+        params = {
+            "period": "daily",
+            "period_start": timezone.localdate().isoformat(),
+            "period_end": timezone.localdate().isoformat(),
+        }
+        preview = preview_digest(self.business, params)
+        result = execute_digest(
+            self.business,
+            params,
+            {"actor": self.owner, "expected_preview": preview},
+        )
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertFalse(InsightDelivery.objects.filter(
+            insight_id=result["insight_id"],
+            channel="EMAIL",
+        ).exists())
 
     def test_clearance_is_a_suggestion_and_never_changes_price(self):
         Product.objects.filter(pk=self.product.pk).update(

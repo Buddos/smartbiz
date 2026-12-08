@@ -15,7 +15,7 @@
     </section>
     <form method="post" class="retail-panel purchasing-receive-form" data-receive-form data-purchase-receive-form>{% csrf_token %}
         <div class="retail-section-heading"><div><h2>Count what arrived</h2><p>Partial deliveries are okay. Received quantities update stock and product cost immediately.</p></div></div>
-        {% include "partials/barcode_scanner.html" with scanner_mode="receiving" scanner_business_id=user.business_id only %}
+        {% include "partials/barcode_scanner.html" with scanner_mode="receiving" scanner_business_id=user.business_id scanner_user_id=user.pk only %}
         <div class="retail-table-wrap"><table class="retail-table"><thead><tr><th>Product</th><th>Ordered</th><th>Previously received</th><th>Receive now</th><th>Actual unit cost</th></tr></thead><tbody>
             {% for item in items %}<tr>
                 <td><strong>{{ item.product.name }}</strong><small>SKU {{ item.product.sku }}</small></td>

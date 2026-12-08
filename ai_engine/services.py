@@ -17,6 +17,7 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 from sklearn.linear_model import LinearRegression
 
+from businesses.models import BusinessSettings
 from .explanation_text import insight_text
 from expenses.models import Expense
 from inventory.models import InventoryAlert
@@ -627,7 +628,15 @@ def run_intelligence_pipeline(business, as_of=None):
                 status="SENT",
                 sent_at__date=timezone.now().date(),
             ).count()
-            if critical_today < 3 and business.email:
+            notification_settings = BusinessSettings.objects.filter(business=business).only(
+                "email_notifications",
+            ).first()
+            if (
+                critical_today < 3
+                and business.email
+                and notification_settings
+                and notification_settings.email_notifications
+            ):
                 try:
                     send_mail(
                         f"SmartBiz AI critical alert: {insight.title}",

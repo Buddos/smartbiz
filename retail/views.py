@@ -24,7 +24,12 @@ from expenses.models import Expense
 from inventory.models import InventoryTransaction, InventoryAlert
 from products.models import Product
 from sales.models import Payment, Sale, SaleItem
-from ai_engine.models import AIInsight
+from ai_engine.models import (
+    AIInsight,
+    AIRecommendation,
+    ApprovalRequest,
+    EngineActivity,
+)
 
 from .forms import (
     CashDrawerAdditionForm,
@@ -454,8 +459,62 @@ def retail_dashboard_view(request):
             ),
         }
         cache.set(cache_key, context, 60)
+    autopilot_week = {}
+    if request.user.role in {"OWNER", "MANAGER"}:
+        week_start = today - timedelta(days=today.weekday())
+        activities = EngineActivity.objects.filter(
+            business=business,
+            status="EXECUTED",
+            created_at__date__gte=week_start,
+            created_at__date__lte=today,
+        )
+        activity_totals = activities.aggregate(
+            actions=Count("id"),
+            minutes=Sum("minutes_saved"),
+        )
+        impact_low = Decimal("0")
+        impact_high = Decimal("0")
+        impact_count = 0
+        recommendations = AIRecommendation.objects.filter(
+            business=business,
+            status__in=["ACCEPTED", "DONE"],
+            accepted_at__date__gte=week_start,
+            accepted_at__date__lte=today,
+        ).only("impact_estimate")
+        for recommendation in recommendations:
+            monthly_range = (recommendation.impact_estimate or {}).get("monthly_profit_kes", {})
+            try:
+                low = Decimal(str(monthly_range["low"]))
+                high = Decimal(str(monthly_range["high"]))
+            except (KeyError, ArithmeticError, TypeError, ValueError):
+                continue
+            if low <= high:
+                impact_low += low
+                impact_high += high
+                impact_count += 1
+        pending_approvals = ApprovalRequest.objects.filter(
+            business=business,
+            status="PENDING",
+            expires_at__gt=timezone.now(),
+        ).select_related("plan_item").order_by("created_at")
+        pending_approval = next(
+            (
+                approval for approval in pending_approvals
+                if request.user.role in approval.approver_roles
+            ),
+            None,
+        )
+        autopilot_week = {
+            "actions": activity_totals["actions"] or 0,
+            "minutes": activity_totals["minutes"] or 0,
+            "impact_low": impact_low,
+            "impact_high": impact_high,
+            "impact_count": impact_count,
+            "pending_approval": pending_approval,
+        }
     return render(request, "retail/dashboard.html", {
         **context,
+        "autopilot_week": autopilot_week,
     })
 
 

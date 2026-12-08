@@ -26,6 +26,14 @@
     </div>
   </header>
 
+  <nav class="insights-filters insights-section-tabs" aria-label="AI Insights sections">
+    <div class="insights-filter-group" role="tablist">
+      <a role="tab" aria-selected="{% if selected_tab != 'actions' %}true{% else %}false{% endif %}" href="?tab=insights" class="{% if selected_tab != 'actions' %}active{% endif %}">Insights</a>
+      <a role="tab" aria-selected="{% if selected_tab == 'actions' %}true{% else %}false{% endif %}" href="?tab=actions#autopilot-heading" class="{% if selected_tab == 'actions' %}active{% endif %}">Actions</a>
+    </div>
+  </nav>
+
+  {% if selected_tab != "actions" %}
   {% if data_quality_warnings %}
   <aside class="insights-data-warning" role="status">
     <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
@@ -61,6 +69,7 @@
       {% endfor %}
     </ol>
   </section>
+  {% endif %}
   {% endif %}
 
   {% if autopilot_settings %}
@@ -108,6 +117,7 @@
     {% endif %}
 
     {% if autopilot_suggestions %}
+    {% if selected_tab != "actions" %}
     <h3>Autopilot suggestions</h3>
     {% for suggestion in autopilot_suggestions %}
     <article class="insights-action-item">
@@ -135,7 +145,9 @@
     </article>
     {% endfor %}
     {% endif %}
+    {% endif %}
 
+    {% if selected_tab != "actions" %}
     <div class="insights-action-columns">
       {% for entry in autopilot_actions %}
       <article class="insights-action-item">
@@ -183,13 +195,14 @@
       </article>
       {% endfor %}
     </div>
+    {% endif %}
 
-    {% if autopilot_approvals %}
-    <h3>Waiting for your approval</h3>
+    {% if autopilot_approvals or selected_tab == "actions" %}
+    <h3 id="waiting-approval">Waiting for your approval</h3>
     {% for approval in autopilot_approvals %}
     <article class="insights-action-item">
       <div>
-        <strong>{{ approval.plan_item.action_key }}</strong>
+        <strong>{{ approval.action_description }}</strong>
         <p>{{ approval.reason }} · Expires {{ approval.expires_at|date:"j M Y H:i" }}</p>
         <pre>{{ approval.preview_text }}</pre>
       </div>
@@ -209,9 +222,29 @@
       </form>
       {% endif %}
     </article>
-    {% endfor %}
+    {% empty %}<p class="insights-muted">No approval requests are waiting right now.</p>{% endfor %}
     {% endif %}
 
+    {% if selected_tab == "actions" %}
+    <h3>Done by SmartBiz</h3>
+    {% for activity in autopilot_done_activities %}
+    <article class="insights-action-item">
+      <div>
+        <strong>{{ activity.action_description }}</strong>
+        <p>{{ activity.created_at|date:"j M Y H:i" }} · {{ activity.actor_label }}</p>
+        <details><summary>What SmartBiz did</summary><pre>{{ activity.result_text }}</pre></details>
+        {% if activity.measured_impact_text %}<p>Measured impact</p><pre>{{ activity.measured_impact_text }}</pre>{% endif %}
+        {% if activity.expected_impact_text %}<details><summary>Expected impact</summary><pre>{{ activity.expected_impact_text }}</pre></details>{% endif %}
+        {% if activity.result.summary %}<p>{{ activity.result.summary }}</p>{% endif %}
+      </div>
+      {% if autopilot_can_manage and activity.can_undo %}
+      <form method="post" action="{% url 'ai_engine:autopilot_undo' activity.id %}">{% csrf_token %}<button type="submit">Undo</button></form>
+      {% endif %}
+    </article>
+    {% empty %}<p class="insights-muted">No completed Autopilot actions are recorded yet.</p>{% endfor %}
+    {% endif %}
+
+    {% if selected_tab != "actions" %}
     {% if autopilot_activities %}
     <h3>Recent Autopilot activity</h3>
     {% for activity in autopilot_activities %}
@@ -238,9 +271,11 @@
     </article>
     {% endfor %}
     {% endif %}
+    {% endif %}
   </section>
   {% endif %}
 
+  {% if selected_tab != "actions" %}
   <nav class="insights-filters" aria-label="Insight filters">
     <div class="insights-filter-group">
       <a href="?category=all&amp;status={{ selected_status }}" class="{% if selected_category == 'all' %}active{% endif %}">All</a>
@@ -363,6 +398,7 @@
       </div>
     </div>
   </section>
+  {% endif %}
   {% endif %}
 </main>
 {% if forecast %}

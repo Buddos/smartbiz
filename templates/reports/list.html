@@ -9,6 +9,13 @@
         <span class="report-heading-period">{{ start|date:"j M Y" }} - {{ end|date:"j M Y" }}</span>
     </header>
 
+    {% if user.role == "OWNER" or user.role == "MANAGER" %}
+    <section class="saved-filter-section">
+        <div class="report-section-heading"><div><h2>SmartBiz monthly value</h2><p>Review saved time, matched payments, price outcomes and what is not yet measurable.</p></div></div>
+        <a class="saved-filter-chip" href="{% url 'reports:autopilot_value' %}">Open monthly value report <i class="fas fa-arrow-right" aria-hidden="true"></i></a>
+    </section>
+    {% endif %}
+
     <section class="saved-filter-section" aria-labelledby="saved-filter-heading">
         <div class="report-section-heading"><div><h2 id="saved-filter-heading">Saved filters</h2><p>Reuse a report and its saved date and branch filters.</p></div></div>
         <div class="saved-filter-row">

@@ -346,9 +346,6 @@
         });
     </script>
     {% block extra_js %}{% endblock %}
-    {% if user.is_authenticated and user.business and request.resolver_match.app_name == 'ai_engine' and request.resolver_match.url_name == 'assistant' %}
-    <script src="{% static 'js/smartbiz-assistant-bridge.js' %}" defer></script>
-    {% endif %}
     {% if user.is_authenticated and user.business and request.resolver_match.app_name == 'sales' %}
     <div hidden data-offline-sales-context
          data-business-id="{{ user.business_id }}"

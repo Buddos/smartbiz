@@ -9,6 +9,75 @@ from accounts.models import UserActivity
 from .models import Expense, RecurringExpense
 
 
+@transaction.atomic
+def record_expense(
+    *,
+    business,
+    actor,
+    title,
+    amount,
+    expense_date,
+    payment_method,
+    category=None,
+    vendor="",
+    notes="",
+    receipt=None,
+):
+    if actor.business_id != business.id and not actor.is_superuser:
+        raise PermissionError("This user cannot record expenses for another business.")
+    if category and category.business_id != business.id:
+        raise ValueError("Choose an expense category from this business.")
+    if payment_method not in dict(Expense.PAYMENT_METHODS):
+        raise ValueError("Choose a supported expense payment method.")
+    expense = Expense.objects.create(
+        business=business,
+        category=category,
+        title=title,
+        amount=amount,
+        expense_date=expense_date,
+        payment_method=payment_method,
+        vendor=vendor,
+        notes=notes,
+        receipt=receipt,
+        created_by=actor,
+    )
+    UserActivity.objects.create(
+        user=actor,
+        action="CREATE",
+        model_name="Expense",
+        object_id=str(expense.id),
+        changes={"amount": str(expense.amount), "title": expense.title},
+        business=business,
+    )
+    return expense
+
+
+@transaction.atomic
+def undo_recorded_expense(*, business, expense_id, expected):
+    try:
+        expense = Expense.objects.select_for_update().get(
+            business=business,
+            pk=expense_id,
+        )
+    except Expense.DoesNotExist as error:
+        raise ValueError("The recorded expense is no longer available in this shop.") from error
+    if expense.receipt:
+        raise ValueError("An expense with receipt evidence cannot be safely undone.")
+    current = {
+        "title": expense.title,
+        "amount": str(expense.amount),
+        "expense_date": expense.expense_date.isoformat(),
+        "payment_method": expense.payment_method,
+        "vendor": expense.vendor,
+        "notes": expense.notes,
+        "updated_at": expense.updated_at.isoformat(),
+    }
+    if current != expected:
+        raise ValueError("The expense changed after it was recorded and cannot be safely undone.")
+    expense.delete()
+    return {"deleted_expense_id": str(expense_id)}
+
+
 def _next_recurring_date(schedule, due_date):
     if schedule.frequency == "WEEKLY":
         return due_date + timedelta(days=7)

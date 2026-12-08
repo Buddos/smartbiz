@@ -2,7 +2,7 @@ import math
 import re
 from collections import Counter
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal, ROUND_CEILING
+from decimal import Decimal, InvalidOperation, ROUND_CEILING
 from urllib.parse import urlencode
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -63,6 +63,103 @@ def _id_validator(field):
         return {field: _uuid(params[field], field)}
 
     return validate
+
+
+def _record_expense_params(params):
+    if not isinstance(params, dict) or set(params) != {
+        "title", "amount", "expense_date", "payment_method", "vendor", "notes",
+    }:
+        raise ValueError("This action requires an expense title, amount, date, and payment method.")
+    title = str(params["title"]).strip()
+    vendor = str(params["vendor"]).strip()
+    notes = str(params["notes"]).strip()
+    method = str(params["payment_method"])
+    try:
+        amount = Decimal(str(params["amount"]))
+        expense_date = date.fromisoformat(str(params["expense_date"]))
+    except (InvalidOperation, TypeError, ValueError) as error:
+        raise ValueError("The expense amount or date is invalid.") from error
+    if not title or len(title) > 200:
+        raise ValueError("The expense title must be between 1 and 200 characters.")
+    if not amount.is_finite() or amount <= 0:
+        raise ValueError("The expense amount must be greater than zero.")
+    if len(vendor) > 200 or len(notes) > 2000:
+        raise ValueError("The expense vendor or notes are too long.")
+    if method not in {"CASH", "M-PESA", "BANK", "CARD", "OTHER"}:
+        raise ValueError("Choose a supported expense payment method.")
+    return {
+        "title": title,
+        "amount": str(amount.quantize(Decimal("0.01"))),
+        "expense_date": expense_date.isoformat(),
+        "payment_method": method,
+        "vendor": vendor,
+        "notes": notes,
+    }
+
+
+def preview_record_assistant_expense(business, params):
+    del business
+    amount = _as_decimal(params["amount"])
+    return {
+        "title": params["title"],
+        "amount": str(amount),
+        "expense_date": params["expense_date"],
+        "payment_method": params["payment_method"],
+        "vendor": params["vendor"],
+        "notes": params["notes"],
+        "estimated_value": str(amount),
+        "item_count": 1,
+        "summary": (
+            f"Record {params['title']} as a KES {amount:,.2f} expense entry. "
+            "SmartBiz will not move cash or mark an external payment as made."
+        ),
+    }
+
+
+def execute_record_assistant_expense(business, params, context):
+    from expenses.services import record_expense
+
+    expense = record_expense(
+        business=business,
+        actor=context.get("approved_by") or context.get("actor"),
+        title=params["title"],
+        amount=params["amount"],
+        expense_date=date.fromisoformat(params["expense_date"]),
+        payment_method=params["payment_method"],
+        vendor=params["vendor"],
+        notes=params["notes"],
+    )
+    expected = {
+        "title": expense.title,
+        "amount": str(expense.amount),
+        "expense_date": expense.expense_date.isoformat(),
+        "payment_method": expense.payment_method,
+        "vendor": expense.vendor,
+        "notes": expense.notes,
+        "updated_at": expense.updated_at.isoformat(),
+    }
+    return {
+        "expense_id": str(expense.pk),
+        **expected,
+        "measured_impact": {"expenses_recorded": 1},
+    }
+
+
+def undo_record_assistant_expense(business, before, after, params):
+    del before, params
+    from expenses.services import undo_recorded_expense
+
+    return undo_recorded_expense(
+        business=business,
+        expense_id=after["expense_id"],
+        expected={
+            key: after[key]
+            for key in (
+                "title", "amount", "expense_date", "payment_method",
+                "vendor", "notes", "updated_at",
+            )
+        },
+    )
 
 
 def _get_scoped(model, business, field, value, *related):
@@ -1769,7 +1866,12 @@ def execute_digest(business, params, context):
     )
     notification_settings = BusinessSettings.objects.filter(business=business).first()
     email_status = "disabled"
-    if notification_settings and notification_settings.email_notifications:
+    if (
+        notification_settings
+        and notification_settings.email_notifications
+        and notification_settings.alert_weekly_summary
+        and params["period"] == "weekly"
+    ):
         if business.email:
             delivery = InsightDelivery.objects.create(
                 insight=insight,
@@ -2042,6 +2144,37 @@ def retail_action_definitions():
             limits=_limits(20, "0", "0"),
             minutes=2,
             financial=True,
+        ),
+        "expenses.record_assistant_expense": _definition(
+            key="expenses.record_assistant_expense",
+            description="Record an expense entry after authorized confirmation; never moves money.",
+            properties={
+                "title": {"type": "string", "maxLength": 200},
+                "amount": {"type": "string"},
+                "expense_date": {"type": "string", "format": "date"},
+                "payment_method": {
+                    "type": "string",
+                    "enum": ["CASH", "M-PESA", "BANK", "CARD", "OTHER"],
+                },
+                "vendor": {"type": "string", "maxLength": 200},
+                "notes": {"type": "string", "maxLength": 2000},
+            },
+            risk="low",
+            reversible=True,
+            undo=undo_record_assistant_expense,
+            default="SUGGEST",
+            maximum="SUGGEST",
+            detector=lambda business, now=None: [],
+            dry_run=preview_record_assistant_expense,
+            executor=execute_record_assistant_expense,
+            validator=_record_expense_params,
+            approvers=("ACCOUNTANT", "OWNER", "MANAGER"),
+            readiness=0,
+            history=0,
+            limits=_limits(20, "50000", "200000"),
+            minutes=1,
+            financial=True,
+            requires_approval=True,
         ),
         "expenses.recurring_due": _definition(
             key="expenses.recurring_due",

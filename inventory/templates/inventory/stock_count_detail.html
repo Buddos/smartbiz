@@ -68,7 +68,7 @@
             </h3>
             <form method="POST" class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {% csrf_token %}
-                {% include "partials/barcode_scanner.html" with scanner_mode="stock-count" scanner_business_id=user.business_id only %}
+                {% include "partials/barcode_scanner.html" with scanner_mode="stock-count" scanner_business_id=user.business_id scanner_user_id=user.pk only %}
                 <div>
                     <select name="product" class="input-field" required>
                         <option value="">Select Product</option>

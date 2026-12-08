@@ -6,6 +6,10 @@
     background: #f7faf8;
 }
 
+.barcode-scanner [hidden] {
+    display: none !important;
+}
+
 .barcode-scanner-actions,
 .barcode-manual-entry {
     display: flex;
@@ -16,6 +20,13 @@
 
 .barcode-manual-entry {
     margin-top: .65rem;
+}
+
+.barcode-manual-entry [data-manual-state] {
+    flex-basis: 100%;
+    margin: 0;
+    color: #9b2828;
+    font-size: .8rem;
 }
 
 .barcode-manual-entry label {
@@ -66,6 +77,19 @@
     height: 1rem;
 }
 
+.barcode-zoom-control {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: .45rem;
+    color: #43534c;
+    font-size: .85rem;
+}
+
+.barcode-zoom-control input {
+    width: min(9rem, 34vw);
+}
+
 .barcode-camera-view {
     width: 100%;
     min-height: 16rem;
@@ -73,7 +97,12 @@
     overflow: hidden;
     border-radius: .6rem;
     background: #14231e;
+    transition: box-shadow .12s ease;
 }
+
+.barcode-camera-view.is-success { box-shadow: inset 0 0 0 5px #28a36a; }
+.barcode-camera-view.is-unknown { box-shadow: inset 0 0 0 5px #dfa92c; }
+.barcode-camera-view.is-error { box-shadow: inset 0 0 0 5px #bc3d43; }
 
 .barcode-camera-view video {
     display: block;
@@ -81,6 +110,86 @@
     min-height: 16rem;
     max-height: 25rem;
     object-fit: cover;
+}
+
+.barcode-scanner-hint {
+    margin: .55rem 0 0;
+    color: #805c0a;
+    font-size: .9rem;
+    font-weight: 700;
+}
+
+.barcode-fallback-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .55rem;
+    margin-top: .7rem;
+}
+
+.barcode-fallback-actions .barcode-scanner-button {
+    min-height: 3.25rem;
+    font-size: 1rem;
+}
+
+.barcode-secondary-button {
+    border-color: #698176;
+    background: #fff;
+    color: #0f6e56;
+}
+
+.barcode-lab-upload {
+    display: grid;
+    gap: .45rem;
+    margin-top: .75rem;
+    color: #43534c;
+    font-weight: 700;
+}
+
+.barcode-lab-upload input {
+    min-height: 2.75rem;
+    padding: .5rem;
+    border: 1px solid #b8c8bf;
+    border-radius: .45rem;
+    background: #fff;
+}
+
+.barcode-lab-result {
+    overflow: auto;
+    padding: .7rem;
+    margin: .6rem 0 0;
+    border-radius: .45rem;
+    background: #edf4f0;
+    color: #17352b;
+    font: .8rem/1.5 ui-monospace, monospace;
+    white-space: pre-wrap;
+}
+
+.barcode-https-note {
+    margin: .55rem 0 0;
+    color: #68766f;
+    font-size: .74rem;
+}
+
+.barcode-scanner-preferences {
+    margin-top: .55rem;
+    color: #43534c;
+    font-size: .78rem;
+}
+
+.barcode-scanner-preferences summary {
+    cursor: pointer;
+    font-weight: 700;
+}
+
+.barcode-scanner-preferences label {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    margin: .45rem .8rem 0 0;
+}
+
+.barcode-scanner-preferences input[type="range"] {
+    width: 6rem;
 }
 
 .barcode-scanner-status {
@@ -136,5 +245,17 @@
     .barcode-camera-view,
     .barcode-camera-view video {
         min-height: 19rem;
+    }
+
+    .barcode-zoom-control {
+        flex: 1 1 100%;
+    }
+
+    .barcode-zoom-control input {
+        flex: 1;
+    }
+
+    .barcode-fallback-actions .barcode-scanner-button {
+        flex: 1 1 100%;
     }
 }

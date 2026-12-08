@@ -62,7 +62,7 @@
                                 <a class="mt-1 inline-block text-sm text-primary-700 underline" href="{% url 'products:detail' duplicate_barcode_product.id %}">View existing product</a>
                             {% endif %}
                         {% endif %}
-                        <div class="mt-2">{% include "partials/barcode_scanner.html" with scanner_mode="barcode-field" scanner_business_id=user.business_id only %}</div>
+                        <div class="mt-2">{% include "partials/barcode_scanner.html" with scanner_mode="barcode-field" scanner_business_id=user.business_id scanner_user_id=user.pk only %}</div>
                     </div>
                 </div>
 

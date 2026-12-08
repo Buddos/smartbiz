@@ -8,7 +8,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.db import IntegrityError, transaction
-from django.db.models import Count, F, Min, Q, Sum
+from django.db.models import Count, F, Max, Min, Q, Sum
 from django.utils import timezone
 
 from accounts.models import UserActivity
@@ -201,6 +201,94 @@ def calculate_data_readiness(business, now=None):
         "active_products": product_count,
         "checks": checks,
         "fixes": fixes,
+    }
+
+
+def automation_controls_context(business, now=None):
+    from .action_registry import action_catalog
+
+    now = now or timezone.now()
+    shadow_since = now - timedelta(days=14)
+    group_for_prefix = {
+        "inventory": "Stock",
+        "payments": "Money",
+        "expenses": "Money",
+        "retail": "Money",
+        "customers": "Customers",
+        "catalog": "Data",
+        "messaging": "Data",
+        "insights": "Data",
+        "profit": "Money",
+    }
+    never_does = {
+        "Stock": "Never changes stock without registered checks and the required approval.",
+        "Money": "Never moves real money, sends a payment, or changes a price without approval.",
+        "Customers": "Never contacts a customer without recorded consent and owner approval.",
+        "Data": "Never sends WhatsApp from the platform number or changes business records outside registered actions.",
+    }
+    never_does_by_action = {
+        "retail.reorder_drafts": "Never sends or marks a purchase order as ordered.",
+        "payments.match_unmatched_mpesa": "Never matches an ambiguous payment or moves money.",
+        "payments.allocate_customer_credit": "Never allocates more than the recorded customer credit.",
+        "customers.payment_reminder": "Never sends a message; consent and owner approval are required.",
+        "inventory.adjust_count_variance": "Never adjusts stock without manager approval.",
+        "inventory.clearance_proposal": "Never applies a discount or changes a shelf price.",
+        "profit.apply_price": "Never changes a selling price without owner approval.",
+        "insights.shop_digest": "Never sends WhatsApp or SMS messages.",
+    }
+    settings, _ = AutopilotSettings.objects.get_or_create(business=business)
+    readiness = calculate_data_readiness(business, now)
+    groups = {name: [] for name in ("Stock", "Money", "Customers", "Data")}
+    for action in action_catalog():
+        group = (
+            "Stock" if action.key == "retail.reorder_drafts"
+            else group_for_prefix.get(action.key.split(".", 1)[0], "Data")
+        )
+        config, _ = ActionAutonomy.objects.get_or_create(
+            business=business,
+            action_key=action.key,
+            defaults={"autonomy": action.default_autonomy},
+        )
+        shadow_activities = EngineActivity.objects.filter(
+            business=business,
+            action_key=action.key,
+            mode="shadow",
+            status="SHADOW",
+            created_at__gte=shadow_since,
+        )
+        shadow = shadow_activities.aggregate(count=Count("id"), latest=Max("created_at"))
+        latest_shadow = shadow_activities.only("result").order_by("-created_at").first()
+        money_limits = (
+            f"up to KES {action.limits.max_value_per_action:,.0f} per action "
+            f"and KES {action.limits.max_value_per_day:,.0f} per day"
+            if action.limits.max_value_per_action or action.limits.max_value_per_day
+            else "no KES-value limit"
+        )
+        groups[group].append({
+            "definition": action,
+            "config": config,
+            "trust": _trust_summary(business, action.key),
+            "maximum_autonomy_index": ("OFF", "SHADOW", "SUGGEST", "PREPARE", "AUTO").index(
+                action.maximum_autonomy
+            ),
+            "shadow_count": shadow["count"] or 0,
+            "shadow_latest": shadow["latest"],
+            "shadow_summary": (
+                (latest_shadow.result or {}).get("summary", "")
+                if latest_shadow else ""
+            ),
+            "never_does": never_does_by_action.get(action.key, never_does[group]),
+            "limit_summary": (
+                f"Up to {action.limits.max_per_day} actions/day; "
+                f"{action.limits.max_items_per_bulk_change} items/change; "
+                f"{money_limits}."
+            ),
+        })
+    return {
+        "autopilot_settings": settings,
+        "autopilot_readiness": readiness,
+        "automation_groups": groups,
+        "autonomy_levels": ActionAutonomy.LEVELS,
     }
 
 
@@ -660,6 +748,7 @@ def request_action(
     actor=None,
     trigger="MANUAL",
     idempotency_key=None,
+    force_confirmation=False,
 ):
     params = validate_action_params(
         get_action(action_key),
@@ -705,7 +794,11 @@ def request_action(
 
     item_status = {
         "shadow": "SHADOW",
-        "suggest": "PENDING_APPROVAL" if action.requires_explicit_approval else "SUGGESTED",
+        "suggest": (
+            "PENDING_APPROVAL"
+            if action.requires_explicit_approval or force_confirmation
+            else "SUGGESTED"
+        ),
         "prepare": "PENDING_APPROVAL",
         "auto": "EXECUTED",
     }.get(policy.effective_mode, "DENIED")
@@ -792,7 +885,11 @@ def request_action(
         recommendation = _recommendation_for_plan_item(business, item, action, preview)
         item.recommendation = recommendation
         item.save(update_fields=["recommendation", "updated_at"])
-        if policy.effective_mode == "prepare" or action.requires_explicit_approval:
+        if (
+            policy.effective_mode == "prepare"
+            or action.requires_explicit_approval
+            or force_confirmation
+        ):
             approval = ApprovalRequest.objects.create(
                 business=business,
                 plan_item=item,
@@ -808,7 +905,7 @@ def request_action(
             result = {"approval_request_id": str(approval.id), "preview": preview}
             activity = _create_activity(
                 business=business, run=run, plan_item=item, action=action,
-                mode="prepare", status="PENDING_APPROVAL", params=params,
+                mode=policy.effective_mode, status="PENDING_APPROVAL", params=params,
                 preview=preview, result=result, idempotency_key=idempotency_key,
                 actor=actor, approval=approval,
                 estimated_value=action.value_from_preview(preview),

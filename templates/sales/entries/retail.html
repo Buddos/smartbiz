@@ -581,6 +581,9 @@
     const split=state.splitPayments.slice();
     if(!split.length){split.push({method:state.paymentMethod,amount:totals().total,phone:document.getElementById("mpesa-phone").value,reference:document.getElementById("mpesa-receipt").value||document.getElementById("card-bank-reference").value});}
     document.getElementById("pos-split-payments").value=JSON.stringify(split);
+    const completeButton=document.getElementById("complete-payment");
+    completeButton.disabled=true;
+    completeButton.textContent="Completing sale…";
     document.getElementById("pos-sale-form").submit();
   };
 

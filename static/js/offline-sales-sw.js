@@ -1,11 +1,39 @@
 const OFFLINE_DB_PREFIX = "smartbiz-offline-retail-";
+const SCANNER_CACHE = "smartbiz-scanner-assets-v2-1";
+const SCANNER_ASSETS = [
+    "/static/js/barcode-scanner.js",
+    "/static/js/barcode-scanner-core.js",
+    "/static/js/barcode-decoder-worker.js",
+    "/static/vendor/barcode-detector/polyfill-3.2.5.js",
+    "/static/vendor/barcode-detector/zxing-reader-3.1.8.wasm",
+];
 
 self.addEventListener("install", (event) => {
-    event.waitUntil(self.skipWaiting());
+    event.waitUntil((async () => {
+        const cache = await caches.open(SCANNER_CACHE);
+        await cache.addAll(SCANNER_ASSETS);
+        await self.skipWaiting();
+    })());
 });
 
 self.addEventListener("activate", (event) => {
-    event.waitUntil(self.clients.claim());
+    event.waitUntil((async () => {
+        const cacheNames = await caches.keys();
+        await Promise.all(cacheNames
+            .filter((name) => name.startsWith("smartbiz-scanner-assets-") && name !== SCANNER_CACHE)
+            .map((name) => caches.delete(name)));
+        await self.clients.claim();
+    })());
+});
+
+self.addEventListener("fetch", (event) => {
+    const requestUrl = new URL(event.request.url);
+    if (event.request.method !== "GET" || requestUrl.origin !== self.location.origin) return;
+    if (!SCANNER_ASSETS.includes(requestUrl.pathname)) return;
+    event.respondWith((async () => {
+        const cached = await caches.match(event.request);
+        return cached || fetch(event.request);
+    })());
 });
 
 self.addEventListener("sync", (event) => {

@@ -1,0 +1,15 @@
+{% extends 'layouts/app.html' %}
+{% load static %}
+{% block title %}Scanner lab | SmartBiz{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/barcode-scanner.css' %}">{% endblock %}
+{% block page %}
+<main class="scanner-lab-page">
+  <header>
+    <p>Platform administrator tool</p>
+    <h1>Scanner lab</h1>
+    <p>Test image decoding and camera performance. Image files stay in this browser; this page does not query or change shop records.</p>
+  </header>
+  {% include "partials/barcode_scanner.html" with scanner_mode="scanner-lab" scanner_business_id="" scanner_user_id=user.pk only %}
+</main>
+{% endblock %}
+{% block extra_js %}<script src="{% static 'js/barcode-scanner.js' %}" defer></script>{% endblock %}

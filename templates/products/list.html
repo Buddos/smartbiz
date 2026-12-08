@@ -447,7 +447,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <button type="button" id="close-camera-scanner" class="btn-outline px-3 py-1">Close</button>
     </div>
 
-    {% include "partials/barcode_scanner.html" with scanner_mode="catalog" scanner_business_id=user.business_id only %}
+    {% include "partials/barcode_scanner.html" with scanner_mode="catalog" scanner_business_id=user.business_id scanner_user_id=user.pk only %}
 
     <div id="scanner-action-msg" class="hidden mt-3 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-800"></div>
 

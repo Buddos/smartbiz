@@ -3,7 +3,10 @@
          data-mode="{{ scanner_mode }}"
          data-api-url="{% url 'products:api_barcode' %}"
          data-create-url="{% url 'products:create' %}"
-         data-fallback-script="{% static 'vendor/html5-qrcode.min.js' %}"
+         data-core-url="{% static 'js/barcode-scanner-core.js' %}"
+         data-worker-url="{% static 'js/barcode-decoder-worker.js' %}"
+         data-polyfill-url="{% static 'vendor/barcode-detector/polyfill-3.2.5.js' %}"
+         data-wasm-url="{% static 'vendor/barcode-detector/zxing-reader-3.1.8.wasm' %}"
          data-business-id="{{ scanner_business_id }}"
          data-user-id="{{ scanner_user_id }}"
          aria-label="Barcode scanner">
@@ -12,18 +15,47 @@
             {% if scanner_mode == "pos" %}Start scanning{% else %}Use camera{% endif %}
         </button>
         <button type="button" class="barcode-scanner-button" data-camera-stop hidden>Stop camera</button>
-        <button type="button" class="barcode-scanner-button" data-torch-toggle hidden aria-pressed="false">Turn torch on</button>
+        <button type="button" class="barcode-scanner-button" data-torch-toggle hidden aria-pressed="false">Turn camera light on</button>
         <label class="barcode-continuous-toggle"><input type="checkbox" data-continuous checked> Keep scanning</label>
-    </div>
-    <div class="barcode-camera-view" data-camera-view hidden></div>
-    <div class="barcode-manual-entry" data-manual-form>
-        <label>
-            <span>Enter barcode</span>
-            <input type="text" inputmode="numeric" autocomplete="off" data-manual-input>
+        <label class="barcode-zoom-control" hidden>
+            <span>Zoom</span>
+            <input type="range" min="1" max="1" step="0.1" value="1" data-zoom-control aria-label="Camera zoom">
         </label>
-        <button type="button" class="barcode-scanner-button" data-manual-submit>Look up</button>
     </div>
+    <div class="barcode-camera-view" data-camera-view hidden>
+        <div data-video-host></div>
+    </div>
+    <p class="barcode-scanner-hint" data-scanner-hint hidden></p>
+    <p class="barcode-scanner-hint" data-torch-hint hidden></p>
+    <div class="barcode-fallback-actions" data-fallback-actions hidden>
+        <button type="button" class="barcode-scanner-button" data-type-digits>Type the digits</button>
+        <button type="button" class="barcode-scanner-button barcode-secondary-button" data-photo-button>Take a photo</button>
+    </div>
+    <div class="barcode-manual-entry" data-manual-form hidden>
+        <label>
+            <span>Type barcode digits</span>
+            <input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-manual-input>
+        </label>
+        <button type="button" class="barcode-scanner-button" data-manual-submit disabled>Look up</button>
+        <p data-manual-state role="status" aria-live="polite"></p>
+    </div>
+    {% if scanner_mode == "scanner-lab" %}
+        <label class="barcode-lab-upload">
+            Test an image on this device
+            <input type="file" accept="image/*" data-photo-input>
+        </label>
+        <pre class="barcode-lab-result" data-lab-result aria-live="polite">No image tested yet.</pre>
+    {% else %}
+        <input type="file" accept="image/*" capture="environment" data-photo-input hidden>
+    {% endif %}
     <p class="barcode-scanner-status" data-scanner-status role="status" aria-live="polite"></p>
+    <p class="barcode-https-note">Camera scanning requires HTTPS. Photos are decoded locally and are not uploaded; items without a visible barcode cannot be identified from the photo alone.</p>
+    <details class="barcode-scanner-preferences">
+        <summary>Sound and vibration settings</summary>
+        <label><input type="checkbox" data-sound-enabled data-scanner-preference> Scan sounds on</label>
+        <label>Volume <input type="range" min="0" max="100" step="5" value="70" data-sound-volume data-scanner-preference></label>
+        <label><input type="checkbox" data-vibration-enabled data-scanner-preference> Vibrate on feedback</label>
+    </details>
     <p class="barcode-scanner-not-found" data-not-found hidden>
         <span data-not-found-message></span>
         <a data-create-product-link href="{% url 'products:create' %}">Add product</a>

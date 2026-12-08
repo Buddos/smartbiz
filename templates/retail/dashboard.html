@@ -278,6 +278,32 @@
   </section>
   {% endif %}
 
+  {% if autopilot_week %}
+  <section class="retail-panel mb-5" aria-labelledby="smartbiz-week-heading">
+    <div class="retail-section-heading">
+      <div><h2 id="smartbiz-week-heading">SmartBiz this week</h2><p>Recorded Autopilot activity for this business</p></div>
+      <a class="priority-link" href="{% url 'ai_engine:home' %}?tab=actions">View details <i class="fas fa-arrow-right"></i></a>
+    </div>
+    <div class="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div><span class="stat-mini-label">Time saved</span><strong class="stat-mini-value">{{ autopilot_week.minutes }} min</strong></div>
+      <div><span class="stat-mini-label">Actions done</span><strong class="stat-mini-value">{{ autopilot_week.actions }}</strong></div>
+      <div>
+        <span class="stat-mini-label">Estimated monthly profit effect</span>
+        {% if autopilot_week.impact_count %}
+        <strong class="stat-mini-value">{{ user.business.currency }} {{ autopilot_week.impact_low|floatformat:0|intcomma }}-{{ autopilot_week.impact_high|floatformat:0|intcomma }}</strong>
+        {% else %}<strong class="stat-mini-value">Not yet measurable</strong>{% endif %}
+      </div>
+      <div>
+        <span class="stat-mini-label">Open approval</span>
+        {% if autopilot_week.pending_approval %}
+        <strong class="stat-mini-value">{{ autopilot_week.pending_approval.plan_item.preview.title|default:autopilot_week.pending_approval.action_key|truncatechars:36 }}</strong>
+        {% else %}<strong class="stat-mini-value">None</strong>{% endif %}
+      </div>
+    </div>
+    {% if autopilot_week.impact_count %}<small class="dash-card-sub">Range sums estimates from accepted recommendations, not confirmed realized profit.</small>{% endif %}
+  </section>
+  {% endif %}
+
   <section class="mb-5">
     <div class="retail-section-heading">
       <div><h2>Your 5 priorities today</h2><p>Ranked from the shop's latest business signals</p></div>

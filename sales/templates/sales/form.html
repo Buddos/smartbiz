@@ -182,7 +182,7 @@
 
                 <!-- Sale Items -->
                 <div>
-                    {% include "partials/barcode_scanner.html" with scanner_mode="pos" scanner_business_id=user.business_id only %}
+                    {% include "partials/barcode_scanner.html" with scanner_mode="pos" scanner_business_id=user.business_id scanner_user_id=user.pk only %}
                     <h3 class="text-lg font-semibold text-primary-700 mb-4">
                         <i class="fas fa-list text-primary-500 mr-2"></i>{% if invoice_mode %}Invoice Items{% else %}{{ sale_template.item_label }}{% endif %}
                     </h3>

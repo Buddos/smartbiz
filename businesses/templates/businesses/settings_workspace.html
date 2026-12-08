@@ -15,6 +15,7 @@
       <a href="?section=sales" class="{% if section == 'sales' %}active{% endif %}">Sales and receipts</a>
       {% if can_manage_settings %}<a href="?section=payments" class="{% if section == 'payments' %}active{% endif %}">Payments</a>{% endif %}
       <a href="?section=notifications" class="{% if section == 'notifications' %}active{% endif %}">Notifications</a>
+      <a href="?section=smart-automation" class="{% if section == 'smart-automation' %}active{% endif %}">Smart automation</a>
       {% if can_manage_settings %}
       <a href="?section=security" class="{% if section == 'security' %}active{% endif %}">Security</a>
       <a href="?section=data" class="{% if section == 'data' %}active{% endif %}">Data</a>
@@ -110,7 +111,7 @@
 
       {% elif section == "notifications" %}
       <section class="settings-panel">
-        <h2>Notifications</h2><p class="settings-intro">Choose where alerts go and when they should be quiet.</p>
+        <h2>Notifications</h2><p class="settings-intro">SmartBiz sends weekly summaries and only critical alerts immediately. Autopilot never sends WhatsApp messages; customer reminders require approval and open the owner's own messaging app. A three-day cash-shortfall warning requires verified cash-flow data; SmartBiz will not infer available cash from sales alone.</p>
         <form method="post" action="{% url 'businesses:settings_save' %}" class="settings-form">
           {% csrf_token %}<input type="hidden" name="section" value="notifications">
           <div class="settings-toggles">
@@ -121,6 +122,74 @@
           </div>
           <button class="settings-save" type="submit">Save notification settings</button>
         </form>
+      </section>
+
+      {% elif section == "smart-automation" %}
+      <section class="settings-panel">
+        <div class="settings-panel-heading">
+          <div><h2>Smart automation</h2><p class="settings-intro">Choose what SmartBiz may prepare or do for this business. Every action is checked against its limits and safety policy.</p></div>
+          <strong>Data readiness: {{ autopilot_readiness.score }}/100</strong>
+        </div>
+        <div class="settings-data-action">
+          <div>
+            <h3>{% if autopilot_settings.paused %}All automation is paused{% else %}Automation is available{% endif %}</h3>
+            <p>{% if autopilot_settings.pause_reason %}{{ autopilot_settings.pause_reason }}{% else %}Pausing blocks new automated execution immediately; it does not undo completed actions.{% endif %}</p>
+          </div>
+          <form method="post" action="{% url 'ai_engine:autopilot_pause' %}">
+            {% csrf_token %}<input type="hidden" name="next" value="smart-automation">
+            <input type="hidden" name="paused" value="{% if autopilot_settings.paused %}0{% else %}1{% endif %}">
+            <button class="{% if autopilot_settings.paused %}settings-save{% else %}settings-danger{% endif %}" type="submit">{% if autopilot_settings.paused %}Resume automation{% else %}Pause all automation{% endif %}</button>
+          </form>
+        </div>
+        <form method="post" action="{% url 'ai_engine:autopilot_business_autonomy' %}" class="settings-form">
+          {% csrf_token %}<input type="hidden" name="next" value="smart-automation">
+          <label class="settings-field"><span>Business-wide maximum level</span>
+            <select class="settings-input" name="autonomy">
+              {% for value, label in autonomy_levels %}<option value="{{ value }}" {% if autopilot_settings.autonomy == value %}selected{% endif %} {% if value == "AUTO" and not can_confirm_auto %}disabled{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </label>
+          {% if can_confirm_auto %}<label><input type="checkbox" name="owner_confirmation" value="yes"> Owner confirms business-wide automatic mode</label>{% endif %}
+          <button class="settings-secondary" type="submit">Save maximum level</button>
+        </form>
+        {% if autopilot_readiness.fixes %}
+        <details open><summary>Readiness checklist · what to fix</summary>
+          <ul>{% for fix in autopilot_readiness.fixes %}<li>{{ fix }}</li>{% endfor %}</ul>
+        </details>
+        {% else %}<p class="settings-status">Readiness checks are complete for the currently measured data.</p>{% endif %}
+        {% for group, entries in automation_groups.items %}
+        <div class="settings-divider"></div>
+        <h3>{{ group }}</h3>
+        {% for entry in entries %}
+        <article class="settings-data-action">
+          <div>
+            <h3>{{ entry.definition.description }}</h3>
+            <p>Current level: <strong>{{ entry.config.get_autonomy_display }}</strong> · {{ entry.limit_summary }}</p>
+            <p>{{ entry.never_does }}</p>
+            <p>Last 14 days in Shadow: {{ entry.shadow_count }} would-have-done record{% if entry.shadow_count != 1 %}s{% endif %}{% if entry.shadow_latest %}; latest {{ entry.shadow_latest|date:"j M Y H:i" }}{% endif %}{% if entry.shadow_summary %}. Latest result: {{ entry.shadow_summary }}{% endif %}</p>
+            {% if entry.trust.eligible_for_auto and entry.config.autonomy != "AUTO" %}
+            <p><strong>{{ entry.definition.description|capfirst }} was right {{ entry.trust.accepted }} of {{ entry.trust.proposals }} times. Turn on automatic?</strong> Owner confirmation is required.</p>
+            {% endif %}
+          </div>
+          <form method="post" action="{% url 'ai_engine:autopilot_autonomy' entry.definition.key %}" class="settings-form">
+            {% csrf_token %}<input type="hidden" name="next" value="smart-automation">
+            <label class="settings-field"><span>Automation level</span>
+              <select class="settings-input" name="autonomy">
+                {% for value, label in autonomy_levels %}
+                <option value="{{ value }}" {% if entry.config.autonomy == value %}selected{% endif %}
+                  {% if forloop.counter0 > entry.definition.maximum_autonomy_index %}disabled{% endif %}
+                  {% if value == "AUTO" and not entry.trust.eligible_for_auto %}disabled{% endif %}
+                  {% if value == "AUTO" and autopilot_settings.autonomy != "AUTO" %}disabled{% endif %}
+                  {% if value == "AUTO" and not can_confirm_auto %}disabled{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            {% if entry.trust.eligible_for_auto and can_confirm_auto %}<label><input type="checkbox" name="owner_confirmation" value="yes"> Owner confirms automatic mode for this action</label>{% endif %}
+            <button class="settings-secondary" type="submit">Save level</button>
+          </form>
+        </article>
+        {% empty %}<p class="settings-empty">No registered actions in this group.</p>{% endfor %}
+        {% endfor %}
+        <p class="settings-intro">New action types run in Shadow for 14 days. High-risk actions cannot be set above Suggest. SmartBiz never sends WhatsApp messages from the platform number.</p>
       </section>
 
       {% elif section == "security" %}

@@ -244,6 +244,16 @@ class ProfitOptimizerTests(TestCase):
         )
         self.assertEqual(preview["baseline_metrics"]["control_group_product_ids"], [])
         self.assertFalse(preview["baseline_metrics"]["control_group_product_ids"])
+        with self.assertRaisesRegex(ValueError, "8% change limit"):
+            preview_pricing_guidance(
+                self.business,
+                {"product_id": str(self.sugar.pk), "requested_price": "211.00"},
+            )
+        with self.assertRaisesRegex(ValueError, "target margin"):
+            preview_pricing_guidance(
+                self.business,
+                {"product_id": str(self.sugar.pk), "requested_price": "195.01"},
+            )
 
     def test_p3_uses_only_observed_stockout_days_and_flags_a_items(self):
         today = timezone.localdate()
@@ -544,16 +554,26 @@ class ProfitOptimizerTests(TestCase):
         from .autopilot import evaluate_policy
 
         for action in action_catalog():
-            params = {}
-            for name, schema in action.input_schema.get("properties", {}).items():
-                if schema.get("format") == "uuid":
-                    params[name] = str(uuid4())
-                elif schema.get("type") == "string":
-                    params[name] = (
-                        "1"
-                        if name == "new_price"
-                        else (schema.get("enum") or ["2026-01-01"])[0]
-                    )
+            if action.key == "expenses.record_assistant_expense":
+                params = {
+                    "title": "Transport",
+                    "amount": "50001",
+                    "expense_date": "2026-01-01",
+                    "payment_method": "CASH",
+                    "vendor": "",
+                    "notes": "",
+                }
+            else:
+                params = {}
+                for name, schema in action.input_schema.get("properties", {}).items():
+                    if schema.get("format") == "uuid":
+                        params[name] = str(uuid4())
+                    elif schema.get("type") == "string":
+                        params[name] = (
+                            "1"
+                            if name == "new_price"
+                            else (schema.get("enum") or ["2026-01-01"])[0]
+                        )
             result = evaluate_policy(
                 action.key,
                 params,

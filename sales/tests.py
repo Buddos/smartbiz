@@ -238,6 +238,7 @@ class SaleCreateFlowTests(TestCase):
 		self.assertEqual(response.status_code,200)
 		self.assertContains(response,"Frequently sold")
 		self.assertContains(response,"Charge")
+		self.assertContains(response,"Completing sale")
 		self.assertContains(response,"Fresh Fri Oil")
 		self.assertContains(response,'data-barcode-scanner')
 		self.assertContains(response,'data-not-found-message')
@@ -356,6 +357,19 @@ class SalesListAndDetailTests(TestCase):
 		self.assertEqual(detail_response.status_code,200)
 		self.assertNotContains(detail_response,"Record payment")
 		self.assertNotContains(detail_response,"Cancel sale")
+
+	def test_invoice_share_uses_png_file_without_sharing_a_link(self):
+		self.client.force_login(self.owner)
+		response = self.client.get(reverse("sales:detail", args=[self.sale.id]))
+
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, "Share invoice image")
+		self.assertContains(
+			response,
+			"navigator.share({ title: invoice.dataset.invoiceNumber, files: [file] })",
+		)
+		self.assertContains(response, "download.download = filename")
+		self.assertNotContains(response, "url: window.location.href")
 
 	def test_cancel_requires_reason_manager_and_uses_audit_log(self):
 		self.client.force_login(self.staff)

@@ -7,7 +7,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
-from ai_engine.models import AIInsight
+from ai_engine.models import (
+    AIInsight,
+    AIRecommendation,
+    ApprovalRequest,
+    EngineActivity,
+    PlanItem,
+    PlanRun,
+)
 from analytics.models import BusinessInsight
 from businesses.models import Business
 from customers.models import Customer
@@ -154,6 +161,52 @@ class RetailDashboardDataTests(TestCase):
         response = self.client.get(reverse("analytics:api_dashboard"), {"period": "today"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["total_revenue"], 75.0)
+
+    def test_smartbiz_week_card_uses_business_ledger_and_first_open_approval(self):
+        EngineActivity.objects.create(
+            business=self.business,
+            action_key="payments.match_unmatched_mpesa",
+            mode="auto",
+            status="EXECUTED",
+            idempotency_key="dashboard-activity",
+            minutes_saved=4,
+        )
+        AIRecommendation.objects.create(
+            business=self.business,
+            action_key="profit.pricing_guidance",
+            category="Profit",
+            title="Accepted price guidance",
+            suggestion="Review price.",
+            status="ACCEPTED",
+            accepted_at=timezone.now(),
+            impact_estimate={"monthly_profit_kes": {"low": "100", "high": "250"}},
+        )
+        run = PlanRun.objects.create(business=self.business, idempotency_key="dashboard-approval-run")
+        item = PlanItem.objects.create(
+            business=self.business,
+            run=run,
+            action_key="retail.end_of_day_close",
+            status="PENDING_APPROVAL",
+            preview={"title": "Today's cash-up"},
+        )
+        ApprovalRequest.objects.create(
+            business=self.business,
+            plan_item=item,
+            action_key=item.action_key,
+            reason="Review the cash-up.",
+            expires_at=timezone.now() + timedelta(hours=4),
+            approver_roles=["OWNER"],
+        )
+
+        response = self.client.get(reverse("dashboard"))
+
+        self.assertEqual(response.status_code, 200)
+        card = response.context["autopilot_week"]
+        self.assertEqual(card["minutes"], 4)
+        self.assertEqual(card["actions"], 1)
+        self.assertEqual(card["impact_low"], Decimal("100"))
+        self.assertEqual(card["impact_high"], Decimal("250"))
+        self.assertEqual(card["pending_approval"].plan_item.preview["title"], "Today's cash-up")
 
     def test_dashboard_api_is_tenant_isolated(self):
         other_business = Business.objects.create(

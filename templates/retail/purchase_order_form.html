@@ -22,7 +22,7 @@
             <div class="retail-section-heading"><div><h2>Products</h2><p>Search by product, SKU or scan a barcode. Unit cost is prefilled from the last supplier price.</p></div><button class="retail-button retail-button-secondary" type="button" data-suggest-low-stock>Suggest from low stock</button></div>
             <p class="purchasing-suggestion-status" data-suggestion-status aria-live="polite"></p>
             <label class="purchasing-product-search">Find a product<input type="search" data-product-search placeholder="Search products or SKU" autocomplete="off"></label>
-            {% include "partials/barcode_scanner.html" with scanner_mode="purchase-order" scanner_business_id=user.business_id only %}
+            {% include "partials/barcode_scanner.html" with scanner_mode="purchase-order" scanner_business_id=user.business_id scanner_user_id=user.pk only %}
             <div class="retail-order-lines purchasing-order-lines"><h3>Order lines</h3>
                 {{ item_formset.management_form }}
                 {% if item_formset.non_form_errors %}<p class="retail-form-error">{{ item_formset.non_form_errors }}</p>{% endif %}

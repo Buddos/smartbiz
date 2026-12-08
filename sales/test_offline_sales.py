@@ -214,6 +214,8 @@ class OfflineRetailSalesTests(TestCase):
         self.assertEqual(response["Content-Type"], "application/javascript")
         self.assertEqual(response["Service-Worker-Allowed"], "/sales/")
         self.assertIn(b"offline-sales-", response.content)
+        self.assertIn(b"barcode-detector/polyfill-3.2.5.js", response.content)
+        self.assertIn(b"zxing-reader-3.1.8.wasm", response.content)
 
     def test_retail_pos_renders_offline_checkout_panel(self):
         self.client.force_login(self.user)

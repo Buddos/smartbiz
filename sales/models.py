@@ -415,11 +415,13 @@ class Payment(models.Model):
     def save(self, *args, **kwargs):
         if not self.payment_number:
             prefix = "PAY"
-            date_str = timezone.now().strftime('%Y%m%d')
-            count = Payment.objects.filter(
-                business=self.business,
-                payment_date__date=timezone.now().date()
-            ).count() + 1
+            with timezone.override(self.business.timezone):
+                payment_date = timezone.localdate()
+                count = Payment.objects.filter(
+                    business=self.business,
+                    payment_date__date=payment_date,
+                ).count() + 1
+            date_str = payment_date.strftime('%Y%m%d')
             self.payment_number = f"{prefix}-{date_str}-{str(count).zfill(4)}"
         
         super().save(*args, **kwargs)

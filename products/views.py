@@ -16,6 +16,7 @@ from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
 from .models import Product, Category
+from .barcodes import barcode_lookup_values
 from .forms import ProductForm, CategoryForm, ProductSearchForm, ProductBulkUploadForm
 from accounts.models import UserActivity
 from accounts.decorators import business_required, permission_required
@@ -693,27 +694,33 @@ def get_product_by_barcode(request):
     barcode = request.GET.get('barcode', '').strip()
     if not barcode:
         return JsonResponse({'error': 'Barcode required'}, status=400)
-    
-    try:
-        product = Product.objects.get(
+
+    matches = list(Product.objects.filter(
             business=request.user.business,
-            barcode=barcode,
+            barcode__in=barcode_lookup_values(barcode),
             is_active=True
+        ).order_by("created_at")[:2])
+    if len(matches) > 1:
+        return JsonResponse(
+            {"error": "Barcode matches more than one product in this business."},
+            status=409,
         )
-        data = {
-            'id': str(product.id),
-            'name': product.name,
-            'selling_price': float(product.selling_price),
-            'current_stock': product.current_stock,
-        }
-        if can_view_financials(request.user):
-            data.update({
-                'purchase_price': float(product.purchase_price),
-                'margin_percent': round(float(product.profit_margin), 2),
-            })
-        return JsonResponse(data)
-    except Product.DoesNotExist:
+    if not matches:
         return JsonResponse({'error': 'Product not found'}, status=404)
+
+    product = matches[0]
+    data = {
+        'id': str(product.id),
+        'name': product.name,
+        'selling_price': float(product.selling_price),
+        'current_stock': product.current_stock,
+    }
+    if can_view_financials(request.user):
+        data.update({
+            'purchase_price': float(product.purchase_price),
+            'margin_percent': round(float(product.profit_margin), 2),
+        })
+    return JsonResponse(data)
 
 
 @login_required

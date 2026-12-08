@@ -114,13 +114,15 @@ def business_settings_view(request):
     business = request.user.business
     section = request.GET.get("section", "profile").lower()
     allowed_sections = {
-        "profile", "branches", "sales", "payments", "notifications",
+        "profile", "branches", "sales", "payments", "notifications", "smart-automation",
         "security", "data", "language", "plan",
     }
     if section not in allowed_sections:
         section = "profile"
-    if request.user.role == "MANAGER" and section not in {"branches", "sales", "notifications"}:
-        messages.error(request, "Managers can view branches and manage sales and notification settings.")
+    if request.user.role == "MANAGER" and section not in {
+        "branches", "sales", "notifications", "smart-automation",
+    }:
+        messages.error(request, "Managers can view branches, manage sales and notifications, and configure Smart automation.")
         section = "sales"
 
     settings, _ = BusinessSettings.objects.get_or_create(
@@ -131,7 +133,7 @@ def business_settings_view(request):
 
     mpesa_settings = MpesaBusinessSettings.objects.filter(business=business).first()
     branches = BusinessBranch.objects.filter(business=business).order_by("-is_main", "name")
-    return render(request, "businesses/settings_workspace.html", {
+    context = {
         'business': business,
         'section': section,
         'profile_form': BusinessProfileSettingsForm(instance=business),
@@ -159,7 +161,13 @@ def business_settings_view(request):
         'password_form': PasswordChangeForm(request.user),
         'language': (request.user.preferences or {}).get("language", "en"),
         'title': 'Business Settings',
-    })
+    }
+    if section == "smart-automation":
+        from ai_engine.autopilot import automation_controls_context
+
+        context.update(automation_controls_context(business))
+        context["can_confirm_auto"] = request.user.role == "OWNER"
+    return render(request, "businesses/settings_workspace.html", context)
 
 @login_required
 @business_required
