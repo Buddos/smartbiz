@@ -262,7 +262,7 @@ class PayHeroTests(TestCase):
         )
         payload = json.loads(request.data)
         self.assertEqual(payload["amount"], 100)
-        self.assertEqual(payload["phone_number"], "254712345678")
+        self.assertEqual(payload["phone_number"], "0712345678")
         self.assertEqual(payload["channel_id"], 123)
         self.assertEqual(payload["provider"], "m-pesa")
         self.assertEqual(payload["external_reference"], "SB-test-reference")
@@ -270,6 +270,25 @@ class PayHeroTests(TestCase):
             payload["callback_url"],
             f"https://shop.example.test/api/payments/payhero/callback/{CALLBACK_SECRET}/",
         )
+
+    @patch("sales.payhero.urllib.request.urlopen")
+    def test_service_formats_international_phone_as_local_number(self, urlopen):
+        response = Mock()
+        response.status = 201
+        response.read.return_value = b'{"success": true, "status": "QUEUED"}'
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        urlopen.return_value = response
+
+        initiate_stk_push(
+            amount=1,
+            phone="+254 705 123 736",
+            external_reference="SB-test-reference",
+        )
+
+        payload = json.loads(urlopen.call_args.args[0].data)
+        self.assertEqual(payload["amount"], 1)
+        self.assertEqual(payload["phone_number"], "0705123736")
 
     def test_callback_authenticates_secret_and_applies_payment_once(self):
         transaction = MpesaTransaction.objects.create(

@@ -98,6 +98,7 @@ def initiate_stk_push(*, amount, phone, external_reference):
         normalized_phone = normalize_phone(phone)
     except ValueError as error:
         raise PayHeroError(str(error)) from error
+    payhero_phone = f"0{normalized_phone[3:]}"
     if isinstance(amount, bool) or int(amount) <= 0:
         raise PayHeroError("The payment amount must be a positive whole number of Kenyan shillings.")
     if not external_reference or len(external_reference) > 100:
@@ -107,7 +108,7 @@ def initiate_stk_push(*, amount, phone, external_reference):
     basic_token = base64.b64encode(credentials.encode("utf-8")).decode("ascii")
     body = {
         "amount": int(amount),
-        "phone_number": normalized_phone,
+        "phone_number": payhero_phone,
         "channel_id": channel_id,
         "provider": "m-pesa",
         "external_reference": external_reference,
