@@ -381,11 +381,50 @@ class PayHeroTests(TestCase):
             "pending",
         )
 
-    def test_sale_page_exposes_payhero_checkout_without_callback_secret(self):
+    def test_sale_page_uses_gateway_neutral_payment_controls(self):
         self.client.force_login(self.user)
 
         response = self.client.get(reverse("sales:detail", kwargs={"sale_id": self.sale.pk}))
 
-        self.assertContains(response, "Send with PayHero")
-        self.assertContains(response, "data-payhero-start-url")
+        self.assertContains(response, "Send payment request")
+        self.assertContains(response, "data-start-url")
+        self.assertNotContains(response, "Send with PayHero")
+        self.assertNotContains(response, "Send with Daraja")
         self.assertNotContains(response, CALLBACK_SECRET)
+
+    def test_pos_success_banner_does_not_claim_unpaid_mpesa_sale_is_complete(self):
+        self.client.force_login(self.user)
+        session = self.client.session
+        session["pos_success_sale_id"] = str(self.sale.pk)
+        session.save()
+
+        response = self.client.get(reverse("sales:detail", kwargs={"sale_id": self.sale.pk}))
+
+        self.assertContains(response, "Sale recorded · payment pending")
+        self.assertContains(response, "The sale will be complete after payment is confirmed.")
+        self.assertNotContains(response, ">Sale complete</h1>")
+
+    @patch(
+        "sales.views.initiate_payhero_stk_push",
+        side_effect=PayHeroError(
+            "The payment request was not accepted. Check the phone number and try again."
+        ),
+    )
+    def test_failed_stk_start_returns_actionable_provider_neutral_error(self, initiate):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("sales:payhero_stk_start", kwargs={"sale_id": self.sale.pk}),
+            {"phone": "0712345678"},
+        )
+
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(
+            response.json()["error"],
+            "The payment request was not accepted. Check the phone number and try again.",
+        )
+        self.assertEqual(
+            MpesaTransaction.objects.get(sale=self.sale).status,
+            "failed",
+        )
+        initiate.assert_called_once()

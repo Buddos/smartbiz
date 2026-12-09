@@ -892,6 +892,16 @@ def sale_detail_view(request, sale_id):
     payments = sale.payments.all()
     business = sale.business
     invoice_settings = getattr(business, 'settings', None)
+    payhero_configured = payhero_is_configured()
+    mpesa_configured = MpesaBusinessSettings.objects.filter(
+        business=business, encrypted_passkey__gt=""
+    ).exists()
+    if payhero_configured:
+        payment_start_url = reverse("sales:payhero_stk_start", kwargs={"sale_id": sale.id})
+    elif mpesa_configured:
+        payment_start_url = reverse("sales:mpesa_stk_start", kwargs={"sale_id": sale.id})
+    else:
+        payment_start_url = ""
     offline_sync = sale.metadata.get('offline_sync', {})
     invoice_number = sale.sale_number if offline_sync else f"{invoice_settings.invoice_prefix if invoice_settings else 'INV-'}{sale.sale_number.split('-')[-1]}"
     transaction_code = sale.metadata.get('transaction_code', '')
@@ -921,10 +931,9 @@ def sale_detail_view(request, sale_id):
         'transaction_code': sale.metadata.get('transaction_code', ''),
         'receipt_payment': payments.filter(payment_status='COMPLETED').first(),
         'currency': business.currency or 'KES',
-        'mpesa_configured': MpesaBusinessSettings.objects.filter(
-            business=business, encrypted_passkey__gt=""
-        ).exists(),
-        'payhero_configured': payhero_is_configured(),
+        'mpesa_configured': mpesa_configured,
+        'payhero_configured': payhero_configured,
+        'payment_start_url': payment_start_url,
         'mpesa_transaction': latest_mpesa_transaction,
         'manual_mpesa_unverified': sale.metadata.get("manual_mpesa_status") == "unverified",
         'pos_success': pos_success,
@@ -1431,7 +1440,10 @@ def mpesa_stk_start_view(request, sale_id):
 @require_POST
 def payhero_stk_start_view(request, sale_id):
     if not payhero_is_configured():
-        return JsonResponse({"error": "PayHero is not fully configured on the server."}, status=503)
+        return JsonResponse(
+            {"error": "Automatic payment requests are not configured. Contact your business administrator."},
+            status=503,
+        )
     try:
         phone = normalize_phone(request.POST.get("phone"))
     except ValueError as error:
@@ -1491,6 +1503,7 @@ def payhero_stk_start_view(request, sale_id):
         response_data = {
             "transaction_id": str(mpesa_transaction.pk),
             "status": mpesa_transaction.status,
+            "error": str(error),
             "message": mpesa_transaction.result_description,
             "status_url": reverse(
                 "sales:mpesa_stk_status",

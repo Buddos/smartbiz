@@ -89,7 +89,7 @@ def _callback_url():
 
 def initiate_stk_push(*, amount, phone, external_reference):
     if not payhero_is_configured():
-        raise PayHeroError("PayHero credentials are not fully configured on the server.")
+        raise PayHeroError("Automatic payment requests are not configured. Contact your business administrator.")
     try:
         channel_id = int(settings.PAYHERO_CHANNEL_ID)
     except (TypeError, ValueError) as error:
@@ -127,40 +127,40 @@ def initiate_stk_push(*, amount, phone, external_reference):
         with urllib.request.urlopen(request, timeout=20) as response:
             if response.status < 200 or response.status >= 300:
                 raise PayHeroError(
-                    "PayHero did not accept the STK request.",
+                    "The payment request was not accepted. Check the phone number and try again.",
                     outcome_uncertain=response.status >= 500,
                 )
             response_body = response.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as error:
         raise PayHeroError(
-            "PayHero did not accept the STK request.",
+            "The payment request was not accepted. Check the phone number and try again.",
             outcome_uncertain=error.code >= 500,
         ) from error
     except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as error:
         raise PayHeroError(
-            "PayHero's response could not be confirmed; wait for its callback before retrying.",
+            "We could not confirm whether the payment request was sent. Check the customer's phone before retrying.",
             outcome_uncertain=True,
         ) from error
 
     if len(response_body) > MAX_RESPONSE_BYTES:
         raise PayHeroError(
-            "PayHero returned an oversized response; wait for its callback before retrying.",
+            "We could not confirm whether the payment request was sent. Check the customer's phone before retrying.",
             outcome_uncertain=True,
         )
     try:
         payload = json.loads(response_body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise PayHeroError(
-            "PayHero returned an unreadable response; wait for its callback before retrying.",
+            "We could not confirm whether the payment request was sent. Check the customer's phone before retrying.",
             outcome_uncertain=True,
         ) from error
     if not isinstance(payload, dict):
         raise PayHeroError(
-            "PayHero returned an invalid response; wait for its callback before retrying.",
+            "We could not confirm whether the payment request was sent. Check the customer's phone before retrying.",
             outcome_uncertain=True,
         )
     if payload.get("success") is False or str(payload.get("status", "")).lower() in {
         "failed", "error", "rejected",
     }:
-        raise PayHeroError("PayHero rejected the STK request.")
+        raise PayHeroError("The payment request was not accepted. Check the phone number and try again.")
     return payload
