@@ -1,7 +1,9 @@
 import base64
+import io
 import json
 from decimal import Decimal
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 from uuid import uuid4
 
 from django.test import TestCase, override_settings
@@ -211,6 +213,29 @@ class PayHeroTests(TestCase):
         self.assertEqual(repeated.status_code, 409)
         self.assertEqual(initiate.call_count, 1)
 
+    @patch(
+        "sales.views.initiate_payhero_stk_push",
+        side_effect=PayHeroError(
+            "The payment request was rejected. Channel is not enabled.",
+            result_code="CHANNEL_DISABLED",
+            provider_status=400,
+        ),
+    )
+    def test_provider_rejection_diagnostic_is_persisted(self, initiate):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("sales:payhero_stk_start", kwargs={"sale_id": self.sale.pk}),
+            {"phone": "0712345678"},
+        )
+
+        self.assertEqual(response.status_code, 502)
+        transaction = MpesaTransaction.objects.get(sale=self.sale)
+        self.assertEqual(transaction.status, "failed")
+        self.assertEqual(transaction.result_code, "CHANNEL_DISABLED")
+        self.assertIn("Channel is not enabled", response.json()["error"])
+        initiate.assert_called_once()
+
     def test_start_is_tenant_scoped(self):
         other_business = Business.objects.create(
             name="Other Shop",
@@ -290,6 +315,33 @@ class PayHeroTests(TestCase):
         self.assertEqual(payload["amount"], 1)
         self.assertEqual(payload["phone_number"], "0705123736")
 
+    @patch("sales.payhero.urllib.request.urlopen")
+    def test_service_preserves_safe_provider_rejection_details(self, urlopen):
+        body = (
+            b'{"error_code":"CHANNEL_DISABLED","message":'
+            b'"Channel is disabled for 0705123736 reference SB-private-ref"}'
+        )
+        urlopen.side_effect = HTTPError(
+            "https://backend.payhero.co.ke/api/v2/payments",
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(body),
+        )
+
+        with self.assertRaises(PayHeroError) as raised:
+            initiate_stk_push(
+                amount=1,
+                phone="0712345678",
+                external_reference="SB-private-ref",
+            )
+
+        self.assertEqual(raised.exception.provider_status, 400)
+        self.assertEqual(raised.exception.result_code, "CHANNEL_DISABLED")
+        self.assertIn("Channel is disabled", str(raised.exception))
+        self.assertNotIn("0705123736", str(raised.exception))
+        self.assertNotIn("SB-private-ref", str(raised.exception))
+
     def test_callback_authenticates_secret_and_applies_payment_once(self):
         transaction = MpesaTransaction.objects.create(
             business=self.business,
@@ -342,6 +394,99 @@ class PayHeroTests(TestCase):
             MpesaTransaction.objects.get(pk=transaction.pk).status,
             "success",
         )
+
+    def test_callback_completes_precounted_pos_payment_without_double_count(self):
+        self.sale.customer_phone = "254712345678"
+        self.sale.amount_paid = self.sale.total
+        self.sale.save()
+        pending_payment = Payment.objects.create(
+            sale=self.sale,
+            business=self.business,
+            amount=self.sale.total,
+            payment_method="M-PESA",
+            payment_status="PENDING",
+            mpesa_phone="0712345678",
+            notes="Payment recorded during POS checkout.",
+        )
+        transaction = MpesaTransaction.objects.create(
+            business=self.business,
+            sale=self.sale,
+            transaction_type="STK",
+            provider="PAYHERO",
+            phone="254712345678",
+            amount=self.sale.total,
+            status="pending",
+            external_reference="SB-precounted-payment",
+        )
+        response = self.client.post(
+            reverse("api:payhero_callback", kwargs={"callback_secret": CALLBACK_SECRET}),
+            data=json.dumps({
+                "status": True,
+                "response": {
+                    "Amount": str(self.sale.total),
+                    "MPESA_Reference": "PAYHERO456",
+                    "Source": "0712345678",
+                    "User_Reference": transaction.external_reference,
+                },
+            }),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.json()["status"], "ok")
+        pending_payment.refresh_from_db()
+        self.sale.refresh_from_db()
+        self.assertEqual(Payment.objects.filter(sale=self.sale).count(), 1)
+        self.assertEqual(pending_payment.payment_status, "COMPLETED")
+        self.assertTrue(pending_payment.is_verified)
+        self.assertEqual(pending_payment.mpesa_receipt, "PAYHERO456")
+        self.assertEqual(self.sale.amount_paid, self.sale.total)
+        self.assertEqual(self.sale.payment_status, "PAID")
+        self.assertEqual(self.sale.order_status, "COMPLETED")
+        self.assertEqual(
+            MpesaTransaction.objects.get(pk=transaction.pk).sale_id,
+            self.sale.pk,
+        )
+
+    def test_callback_verifies_unpaid_existing_pos_payment_and_counts_it_once(self):
+        pending_payment = Payment.objects.create(
+            sale=self.sale,
+            business=self.business,
+            amount=self.sale.total,
+            payment_method="M-PESA",
+            payment_status="PENDING",
+            mpesa_phone="0712345678",
+        )
+        transaction = MpesaTransaction.objects.create(
+            business=self.business,
+            sale=self.sale,
+            transaction_type="STK",
+            provider="PAYHERO",
+            phone="254712345678",
+            amount=self.sale.total,
+            status="pending",
+            external_reference="SB-unpaid-pos-payment",
+        )
+        response = self.client.post(
+            reverse("api:payhero_callback", kwargs={"callback_secret": CALLBACK_SECRET}),
+            data=json.dumps({
+                "status": True,
+                "response": {
+                    "Amount": str(self.sale.total),
+                    "MPESA_Reference": "PAYHERO789",
+                    "Source": "0712345678",
+                    "User_Reference": transaction.external_reference,
+                },
+            }),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.json()["status"], "ok")
+        pending_payment.refresh_from_db()
+        self.sale.refresh_from_db()
+        self.assertEqual(Payment.objects.filter(sale=self.sale).count(), 1)
+        self.assertEqual(pending_payment.payment_status, "COMPLETED")
+        self.assertEqual(self.sale.amount_paid, self.sale.total)
+        self.assertEqual(self.sale.order_status, "COMPLETED")
 
     def test_documented_failed_callback_marks_transaction_failed(self):
         transaction = MpesaTransaction.objects.create(

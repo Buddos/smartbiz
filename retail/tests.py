@@ -6,6 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from businesses.models import Business
+from customers.models import Customer
 from inventory.models import InventoryAlert, InventoryTransaction
 from products.models import Product
 from sales.models import Payment, Sale
@@ -16,6 +17,7 @@ from .models import (
     RetailPurchaseOrder,
     RetailPurchaseOrderItem,
     RetailPurchaseOrderReceiptItem,
+    RetailCreditDue,
     RetailSupplier,
 )
 from .views import _drawer_totals
@@ -63,6 +65,8 @@ class RetailWorkspaceTests(TestCase):
         )
         self.assertContains(response, 'class="retail-app-shell retail-readable dashboard-readable"')
         self.assertContains(response, 'class="retail-account-avatar"')
+        self.assertContains(response, "Analytics")
+        self.assertContains(response, "Sign out")
 
     def test_retail_operation_pages_render_in_retail_shell(self):
         for route_name in ("retail:suppliers", "retail:cash_drawer", "retail:credit"):
@@ -71,6 +75,48 @@ class RetailWorkspaceTests(TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(response, 'class="retail-sidebar"')
                 self.assertContains(response, 'class="retail-app-shell retail-readable dashboard-readable"')
+
+    def test_credit_reminder_is_prefilled_and_requires_customer_consent(self):
+        customer = Customer.objects.create(
+            business=self.business,
+            name="Alex Customer",
+            phone="0712345678",
+            message_consent=True,
+        )
+        sale = Sale.objects.create(
+            business=self.business,
+            sale_number="CREDIT-REMINDER-001",
+            customer=customer,
+            customer_name=customer.name,
+            customer_phone=customer.phone,
+            subtotal=Decimal("250.00"),
+            total=Decimal("250.00"),
+            amount_paid=Decimal("0.00"),
+            balance_due=Decimal("250.00"),
+            payment_method="CREDIT",
+            payment_status="PENDING",
+            order_status="COMPLETED",
+            created_by=self.user,
+        )
+        promised_date = timezone.localdate() + timedelta(days=7)
+        RetailCreditDue.objects.create(
+            business=self.business,
+            sale=sale,
+            due_date=promised_date,
+            promised_to_pay_date=promised_date,
+        )
+
+        response = self.client.get(reverse("retail:credit"))
+        row = response.context["rows"][0]
+        self.assertIn("https://wa.me/254712345678", row["wa_link"])
+        self.assertIn("CREDIT-REMINDER-001", row["wa_link"])
+        self.assertContains(response, "WhatsApp reminder")
+
+        customer.message_consent = False
+        customer.save(update_fields=["message_consent"])
+        response = self.client.get(reverse("retail:credit"))
+        self.assertEqual(response.context["rows"][0]["wa_link"], "")
+        self.assertContains(response, "WhatsApp consent not recorded")
 
     def test_existing_business_pages_render_in_retail_shell(self):
         route_names = (

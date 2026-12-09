@@ -28,7 +28,7 @@ def process_stk_callback(*, callback_token, payload):
         callback, metadata = _callback_metadata(payload)
         checkout_id = str(callback.get("CheckoutRequestID", ""))
         record = MpesaTransaction.objects.select_for_update().select_related(
-            "business", "sale"
+            "business"
         ).filter(
             checkout_request_id=checkout_id,
             transaction_type="STK",

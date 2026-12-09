@@ -60,12 +60,12 @@
     {% for item_form in formset %}{% for field in item_form %}{% for error in field.errors %}<p>{{ error }}</p>{% endfor %}{% endfor %}{% endfor %}
   </div>
   {% endif %}
-  <input type="hidden" name="customer" id="pos-customer-id" value="">
+  <input type="hidden" name="customer" id="pos-customer-id" value="{{ selected_customer_id }}">
   <input type="hidden" name="customer_name" id="pos-customer-name" value="Walk-in Customer">
   <input type="hidden" name="customer_phone" id="pos-customer-phone" value="">
   <input type="hidden" name="customer_email" id="pos-customer-email" value="">
   <input type="hidden" name="cross_sell_events" id="cross-sell-events" value="[]">
-  <input type="hidden" name="payment_method" id="pos-payment-method" value="{{ accepted_payment_methods.0|default:'CASH' }}">
+  <input type="hidden" name="payment_method" id="pos-payment-method" value="{{ pos_initial_payment_method|default:'CASH' }}">
   <input type="hidden" name="discount" id="pos-discount" value="0">
   <input type="hidden" name="notes" id="pos-notes" value="">
   <input type="hidden" name="transaction_code" id="pos-mpesa-reference" value="">
@@ -79,6 +79,11 @@
       <h1 class="text-2xl font-bold text-gray-900">Point of Sale</h1>
       <p class="text-sm text-gray-500">Select products above and complete customer &amp; payment details below</p>
     </div>
+    {% if credit_sale_unavailable %}
+    <div role="alert" class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Credit sales are not enabled for this business. Ask an owner or manager to update payment settings.</div>
+    {% elif credit_sale_requested and credit_sale_customer %}
+    <div class="mb-4 rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm text-primary-900">Creating a credit sale for <strong>{{ credit_sale_customer.name }}</strong>. Add the products, then confirm the agreed payment date.</div>
+    {% endif %}
   </div>
 
   <div class="space-y-6">
@@ -198,6 +203,7 @@
               <option value="{{ customer.id }}" data-name="{{ customer.name }}" data-phone="{{ customer.phone }}"
                       data-limit="{{ customer.credit_limit }}" data-balance="{{ customer.credit_balance|default:'0' }}"
                       data-overdue="{{ customer.overdue_balance|default:'0' }}"
+                      {% if customer.id|stringformat:'s' == selected_customer_id %}selected{% endif %}
                       data-repayment-warning="{{ customer.repayment_warning }}">{{ customer.name }}{% if customer.phone %} · {{ customer.phone }}{% endif %}</option>
               {% endfor %}
             </select>
@@ -290,7 +296,10 @@
       <div id="credit-panel" class="mt-4 hidden space-y-3">
         <div id="credit-validation" class="rounded-lg border p-3 text-sm"></div>
         <div>
-          <label class="mb-1 block text-sm font-semibold">Due date</label>
+          <label class="mb-1 block text-sm font-semibold" for="pos-promised-date">Promised payment date</label>
+          <input id="pos-promised-date" name="promised_to_pay_date" type="date" class="input-field w-full"
+                 min="{{ today|date:'Y-m-d' }}" value="{{ promised_date_default|date:'Y-m-d' }}" required>
+          <span class="mt-2 block text-xs text-gray-500">Choose a suggested period or enter the date the customer agreed to pay.</span>
           <div class="grid grid-cols-3 gap-2">
             <button type="button" class="btn-outline credit-day" data-days="7">7 days</button>
             <button type="button" class="btn-outline credit-day" data-days="14">14 days</button>
@@ -332,7 +341,8 @@
   const discountLimit=Number(form.dataset.discountLimit)||0;
   const allowOutOfStock=form.dataset.allowOutOfStock==="true";
   const availableMethods=[...document.querySelectorAll(".pos-payment-method")].map(button=>button.dataset.method);
-  const defaultMethod=availableMethods[0]||"CASH";
+  const requestedMethod=document.getElementById("pos-payment-method").value;
+  const defaultMethod=availableMethods.includes(requestedMethod)?requestedMethod:(availableMethods[0]||"CASH");
   const state = { cart: new Map(), category: "", discount: 0, discountType: "KES", paymentMethod: defaultMethod, splitPayments: [], pendingCrossSell: null };
   const money = value => `${currency} ${new Intl.NumberFormat("en-KE",{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(value)||0)}`;
   const round = value => Math.round((Number(value)+Number.EPSILON)*100)/100;
@@ -689,6 +699,7 @@
       warning.textContent=warningParts.join(" · ");
       warning.classList.remove("hidden");
     } else warning.classList.add("hidden");
+    if(state.paymentMethod==="CREDIT")validateCredit();
   });
 
   function openPayment() {
@@ -740,6 +751,13 @@
   document.querySelectorAll(".credit-day").forEach(button=>button.onclick=()=>{
     document.querySelectorAll(".credit-day").forEach(item=>item.classList.remove("active"));button.classList.add("active");
     document.getElementById("pos-credit-due-days").value=button.dataset.days;
+    const promisedDate=new Date();
+    promisedDate.setDate(promisedDate.getDate()+Number(button.dataset.days));
+    document.getElementById("pos-promised-date").value=[
+      promisedDate.getFullYear(),
+      String(promisedDate.getMonth()+1).padStart(2,"0"),
+      String(promisedDate.getDate()).padStart(2,"0")
+    ].join("-");
   });
   const defaultCreditDays=String(document.getElementById("pos-credit-due-days").value);
   const defaultCreditButton=document.querySelector(`.credit-day[data-days="${defaultCreditDays}"]`);
@@ -820,6 +838,8 @@
     state.discount=Number(sale.discount)||0;renderCart();
   };
 
+  const customerSelect=document.getElementById("pos-customer-select");
+  if(customerSelect.value)customerSelect.dispatchEvent(new Event("change"));
   setPaymentMethod(defaultMethod);
 
   document.addEventListener("smartbiz:barcode-found",event=>{

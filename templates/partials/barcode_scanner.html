@@ -51,7 +51,16 @@
         <input type="file" accept="image/*" capture="environment" data-photo-input hidden>
     {% endif %}
     <p class="barcode-scanner-status" data-scanner-status role="status" aria-live="polite"></p>
-    <p class="barcode-https-note">Camera scanning requires HTTPS. Product photos are resized and sent only to SmartBiz's configured local vision model; images are not saved or used for training.</p>
+    <details class="barcode-scanner-preferences">
+        <summary>Camera setup and troubleshooting</summary>
+        <ol>
+            <li>Open SmartBiz using its HTTPS address, or use <code>localhost</code> during local development.</li>
+            <li>Allow camera access when your browser asks, and check the site permissions if access was previously blocked.</li>
+            <li>Close other apps or browser tabs using the camera, then reload this page and press <strong>Use camera</strong>.</li>
+            <li>Use the rear camera when available; adjust zoom or turn on the camera light if your device provides those controls.</li>
+        </ol>
+        <p>If scanning still does not start, check the browser's camera permission and device camera settings.</p>
+    </details>
     <details class="barcode-scanner-preferences">
         <summary>Sound and vibration settings</summary>
         <label><input type="checkbox" data-sound-enabled data-scanner-preference> Scan sounds on</label>

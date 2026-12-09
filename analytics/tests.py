@@ -607,6 +607,8 @@ class AnalyticsExplorerTests(TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertEqual(page.context["current_revenue"], Decimal("100.00"))
         self.assertNotContains(page, "9999")
+        self.assertContains(page, 'data-print-analytics')
+        self.assertContains(page, "Print report")
 
         staff = User.objects.create_user(
             email="analytics-staff@example.com",

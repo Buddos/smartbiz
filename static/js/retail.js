@@ -21,7 +21,9 @@ document.addEventListener("DOMContentLoaded", () => {
             setOpen(!shell.classList.contains("is-menu-open"));
         });
         document.addEventListener("click", (event) => {
-            if (!shell.contains(event.target)) setOpen(false);
+            const clickedInMenu = event.target instanceof Element
+                && event.target.closest("#retailSidebar, [data-retail-menu]");
+            if (shell.classList.contains("is-menu-open") && !clickedInMenu) setOpen(false);
         });
         document.addEventListener("keydown", (event) => {
             if (event.key === "Escape") setOpen(false);

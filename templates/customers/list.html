@@ -64,7 +64,8 @@
         <td class="px-3 py-3">{% if customer.overdue_credit %}<strong class="text-danger-600">KES {{ customer.outstanding_credit|default:0|floatformat:2 }} overdue</strong>{% elif customer.outstanding_credit %}<strong class="text-warning-700">KES {{ customer.outstanding_credit|floatformat:2 }}</strong>{% else %}KES 0.00{% endif %}</td>
         <td class="px-3 py-3">{% if customer.last_purchase %}{{ customer.last_purchase|date:"d M Y" }}{% else %}Never{% endif %}</td>
         <td class="px-3 py-3 text-right">
-          {% if customer.phone %}<a class="btn-outline mr-1" href="tel:{{ customer.phone }}"><i class="fas fa-phone"></i></a><a class="btn-outline mr-1" href="https://wa.me/{{ customer.phone|cut:'+'|cut:' '|cut:'-' }}" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i></a>{% endif %}
+          {% if customer.phone %}<a class="btn-outline mr-1" href="tel:{{ customer.phone }}"><i class="fas fa-phone"></i></a>{% endif %}{% if customer.whatsapp_phone %}<a class="btn-outline mr-1" href="https://wa.me/{{ customer.whatsapp_phone }}" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i></a>{% endif %}
+          {% if can_record_credit_sale %}<a class="btn-outline mr-1" href="{% url 'sales:create' %}?customer={{ customer.id }}&amp;credit=1">Add credit</a>{% endif %}
           {% if customer.outstanding_credit %}<a class="btn-primary" href="{% url 'customers:detail' customer.id %}?payment=1">Record payment</a>{% endif %}
         </td>
       </tr>
@@ -81,7 +82,7 @@
   <article class="retail-panel p-4">
     <div class="flex justify-between gap-3"><div><a class="font-bold text-primary-700" href="{% url 'customers:detail' customer.id %}">{{ customer.name }}</a><p class="text-sm text-gray-500">{{ customer.phone|default:"No phone" }}</p></div><strong>{% if customer.outstanding_credit %}KES {{ customer.outstanding_credit|floatformat:2 }}{% else %}KES 0.00{% endif %}</strong></div>
     <p class="mt-2 text-sm text-gray-600">{{ customer.order_count }} purchases · Last purchase {% if customer.last_purchase %}{{ customer.last_purchase|timesince }} ago{% else %}never{% endif %}</p>
-    <div class="mt-3 flex gap-2">{% if customer.phone %}<a class="btn-outline flex-1 text-center" href="tel:{{ customer.phone }}">Call</a><a class="btn-outline flex-1 text-center" href="https://wa.me/{{ customer.phone|cut:'+'|cut:' '|cut:'-' }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}{% if customer.outstanding_credit %}<a class="btn-primary flex-1 text-center" href="{% url 'customers:detail' customer.id %}?payment=1">Pay</a>{% endif %}</div>
+    <div class="mt-3 flex flex-wrap gap-2">{% if customer.phone %}<a class="btn-outline flex-1 text-center" href="tel:{{ customer.phone }}">Call</a>{% endif %}{% if customer.whatsapp_phone %}<a class="btn-outline flex-1 text-center" href="https://wa.me/{{ customer.whatsapp_phone }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}{% if can_record_credit_sale %}<a class="btn-primary flex-1 text-center" href="{% url 'sales:create' %}?customer={{ customer.id }}&amp;credit=1">Add credit</a>{% endif %}{% if customer.outstanding_credit %}<a class="btn-outline flex-1 text-center" href="{% url 'customers:detail' customer.id %}?payment=1">Pay</a>{% endif %}</div>
   </article>
   {% empty %}
   <div class="retail-panel py-10 text-center"><h2 class="font-bold">No customers match this view</h2></div>

@@ -47,6 +47,37 @@
     font-size: .85rem;
 }
 
+.analytics-heading-actions {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+}
+
+.analytics-print-button {
+    display: inline-flex;
+    min-height: 40px;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    padding: .5rem .85rem;
+    border: 1px solid var(--analytics-border);
+    border-radius: 9px;
+    background: #fff;
+    color: var(--analytics-green);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.analytics-print-button:hover {
+    border-color: #9dbbae;
+    background: #f4faf6;
+}
+
+.analytics-print-period {
+    display: none;
+}
+
 .analytics-tabs {
     display: flex;
     gap: .35rem;
@@ -576,6 +607,11 @@
         margin-top: .2rem !important;
     }
 
+    .analytics-heading-actions {
+        width: 100%;
+        justify-content: space-between;
+    }
+
     .analytics-filter {
         align-items: stretch;
     }
@@ -643,5 +679,63 @@
 
     .analytics-net-row > span:last-child {
         grid-column: 2 / -1;
+    }
+}
+
+@page {
+    size: A4;
+    margin: 14mm;
+}
+
+@media print {
+    .retail-sidebar,
+    .retail-topbar,
+    .analytics-tabs,
+    .analytics-filter,
+    .analytics-about,
+    .analytics-print-button {
+        display: none !important;
+    }
+
+    .retail-app-shell,
+    .retail-workspace,
+    .retail-main,
+    .retail-main > main {
+        display: block !important;
+        width: 100% !important;
+        min-height: 0 !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        background: #fff !important;
+    }
+
+    .analytics-explorer {
+        color: #111;
+    }
+
+    .analytics-print-period {
+        display: block;
+        margin: -.5rem 0 1rem;
+        color: #4b5d55;
+        font-size: .85rem;
+    }
+
+    .analytics-heading-actions {
+        display: block;
+    }
+
+    .analytics-card,
+    .analytics-kpi {
+        break-inside: avoid;
+        box-shadow: none;
+    }
+
+    .analytics-svg-scroll,
+    .analytics-hour-scroll {
+        overflow: visible;
+    }
+
+    .analytics-line-chart {
+        min-width: 0;
     }
 }

@@ -23,6 +23,7 @@ from customers.models import Customer
 from expenses.models import Expense
 from inventory.models import InventoryTransaction, InventoryAlert
 from products.models import Product
+from sales.mpesa import normalize_phone
 from sales.models import Payment, Sale, SaleItem
 from ai_engine.models import (
     AIInsight,
@@ -1336,15 +1337,47 @@ def credit_view(request):
         due.sale_id: due
         for due in RetailCreditDue.objects.filter(business=business, sale__in=sales)
     }
-    rows = [
-        {"sale": sale, "due": due_dates.get(sale.id),
-         "overdue": bool(
-             due_dates.get(sale.id)
-             and due_dates[sale.id].due_date
-             and due_dates[sale.id].due_date < today
-         )}
-        for sale in sales
-    ]
+    rows = []
+    for sale in sales:
+        due = due_dates.get(sale.id)
+        customer = sale.customer
+        wa_link = ""
+        whatsapp_status = ""
+        if customer:
+            if not customer.message_consent:
+                whatsapp_status = "WhatsApp consent not recorded"
+            elif not customer.phone:
+                whatsapp_status = "Add a customer phone number"
+            else:
+                try:
+                    phone = normalize_phone(customer.phone)
+                except ValueError:
+                    whatsapp_status = "Update the phone number to a valid mobile number"
+                else:
+                    promised_date = (due.promised_to_pay_date or due.due_date) if due else None
+                    date_text = promised_date.strftime("%d %b %Y").lstrip("0") if promised_date else "your agreed date"
+                    if customer.preferred_language == "sw":
+                        message = (
+                            f"Habari {customer.name}, huu ni ukumbusho wa malipo kutoka "
+                            f"{business.name}. Salio la {business.currency or 'KES'} "
+                            f"{sale.balance_due:,.2f} kwa ankara {sale.sale_number} linatarajiwa "
+                            f"{date_text}. Ikiwa tayari umelipa, tafadhali puuza ujumbe huu. Asante."
+                        )
+                    else:
+                        message = (
+                            f"Hello {customer.name}, this is a friendly payment reminder from "
+                            f"{business.name}. The outstanding balance of {business.currency or 'KES'} "
+                            f"{sale.balance_due:,.2f} for invoice {sale.sale_number} is due "
+                            f"{date_text}. If you have already paid, please disregard this message. Thank you."
+                        )
+                    wa_link = f"https://wa.me/{phone}?{urlencode({'text': message})}"
+        rows.append({
+            "sale": sale,
+            "due": due,
+            "overdue": bool(due and due.due_date and due.due_date < today),
+            "wa_link": wa_link,
+            "whatsapp_status": whatsapp_status,
+        })
     balances = [sale.balance_due for sale in sales]
     return render(request, "retail/credit.html", {
         "title": "Debts & Credit",

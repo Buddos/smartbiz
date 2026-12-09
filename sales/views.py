@@ -24,7 +24,7 @@ from django.views.decorators.http import require_GET, require_POST
 from django.views.decorators.csrf import csrf_exempt
 import csv
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from uuid import UUID
 
@@ -295,8 +295,22 @@ def sale_create_view(request):
         business=business,
         defaults={"accepted_payment_methods": ["CASH", "M-PESA", "CARD", "BANK", "CREDIT"]},
     )
+    accepted_payment_methods = business_settings.accepted_payment_methods or [
+        "CASH", "M-PESA", "CARD", "BANK", "CREDIT",
+    ]
     invoice_mode = request.GET.get('mode') == 'invoice' or request.POST.get('mode') == 'invoice'
     start_stk_after_creation = False
+    requested_credit_sale = request.method == "GET" and request.GET.get("credit") == "1"
+    credit_sale_unavailable = (
+        requested_credit_sale and "CREDIT" not in accepted_payment_methods
+    )
+    start_credit_sale = requested_credit_sale and not credit_sale_unavailable
+    selected_customer_id = (
+        request.POST.get("customer", "")
+        if request.method == "POST"
+        else request.GET.get("customer", "")
+    )
+    credit_sale_customer = None
 
     if request.method == 'POST':
         form = SaleForm(request.POST, business=business)
@@ -356,6 +370,24 @@ def sale_create_view(request):
             )
 
         if form.is_valid() and formset.is_valid() and not manual_mpesa_duplicate:
+            credit_promised_to_pay_date = None
+            if form.cleaned_data.get("payment_method") == "CREDIT":
+                promised_date_value = request.POST.get("promised_to_pay_date", "").strip()
+                try:
+                    credit_promised_to_pay_date = datetime.strptime(
+                        promised_date_value, "%Y-%m-%d"
+                    ).date()
+                except ValueError:
+                    form.add_error(
+                        None,
+                        "Enter the customer's promised payment date for this credit sale.",
+                    )
+                else:
+                    if credit_promised_to_pay_date < timezone.localdate():
+                        form.add_error(
+                            None,
+                            "The promised payment date cannot be in the past.",
+                        )
             for item_form in formset.forms:
                 if (
                     not item_form.cleaned_data
@@ -605,6 +637,7 @@ def sale_create_view(request):
                             defaults={
                                 'business': business,
                                 'due_date': timezone.localdate() + timedelta(days=due_days),
+                                'promised_to_pay_date': credit_promised_to_pay_date,
                             },
                         )
                     formset.instance = sale
@@ -768,12 +801,15 @@ def sale_create_view(request):
             customer = get_object_or_404(
                 Customer, id=customer_id, business=business, is_active=True
             )
+            credit_sale_customer = customer
             initial.update({
                 'customer': customer,
                 'customer_name': customer.name,
                 'customer_phone': customer.phone,
                 'customer_email': customer.email,
             })
+        if start_credit_sale:
+            initial["payment_method"] = "CREDIT"
         form = SaleForm(business=business, initial=initial)
         formset = SaleItemFormSet(business=business)
 
@@ -862,8 +898,20 @@ def sale_create_view(request):
         'pos_customers': pos_customers,
         'pos_products': pos_products,
         'can_view_financials': request.user.role in {'OWNER', 'MANAGER', 'ACCOUNTANT'} or request.user.is_superuser,
-        'accepted_payment_methods': business_settings.accepted_payment_methods
-        or ["CASH", "M-PESA", "CARD", "BANK", "CREDIT"],
+        'accepted_payment_methods': accepted_payment_methods,
+        'selected_customer_id': selected_customer_id,
+        'credit_sale_customer': credit_sale_customer,
+        'credit_sale_requested': requested_credit_sale,
+        'credit_sale_unavailable': credit_sale_unavailable,
+        'pos_initial_payment_method': (
+            request.POST.get("payment_method", accepted_payment_methods[0])
+            if request.method == "POST"
+            else ("CREDIT" if start_credit_sale else accepted_payment_methods[0])
+        ),
+        'promised_date_default': timezone.localdate() + timedelta(
+            days=business_settings.default_credit_period_days
+        ),
+        'today': timezone.localdate(),
         'default_credit_period_days': business_settings.default_credit_period_days,
         'discount_approval_limit': business_settings.discount_approval_limit,
         'allow_out_of_stock_sales': business_settings.allow_out_of_stock_sales,
@@ -1496,8 +1544,9 @@ def payhero_stk_start_view(request, sale_id):
     except PayHeroError as error:
         mpesa_transaction.status = "pending" if error.outcome_uncertain else "failed"
         mpesa_transaction.result_description = str(error)[:1000]
+        mpesa_transaction.result_code = error.result_code
         mpesa_transaction.save(update_fields=[
-            "status", "result_description", "updated_at",
+            "status", "result_code", "result_description", "updated_at",
         ])
         queue_business_event(sale.business_id, "mpesa_transaction", "CREATE", mpesa_transaction.pk)
         response_data = {

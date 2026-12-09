@@ -13,9 +13,11 @@
     {% if customer.phone %}<p class="mt-1 text-sm text-gray-500">{{ customer.phone }}</p>{% endif %}
   </div>
   <div class="customer-header-actions flex flex-wrap gap-2">
-    {% if customer.phone %}<a class="btn-outline" href="tel:{{ customer.phone }}"><i class="fas fa-phone mr-2"></i>Call</a><a class="btn-outline" href="https://wa.me/{{ customer.phone|cut:'+'|cut:' '|cut:'-' }}" target="_blank" rel="noopener"><i class="fab fa-whatsapp mr-2"></i>WhatsApp</a>{% endif %}
+    {% if customer.phone %}<a class="btn-outline" href="tel:{{ customer.phone }}"><i class="fas fa-phone mr-2"></i>Call</a>{% endif %}
+    {% if customer_whatsapp_phone %}<a class="btn-outline" href="https://wa.me/{{ customer_whatsapp_phone }}" target="_blank" rel="noopener"><i class="fab fa-whatsapp mr-2"></i>WhatsApp</a>{% elif customer.message_consent %}<span class="text-xs text-gray-500">Check the customer phone number for WhatsApp.</span>{% else %}<span class="text-xs text-gray-500">WhatsApp contact requires customer consent.</span>{% endif %}
     {% if can_record_payment %}<button type="button" id="open-payment-dialog" class="btn-primary">Record payment</button>{% endif %}
     <a class="btn-outline" href="{% url 'sales:create' %}?customer={{ customer.id }}">New sale</a>
+    {% if can_record_credit_sale %}<a class="btn-primary" href="{% url 'sales:create' %}?customer={{ customer.id }}&amp;credit=1">Add credit sale</a>{% endif %}
   </div>
 </div>
 
@@ -26,6 +28,13 @@
       <div class="flex justify-between text-sm"><span>Credit limit</span><strong>KES {{ customer.credit_limit|floatformat:2 }}</strong></div>
       <div class="mt-2 h-3 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full {% if credit_usage >= 90 %}bg-danger-500{% elif credit_usage >= 70 %}bg-warning-500{% else %}bg-primary-500{% endif %}" style="width:{{ credit_usage|floatformat:0 }}%"></div></div>
       <p class="mt-1 text-xs text-gray-500">{{ credit_usage|floatformat:0 }}% of credit limit used</p>
+      {% if on_time_credit_sales %}
+      <div class="mt-3 rounded-lg border border-success-200 bg-success-50 p-3 text-sm text-success-800">
+        <strong>Credit limit review</strong>
+        <p>{{ on_time_credit_sales }} credit sale{{ on_time_credit_sales|pluralize }} paid on or before the promised date. {% if can_manage_credit %}You can review the limit based on this repayment history.{% else %}Ask an owner or manager to review the credit limit.{% endif %}</p>
+        {% if can_manage_credit %}<a class="mt-2 inline-block font-semibold underline" href="{% url 'customers:update' customer.id %}">Review customer credit limit</a>{% endif %}
+      </div>
+      {% endif %}
     </div>
   </div>
 </section>
@@ -61,6 +70,14 @@
 <section class="customer-tab-panel hidden" data-panel="credit">
   <div class="retail-panel p-4">
     <div class="mb-3 flex justify-between"><strong>Outstanding</strong><strong>KES {{ sales_summary.balance|default:0|floatformat:2 }}</strong></div>
+    <h3 class="mb-2 font-semibold">Open credit sales</h3>
+    {% for sale in credit_sales %}
+    <article class="mb-3 rounded-lg border p-3">
+      <div class="flex flex-wrap justify-between gap-2"><strong>{{ sale.sale_number }}</strong><strong>KES {{ sale.balance_due|floatformat:2 }} due</strong></div>
+      <p class="mt-1 text-sm text-gray-500">Sale {{ sale.sale_date|date:"j M Y" }}{% if sale.retail_credit_due.due_date %} · Due {{ sale.retail_credit_due.due_date|date:"j M Y" }}{% endif %}{% if sale.retail_credit_due.promised_to_pay_date %} · Promised {{ sale.retail_credit_due.promised_to_pay_date|date:"j M Y" }}{% endif %}</p>
+    </article>
+    {% empty %}<p class="mb-4 text-sm text-gray-500">No open credit sales.</p>{% endfor %}
+    <h3 class="mb-2 mt-4 font-semibold">Payments</h3>
     {% for payment in payments %}
     <div class="flex justify-between border-b py-3 text-sm last:border-0"><span>{{ payment.payment_date|date:"d M Y" }} · {{ payment.get_payment_method_display }}{% if payment.reference_number %} · {{ payment.reference_number }}{% endif %}</span><strong>KES {{ payment.amount|floatformat:2 }}</strong></div>
     {% empty %}<p class="text-sm text-gray-500">No payments recorded.</p>{% endfor %}

@@ -2,6 +2,7 @@ import logging
 from decimal import Decimal, InvalidOperation
 
 from django.db import IntegrityError, transaction
+from django.db.models import Sum
 from django.utils import timezone
 
 from realtime.events import queue_business_event
@@ -9,6 +10,44 @@ from .models import MpesaTransaction, Payment, Sale
 from .mpesa import normalize_phone
 
 logger = logging.getLogger(__name__)
+
+
+def _matching_pending_payment(record, sale):
+    candidates = list(Payment.objects.select_for_update().filter(
+        business=record.business,
+        sale=sale,
+        payment_method="M-PESA",
+        payment_status="PENDING",
+        amount=record.amount,
+        mpesa_receipt="",
+        reference_number="",
+    ))
+    referenced = [
+        payment for payment in candidates
+        if isinstance(payment.metadata, dict)
+        and payment.metadata.get("external_reference") == record.external_reference
+    ]
+    if len(referenced) == 1:
+        return referenced[0]
+    if referenced:
+        return None
+
+    matches = []
+    for payment in candidates:
+        if not record.phone:
+            continue
+        payment_phone = payment.mpesa_phone or sale.customer_phone
+        if not payment_phone:
+            continue
+        try:
+            if normalize_phone(payment_phone) != normalize_phone(record.phone):
+                continue
+        except ValueError:
+            continue
+        age_seconds = (record.created_at - payment.created_at).total_seconds()
+        if -60 <= age_seconds <= 3600:
+            matches.append(payment)
+    return matches[0] if len(matches) == 1 else None
 
 
 @transaction.atomic
@@ -29,7 +68,7 @@ def _apply_payhero_callback(payload):
         return "ignored"
 
     record = MpesaTransaction.objects.select_for_update().select_related(
-        "business", "sale"
+        "business"
     ).filter(
         provider="PAYHERO",
         transaction_type="STK",
@@ -130,28 +169,73 @@ def _apply_payhero_callback(payload):
         pk=record.sale_id,
         business=record.business,
     ).first()
-    if sale and sale.total - sale.amount_paid >= record.amount:
-        Payment.objects.create(
+    pending_payment = _matching_pending_payment(record, sale) if sale else None
+    can_apply_to_balance = bool(
+        sale and sale.total - sale.amount_paid >= record.amount
+    )
+    verified_total = Decimal("0")
+    if sale:
+        verified_total = Payment.objects.filter(
             sale=sale,
-            business=record.business,
-            amount=record.amount,
-            payment_method="M-PESA",
             payment_status="COMPLETED",
-            mpesa_phone=record.phone,
-            mpesa_receipt=receipt,
-            reference_number=receipt,
-            receipt_number=sale.sale_number,
-            notes="Verified by PayHero callback.",
-            payment_date=timezone.now(),
             is_verified=True,
-            verification_source="PAYHERO",
-            metadata={
+        ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+    previously_counted = bool(
+        pending_payment
+        and sale.amount_paid - verified_total >= pending_payment.amount
+    )
+    if sale and (
+        (pending_payment and (previously_counted or can_apply_to_balance))
+        or (not pending_payment and can_apply_to_balance)
+    ):
+        if pending_payment:
+            pending_payment.payment_status = "COMPLETED"
+            pending_payment.is_verified = True
+            pending_payment.verification_source = "PAYHERO"
+            pending_payment.mpesa_phone = record.phone or pending_payment.mpesa_phone
+            pending_payment.mpesa_receipt = receipt
+            pending_payment.reference_number = receipt
+            pending_payment.payment_date = timezone.now()
+            pending_payment.notes = (
+                f"{pending_payment.notes.rstrip()} Verified by payment callback."
+                if pending_payment.notes
+                else "Verified by payment callback."
+            )
+            metadata = pending_payment.metadata if isinstance(pending_payment.metadata, dict) else {}
+            pending_payment.metadata = {
+                **metadata,
                 "provider": "PAYHERO",
                 "external_reference": record.external_reference,
                 "mpesa_transaction_id": str(record.pk),
-            },
-        )
-        sale.amount_paid += record.amount
+            }
+            pending_payment.save(update_fields=[
+                "payment_status", "is_verified", "verification_source",
+                "mpesa_phone", "mpesa_receipt", "reference_number",
+                "payment_date", "notes", "metadata", "updated_at",
+            ])
+        else:
+            Payment.objects.create(
+                sale=sale,
+                business=record.business,
+                amount=record.amount,
+                payment_method="M-PESA",
+                payment_status="COMPLETED",
+                mpesa_phone=record.phone,
+                mpesa_receipt=receipt,
+                reference_number=receipt,
+                receipt_number=sale.sale_number,
+                notes="Verified by PayHero callback.",
+                payment_date=timezone.now(),
+                is_verified=True,
+                verification_source="PAYHERO",
+                metadata={
+                    "provider": "PAYHERO",
+                    "external_reference": record.external_reference,
+                    "mpesa_transaction_id": str(record.pk),
+                },
+            )
+        if not previously_counted:
+            sale.amount_paid += record.amount
         sale.payment_method = "M-PESA"
         if sale.amount_paid >= sale.total:
             sale.order_status = "COMPLETED"

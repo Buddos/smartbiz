@@ -1,6 +1,7 @@
 import base64
 import http.client
 import json
+import re
 import secrets
 import urllib.error
 import urllib.parse
@@ -16,9 +17,72 @@ CALLBACK_SECRET_PLACEHOLDER = "generate-with-python-secrets-token_urlsafe-24"
 
 
 class PayHeroError(Exception):
-    def __init__(self, message, *, outcome_uncertain=False):
+    def __init__(
+        self,
+        message,
+        *,
+        outcome_uncertain=False,
+        result_code="",
+        provider_status=None,
+    ):
         super().__init__(message)
         self.outcome_uncertain = outcome_uncertain
+        self.result_code = str(result_code)[:20]
+        self.provider_status = provider_status
+
+
+def _safe_provider_detail(value):
+    if not isinstance(value, str):
+        return ""
+    detail = re.sub(r"\s+", " ", value).strip()
+    detail = re.sub(r"\b(?:\+?254|0)?\d{9,12}\b", "[phone]", detail)
+    detail = re.sub(r"\bSB-[A-Za-z0-9-]+\b", "[reference]", detail)
+    for secret in (
+        settings.PAYHERO_API_USERNAME,
+        settings.PAYHERO_API_PASSWORD,
+        settings.PAYHERO_CALLBACK_SECRET,
+    ):
+        if secret:
+            detail = detail.replace(secret, "[redacted]")
+    return "".join(character for character in detail if character.isprintable())[:240]
+
+
+def _rejection_error(response_body, *, status_code):
+    try:
+        payload = json.loads(response_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+
+    error_code = next((
+        payload.get(key)
+        for key in ("error_code", "result_code", "code")
+        if payload.get(key) not in (None, "")
+    ), "")
+    detail = next((
+        payload.get(key)
+        for key in ("error_message", "message", "description", "error", "detail")
+        if payload.get(key) not in (None, "")
+    ), "")
+    if isinstance(detail, dict):
+        detail = detail.get("message") or detail.get("description") or ""
+    safe_detail = _safe_provider_detail(str(detail)) if detail else ""
+    safe_code = _safe_provider_detail(str(error_code)) if error_code else ""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,20}", safe_code):
+        safe_code = ""
+    code = safe_code or (f"HTTP_{status_code}" if status_code >= 400 else "REJECTED")
+    message = f"The payment request was rejected (HTTP {status_code})."
+    if safe_code:
+        message = f"{message} Code: {safe_code}."
+    if safe_detail:
+        message = f"{message} {safe_detail}"
+    return PayHeroError(
+        message,
+        outcome_uncertain=status_code >= 500,
+        result_code=code,
+        provider_status=status_code,
+    )
 
 
 def payhero_is_configured():
@@ -126,16 +190,13 @@ def initiate_stk_push(*, amount, phone, external_reference):
     )
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
-            if response.status < 200 or response.status >= 300:
-                raise PayHeroError(
-                    "The payment request was not accepted. Check the phone number and try again.",
-                    outcome_uncertain=response.status >= 500,
-                )
             response_body = response.read(MAX_RESPONSE_BYTES + 1)
+            if response.status < 200 or response.status >= 300:
+                raise _rejection_error(response_body, status_code=response.status)
     except urllib.error.HTTPError as error:
-        raise PayHeroError(
-            "The payment request was not accepted. Check the phone number and try again.",
-            outcome_uncertain=error.code >= 500,
+        raise _rejection_error(
+            error.read(MAX_RESPONSE_BYTES + 1),
+            status_code=error.code,
         ) from error
     except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as error:
         raise PayHeroError(
@@ -163,5 +224,5 @@ def initiate_stk_push(*, amount, phone, external_reference):
     if payload.get("success") is False or str(payload.get("status", "")).lower() in {
         "failed", "error", "rejected",
     }:
-        raise PayHeroError("The payment request was not accepted. Check the phone number and try again.")
+        raise _rejection_error(response_body, status_code=response.status)
     return payload

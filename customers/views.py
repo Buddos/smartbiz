@@ -18,7 +18,17 @@ from accounts.models import UserActivity
 from .forms import CustomerFeedbackForm, CustomerForm
 from .models import Customer
 from sales.models import Sale, Payment
+from sales.mpesa import normalize_phone
 from retail.models import RetailCreditDue
+
+
+def _customer_whatsapp_phone(customer):
+    if not customer.message_consent or not customer.phone:
+        return ""
+    try:
+        return normalize_phone(customer.phone)
+    except ValueError:
+        return ""
 
 
 @login_required
@@ -78,6 +88,8 @@ def customer_list_view(request):
         )
 
     page_obj = Paginator(customers.order_by("name"), 20).get_page(request.GET.get("page"))
+    for customer in page_obj:
+        customer.whatsapp_phone = _customer_whatsapp_phone(customer)
     month_start = timezone.localdate().replace(day=1)
     purchased_customers = all_customers.annotate(order_count=Count("sales", distinct=True)).filter(
         order_count__gt=0
@@ -100,6 +112,11 @@ def customer_list_view(request):
         | Q(last_purchase__lt=timezone.now() - timedelta(days=30))
     ).count()
     can_manage_credit = request.user.is_superuser or request.user.role in {"OWNER", "MANAGER", "ADMIN"}
+    can_record_credit_sale = (
+        request.user.is_superuser
+        or request.user.has_permission("record_sales")
+        or request.user.role in {"OWNER", "MANAGER", "ADMIN"}
+    )
     return render(request, "customers/list.html", {
         "page_obj": page_obj,
         "search": search,
@@ -116,6 +133,7 @@ def customer_list_view(request):
         "inactive_count": inactive_count,
         "segment": segment,
         "can_manage_credit": can_manage_credit,
+        "can_record_credit_sale": can_record_credit_sale,
         "credit_filter": credit_filter,
         "activity_filter": activity_filter,
         "current_month": timezone.localdate().strftime("%Y-%m"),
@@ -198,6 +216,10 @@ def customer_detail_view(request, customer_id):
         business=request.user.business,
         sale__customer=customer,
     ).exclude(payment_status="REFUNDED").order_by("-payment_date")
+    credit_sales = customer.sales.filter(
+        payment_method="CREDIT",
+        balance_due__gt=0,
+    ).select_related("retail_credit_due").order_by("sale_date")
     overdue_sales = customer.sales.filter(
         payment_method="CREDIT",
         balance_due__gt=0,
@@ -209,6 +231,28 @@ def customer_detail_view(request, customer_id):
         if customer.credit_limit else 0
     )
     credit_usage = max(0, min(100, credit_usage))
+    can_manage_credit = request.user.is_superuser or request.user.role in {"OWNER", "MANAGER", "ADMIN"}
+    on_time_credit_sales = 0
+    for credit_sale in customer.sales.filter(
+        payment_method="CREDIT",
+        balance_due=0,
+    ).select_related("retail_credit_due").prefetch_related("payments"):
+        due_record = getattr(credit_sale, "retail_credit_due", None)
+        promised_date = (
+            (due_record.promised_to_pay_date or due_record.due_date)
+            if due_record else None
+        )
+        completed_payments = [
+            payment for payment in credit_sale.payments.all()
+            if payment.payment_status == "COMPLETED"
+        ]
+        if promised_date and completed_payments:
+            last_payment_date = max(
+                timezone.localtime(payment.payment_date).date()
+                for payment in completed_payments
+            )
+            if last_payment_date <= promised_date:
+                on_time_credit_sales += 1
     last_purchase = customer.sales.order_by("-sale_date").first()
     insight = None
     if last_purchase:
@@ -237,17 +281,26 @@ def customer_detail_view(request, customer_id):
             return redirect("customers:detail", customer_id=customer.id)
     else:
         fb_form = CustomerFeedbackForm()
+    customer_whatsapp_phone = _customer_whatsapp_phone(customer)
     return render(request, "customers/detail.html", {
         "customer": customer,
+        "customer_whatsapp_phone": customer_whatsapp_phone,
         "sales": sales,
         "feedback": feedback,
         "fb_form": fb_form,
         "sales_summary": sales_summary,
         "payments": payments,
+        "credit_sales": credit_sales,
         "overdue_amount": overdue_amount,
         "credit_usage": credit_usage,
         "insight": insight,
-        "can_manage_credit": request.user.is_superuser or request.user.role in {"OWNER", "MANAGER", "ADMIN"},
+        "can_manage_credit": can_manage_credit,
+        "can_record_credit_sale": (
+            request.user.is_superuser
+            or request.user.has_permission("record_sales")
+            or request.user.role in {"OWNER", "MANAGER", "ADMIN"}
+        ),
+        "on_time_credit_sales": on_time_credit_sales,
         "can_record_payment": request.user.is_superuser or request.user.has_permission("record_sales") or request.user.role in {"ACCOUNTANT"},
         "title": customer.name,
     })

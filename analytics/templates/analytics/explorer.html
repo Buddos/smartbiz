@@ -12,8 +12,12 @@
             <h1>Analytics</h1>
             <p>Explore trends and patterns in your business activity.</p>
         </div>
-        <p class="analytics-updated">Data up to <strong>{{ data_up_to|date:"j M Y" }}</strong></p>
+        <div class="analytics-heading-actions">
+            <p class="analytics-updated">Data up to <strong>{{ data_up_to|date:"j M Y" }}</strong></p>
+            <button type="button" class="analytics-print-button" data-print-analytics><i class="fas fa-print" aria-hidden="true"></i> Print report</button>
+        </div>
     </header>
+    <p class="analytics-print-period">Report period: {{ start_date|date:"j M Y" }} – {{ end_date|date:"j M Y" }}</p>
 
     <nav class="analytics-tabs" aria-label="Analytics sections">
         {% for key, label, url in available_tabs %}
@@ -152,6 +156,9 @@
 {{ block.super }}
 <script>
 document.addEventListener("DOMContentLoaded", function () {
+    document.querySelector("[data-print-analytics]")?.addEventListener("click", function () {
+        window.print();
+    });
     var period = document.querySelector("[data-analytics-period]");
     var customDates = document.querySelector(".analytics-custom-dates");
     if (period && customDates) {
